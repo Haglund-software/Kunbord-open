@@ -1,0 +1,57 @@
+﻿<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- The chiseled runtime image has no ICU; match it locally too. -->
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <Features>runtime-async=on</Features>
+    <UserSecretsId>b9c617cc-1977-422e-9168-7787a4aaa10c</UserSecretsId>
+  </PropertyGroup>
+
+  <!-- Tuned for a low-traffic API, trading peak throughput for a smaller footprint. Server GC (the ASP.NET
+       default) keeps far larger heaps; workstation GC without the background GC thread stays small, and
+       blocking gen2 collections are cheap on a heap this size. Tiered PGO's instrumentation costs memory
+       for a throughput gain that only shows under load. Revisit if traffic grows. -->
+  <PropertyGroup>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <TieredPGO>false</TieredPGO>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 0-9: higher compacts the heap more often to hand fragmented memory back to the OS. -->
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="7" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
+      <_Parameter1>backend.Tests</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="MailKit" Version="5.1.0" />
+    <PackageReference Include="Microsoft.AspNetCore.DataProtection.EntityFrameworkCore" Version="11.0.1" />
+    <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="11.0.1" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="11.0.1" Condition="'$(Configuration)' == 'Debug'" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="11.0.1">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="Microsoft.Extensions.Caching.StackExchangeRedis" Version="11.0.1" />
+    <PackageReference Include="Microsoft.Extensions.Http.Resilience" Version="11.1.0" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="11.0.0" />
+    <PackageReference Include="Npgsql.OpenTelemetry" Version="11.0.0" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.22.0" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="1.22.0" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.21.0" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Http" Version="1.21.0" />
+    <PackageReference Include="Scalar.AspNetCore" Version="3.5.1" Condition="'$(Configuration)' == 'Debug'" />
+    <PackageReference Include="ZiggyCreatures.FusionCache" Version="2.10.0" />
+    <PackageReference Include="ZiggyCreatures.FusionCache.Backplane.StackExchangeRedis" Version="2.10.0" />
+    <PackageReference Include="ZiggyCreatures.FusionCache.Serialization.SystemTextJson" Version="2.10.0" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,59 @@
+# Security
+
+## Reporting a vulnerability
+
+Report it privately through GitHub: on the
+[Security tab](https://github.com/Haglund-software/Kunbord-open/security) of this repository, choose **Report a
+vulnerability**. Don't open a public issue, pull request or discussion about it.
+
+Include what you found, how to reproduce it, and what an attacker could do with it. A proof of concept against your own
+installation helps. Never test against an installation that isn't yours.
+
+Kunbord is maintained by one person, so replies can take a few days. You'll hear back once the report has been read,
+and again when there is a fix. Once a fix is released, the advisory is published with credit to you, unless you'd
+rather stay anonymous.
+
+## Supported versions
+
+There are no versioned releases yet. Fixes go into `main` only, so update to the latest `main` to get them
+(`Docs/docker-compose.md`, "Update").
+
+## In scope
+
+The code in this repository: the backend, the frontend, the retention jobs, and the default `docker-compose.yml` and
+`Caddyfile`.
+
+Not in scope:
+
+- A problem that needs settings the docs warn against, such as `ASPNETCORE_ENVIRONMENT=Development` on a reachable
+  server, or a `TRUSTED_PROXIES` range that untrusted clients can connect from.
+- Vulnerabilities in a dependency that Kunbord doesn't make worse. Report those to the dependency. If Kunbord uses an
+  affected version, an issue asking to update it is welcome.
+- Missing hardening without a way to exploit it, and denial of service by sheer traffic volume.
+
+## What Kunbord protects, and what it doesn't
+
+- **Encryption at rest.** Workspace content (names, descriptions, activity log entries, notification text) and
+  usernames are encrypted with AES-256-GCM before they reach the database, with a separate key for each workspace and
+  user. Those keys are encrypted with `ENCRYPTION_MASTER_KEY_1`. A database dump or backup on its own is unreadable.
+- **Not end-to-end.** The server holds the master key, so whoever runs the installation, or anyone who gets into the
+  server, can read everything. Email addresses are stored unencrypted, because sign-in looks them up.
+- **Sign-in.** Passwords are hashed by ASP.NET Core Identity and must be at least 12 characters. Five wrong passwords
+  lock an account for five minutes, and sign-in attempts are rate limited per IP address. The session cookie is
+  HttpOnly and `SameSite=Strict`, and every write needs a header that another site can't send.
+- **The proxy.** Caddy sends a strict Content-Security-Policy and rate limits each IP address. It only believes a
+  forwarded client address from a proxy listed in `TRUSTED_PROXIES`.
+
+How the encryption works, and how to rotate the master key, is in `Docs/backend.md`.
+
+## Running Kunbord safely
+
+- Keep `ASPNETCORE_ENVIRONMENT=Production`, the default. `Development` writes password reset links and database values
+  to the log.
+- Use HTTPS whenever Kunbord is reachable from outside your network, and set `PUBLIC_URL` to the `https://` address.
+- Keep the two encryption keys out of backups of the database. A backup together with its keys is readable; without
+  the master key, it can't be restored either. Store the keys somewhere separate and safe.
+- Behind another proxy or tunnel, set `TRUSTED_PROXIES` and make sure visitors can only reach Kunbord through it
+  (`Docs/docker-compose.md`, "Behind another proxy").
+- Set up SMTP. Without it, nobody can reset a forgotten password and email addresses are never confirmed.
+- Update regularly, and back up the database before each update.

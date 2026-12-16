@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "frontend-dev",
+      "runtimeExecutable": "bun",
+      "runtimeArgs": ["run", "--cwd=frontend", "dev"],
+      "port": 3000
+    },
+    {
+      "name": "backend-dev",
+      "runtimeExecutable": "dotnet",
+      "runtimeArgs": ["run", "--project", "backend", "--launch-profile", "http"],
+      "port": 5282
+    }
+  ]
+}

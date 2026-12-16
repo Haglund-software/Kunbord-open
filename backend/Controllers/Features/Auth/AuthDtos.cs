@@ -1,0 +1,120 @@
+using System.ComponentModel.DataAnnotations;
+using backend.Models;
+using backend.Startup;
+
+namespace backend.Features;
+
+/// <summary>What the sign-in and sign-up pages need to know before anyone is signed in.</summary>
+/// <param name="NeedsOwner">No account holds the Owner role yet: the next sign-up creates it, whatever the mode.</param>
+/// <param name="EmailEnabled">Email can be sent, so "forgot password" works.</param>
+public sealed record AuthConfigDto(
+    RegistrationMode Registration,
+    bool NeedsOwner,
+    bool EmailEnabled,
+    bool EmailConfirmationRequired,
+    int MinPasswordLength);
+
+/// <summary>The caller's sign-in state. Always returned with 200, signed in or not.</summary>
+/// <param name="Role">The instance role (<c>Owner</c> or <c>Member</c>); null for an account without one.</param>
+public sealed record SessionDto(bool SignedIn, Guid? UserId, string? Email, bool EmailConfirmed, string? Role)
+{
+    public static readonly SessionDto SignedOut = new(false, null, null, false, null);
+}
+
+/// <param name="EmailConfirmationRequired">True when the account cannot sign in until its email is confirmed; the
+/// caller is then not signed in yet.</param>
+public sealed record RegisterResponse(Guid UserId, string Role, bool EmailConfirmationRequired);
+
+/// <param name="ConfirmationSent">True when the change waits for the link sent to the new address; false when it is
+/// already done (no email is configured).</param>
+public sealed record ChangeEmailResponse(bool ConfirmationSent);
+
+public class RegisterRequest
+{
+    [Required]
+    [EmailAddress]
+    [MaxLength(256)]
+    public string Email { get; set; } = string.Empty;
+
+    [Required]
+    [MaxLength(AuthSetup.MaxPasswordLength)]
+    public string Password { get; set; } = string.Empty;
+
+    /// <summary>The name other people see (<see cref="User.DisplayName"/>). Must not be taken.</summary>
+    [Required]
+    [MaxLength(User.MaxDisplayNameLength)]
+    public string Username { get; set; } = string.Empty;
+
+    /// <summary>The workspace invite link's id and token, needed while sign-up is invite-only.</summary>
+    public Guid? InviteId { get; set; }
+
+    [MaxLength(InviteToken.MaxLength)]
+    public string? InviteHash { get; set; }
+
+    /// <summary>The language of the confirmation email.</summary>
+    public WorkspaceLocale Language { get; set; } = WorkspaceLocale.En;
+}
+
+public class LoginRequest
+{
+    [Required]
+    [MaxLength(256)]
+    public string Email { get; set; } = string.Empty;
+
+    [Required]
+    [MaxLength(AuthSetup.MaxPasswordLength)]
+    public string Password { get; set; } = string.Empty;
+}
+
+/// <summary>For "forgot password" and "send the confirmation again".</summary>
+public class EmailLinkRequest
+{
+    [Required]
+    [MaxLength(256)]
+    public string Email { get; set; } = string.Empty;
+
+    public WorkspaceLocale Language { get; set; } = WorkspaceLocale.En;
+}
+
+/// <summary>The <c>userId</c> and <c>code</c> from an email link.</summary>
+public class EmailTokenRequest
+{
+    public Guid UserId { get; set; }
+
+    [Required]
+    [MaxLength(2048)]
+    public string Code { get; set; } = string.Empty;
+}
+
+public class ResetPasswordRequest : EmailTokenRequest
+{
+    [Required]
+    [MaxLength(AuthSetup.MaxPasswordLength)]
+    public string NewPassword { get; set; } = string.Empty;
+}
+
+public class ChangePasswordRequest
+{
+    [Required]
+    [MaxLength(AuthSetup.MaxPasswordLength)]
+    public string CurrentPassword { get; set; } = string.Empty;
+
+    [Required]
+    [MaxLength(AuthSetup.MaxPasswordLength)]
+    public string NewPassword { get; set; } = string.Empty;
+}
+
+public class ChangeEmailRequest
+{
+    [Required]
+    [EmailAddress]
+    [MaxLength(256)]
+    public string NewEmail { get; set; } = string.Empty;
+
+    [Required]
+    [MaxLength(AuthSetup.MaxPasswordLength)]
+    public string Password { get; set; } = string.Empty;
+
+    /// <summary>The language of the confirmation email.</summary>
+    public WorkspaceLocale Language { get; set; } = WorkspaceLocale.En;
+}

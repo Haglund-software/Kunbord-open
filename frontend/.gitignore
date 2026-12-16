@@ -1,0 +1,22 @@
+node_modules
+.DS_Store
+dist
+dist-ssr
+*.local
+count.txt
+.env
+.nitro
+.tanstack
+.wrangler
+.output
+.vinxi
+todos.json
+src/routeTree.gen.ts
+
+
+# Playwright
+.env.test
+playwright/.auth
+playwright/.clerk
+playwright-report
+test-results

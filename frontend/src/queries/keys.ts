@@ -1,0 +1,44 @@
+type Id = string | null | undefined;
+
+/**
+ * Every TanStack Query key in the app, in one place, so a write and the query
+ * it should refresh cannot drift apart. Keys ending in `All` are prefixes:
+ * invalidating one refreshes every query under it.
+ */
+export const queryKeys = {
+	userWorkspaces: ["userWorkspaces"] as const,
+	workspaceSettings: (workspaceId: Id) =>
+		["workspaceSettings", workspaceId] as const,
+	boards: (workspaceId: Id) => ["boards", workspaceId] as const,
+	/** Boards with item counts, without the items. */
+	boardSummaries: (workspaceId: Id) => ["boardSummaries", workspaceId] as const,
+	categories: (workspaceId: Id) => ["categories", workspaceId] as const,
+	archivedItems: (workspaceId: Id) => ["archivedItems", workspaceId] as const,
+
+	workspaceAccessAll: ["workspaceAccess"] as const,
+	workspaceAccess: (workspaceId: Id) =>
+		["workspaceAccess", workspaceId] as const,
+	workspaceInvites: (workspaceId: Id) =>
+		["workspaceInvites", workspaceId] as const,
+	workspaceLogs: (workspaceId: Id) => ["workspaceLogs", workspaceId] as const,
+
+	/** The browser's sign-in state; see lib/auth/session. */
+	session: ["session"] as const,
+	authConfig: ["authConfig"] as const,
+	/** Using an email link once, so showing the page again does not send it twice. */
+	emailLink: (kind: "confirmEmail" | "confirmEmailChange", link: Id) =>
+		["emailLink", kind, link] as const,
+	userInfoAll: ["userInfo"] as const,
+	userInfo: (userId?: string) => ["userInfo", userId ?? "self"] as const,
+	userPreferences: (userId: Id) => ["userPreferences", userId] as const,
+	notificationsAll: ["notifications"] as const,
+	/** Scoped by user so a sign-in as someone else starts empty. */
+	notifications: (userId: Id) => ["notifications", userId] as const,
+
+	aiUsage: ["aiUsage"] as const,
+	workspaceAiUsage: (workspaceId: string | undefined) =>
+		["aiUsage", "workspace", workspaceId] as const,
+	aiAllowance: (workspaceId: string | null | undefined) =>
+		["aiAllowance", workspaceId] as const,
+	aiAllowanceAll: ["aiAllowance"] as const,
+};

@@ -1,0 +1,322 @@
+import {
+	Badge,
+	Box,
+	Button,
+	Field,
+	HStack,
+	Input,
+	Stack,
+	Text,
+} from "@chakra-ui/react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useAtomValue } from "jotai";
+import { LogOut } from "lucide-react";
+import type { ReactNode } from "react";
+import { useState } from "react";
+import { changeEmail, changePassword, resendConfirmation } from "@/api/auth";
+import { DeleteAccountSection } from "@/components/settings/global/Account/DeleteAccountSection";
+import { closeSettingsMenu } from "@/components/settings/SettingsMenuOverlayViewport";
+import { SettingsWorkspacePage } from "@/components/settings/SettingsWorkspacePage";
+import { AuthAlert } from "@/components/ui/auth/AuthPageLayout";
+import { PasswordInput } from "@/components/ui/auth/PasswordInput";
+import { translations } from "@/i18n/translations";
+import type { AuthError } from "@/lib/auth/authErrors";
+import {
+	authErrorMessage,
+	isPasswordTooShort,
+	readAuthError,
+} from "@/lib/auth/authErrors";
+import { sessionQuery, useAuth, useSignOut } from "@/lib/auth/session";
+import { authConfigQuery } from "@/queries";
+import { LocaleAtom } from "@/utils/jotai/Locale";
+
+/** The email and password the user signs in with, sign out, and deleting the account. */
+export function AccountSettingsTab() {
+	const locale = useAtomValue(LocaleAtom);
+	const t = translations[locale].settings.account;
+	const signOut = useSignOut();
+
+	return (
+		<SettingsWorkspacePage title={t.title} description={t.description}>
+			<Stack gap="4">
+				<HStack justify="flex-end">
+					<Button
+						size="sm"
+						variant="outline"
+						onClick={async () => {
+							await closeSettingsMenu();
+							await signOut();
+						}}
+					>
+						<LogOut />
+						{t.signOut}
+					</Button>
+				</HStack>
+				<EmailSection />
+				<PasswordSection />
+				<DeleteAccountSection />
+			</Stack>
+		</SettingsWorkspacePage>
+	);
+}
+
+function AccountSection({
+	title,
+	children,
+}: {
+	title: string;
+	children: ReactNode;
+}) {
+	return (
+		<Stack
+			as="section"
+			gap="3"
+			borderWidth="1px"
+			borderColor="border"
+			rounded="md"
+			p="4"
+		>
+			<Text fontWeight="semibold">{title}</Text>
+			{children}
+		</Stack>
+	);
+}
+
+function EmailSection() {
+	const locale = useAtomValue(LocaleAtom);
+	const t = translations[locale].settings.account;
+	const queryClient = useQueryClient();
+	const { session } = useAuth();
+	const { data: config } = useQuery(authConfigQuery);
+	const [newEmail, setNewEmail] = useState("");
+	const [password, setPassword] = useState("");
+	const [errorCode, setErrorCode] = useState<string | null>(null);
+	const [done, setDone] = useState<string | null>(null);
+
+	const change = useMutation({
+		mutationFn: (address: string) =>
+			changeEmail({ newEmail: address, password, language: locale }),
+		onMutate: () => {
+			setErrorCode(null);
+			setDone(null);
+		},
+		onSuccess: async ({ confirmationSent }, address) => {
+			setDone(
+				confirmationSent
+					? t.email.confirmationSent(address)
+					: t.email.changed(address),
+			);
+			setNewEmail("");
+			setPassword("");
+			if (!confirmationSent) {
+				await queryClient.invalidateQueries({
+					queryKey: sessionQuery.queryKey,
+				});
+			}
+		},
+		onError: async (error) => setErrorCode((await readAuthError(error)).code),
+	});
+	const resend = useMutation({
+		mutationFn: (address: string) => resendConfirmation(address, locale),
+	});
+
+	const email = session?.signedIn ? session.email : "";
+	const unconfirmed = session?.signedIn === true && !session.emailConfirmed;
+
+	return (
+		<AccountSection title={t.email.title}>
+			<Box>
+				<Text fontSize="sm" color="fg.muted">
+					{t.email.current}
+				</Text>
+				<HStack gap="2" wrap="wrap">
+					<Text fontWeight="medium" wordBreak="break-all">
+						{email}
+					</Text>
+					{unconfirmed ? (
+						<Badge colorPalette="orange">{t.email.unconfirmed}</Badge>
+					) : null}
+				</HStack>
+				{unconfirmed && config?.emailEnabled ? (
+					resend.isSuccess ? (
+						<Text fontSize="sm" color="fg.muted" mt="1">
+							{t.email.confirmationResent}
+						</Text>
+					) : (
+						<Button
+							mt="2"
+							size="xs"
+							variant="outline"
+							loading={resend.isPending}
+							onClick={() => resend.mutate(email)}
+						>
+							{t.email.resendConfirmation}
+						</Button>
+					)
+				) : null}
+			</Box>
+
+			<Stack
+				as="form"
+				gap="3"
+				maxW={{ md: "sm" }}
+				onSubmit={(event) => {
+					event.preventDefault();
+					change.mutate(newEmail.trim());
+				}}
+			>
+				{errorCode ? (
+					<AuthAlert status="error">
+						{emailErrorMessage(errorCode, locale)}
+					</AuthAlert>
+				) : null}
+				{done ? <AuthAlert status="success">{done}</AuthAlert> : null}
+				<Field.Root required>
+					<Field.Label>{t.email.newEmail}</Field.Label>
+					<Input
+						type="email"
+						autoComplete="email"
+						maxLength={256}
+						value={newEmail}
+						onChange={(event) => setNewEmail(event.currentTarget.value)}
+					/>
+				</Field.Root>
+				<Field.Root required>
+					<Field.Label>{t.email.password}</Field.Label>
+					<PasswordInput
+						autoComplete="current-password"
+						maxLength={128}
+						value={password}
+						onChange={(event) => setPassword(event.currentTarget.value)}
+					/>
+				</Field.Root>
+				<Button
+					type="submit"
+					size="sm"
+					alignSelf="start"
+					loading={change.isPending}
+				>
+					{t.email.submit}
+				</Button>
+			</Stack>
+		</AccountSection>
+	);
+}
+
+function emailErrorMessage(
+	code: string,
+	locale: keyof typeof translations,
+): string {
+	const t = translations[locale].settings.account;
+	switch (code) {
+		case "wrong_password":
+			return t.wrongPassword;
+		case "email_unchanged":
+			return t.email.unchanged;
+		case "email_taken":
+			return t.email.taken;
+		case "email_change_failed":
+		case "invalid_request":
+			return t.email.invalid;
+		default:
+			return authErrorMessage(code, translations[locale].authPages);
+	}
+}
+
+function PasswordSection() {
+	const locale = useAtomValue(LocaleAtom);
+	const t = translations[locale].settings.account;
+	const tPages = translations[locale].authPages;
+	const { session } = useAuth();
+	const { data: config } = useQuery(authConfigQuery);
+	const [current, setCurrent] = useState("");
+	const [next, setNext] = useState("");
+	const [error, setError] = useState<AuthError | null>(null);
+
+	const change = useMutation({
+		mutationFn: () => changePassword(current, next),
+		onMutate: () => setError(null),
+		onSuccess: () => {
+			setCurrent("");
+			setNext("");
+		},
+		onError: async (mutationError) =>
+			setError(await readAuthError(mutationError)),
+	});
+
+	const minLength = config?.minPasswordLength;
+	const tooShort =
+		error !== null && isPasswordTooShort(error) && minLength !== undefined;
+
+	return (
+		<AccountSection title={t.password.title}>
+			<Stack
+				as="form"
+				gap="3"
+				maxW={{ md: "sm" }}
+				onSubmit={(event) => {
+					event.preventDefault();
+					change.mutate();
+				}}
+			>
+				{/* Tells password managers which account the new password is for. */}
+				<input
+					type="email"
+					autoComplete="username"
+					value={session?.email ?? ""}
+					readOnly
+					hidden
+				/>
+				{error && !tooShort ? (
+					<AuthAlert status="error">
+						{error.code === "wrong_password"
+							? t.wrongPassword
+							: authErrorMessage(error.code, tPages)}
+					</AuthAlert>
+				) : null}
+				{change.isSuccess ? (
+					<AuthAlert status="success">{t.password.changed}</AuthAlert>
+				) : null}
+				<Field.Root required>
+					<Field.Label>{t.password.current}</Field.Label>
+					<PasswordInput
+						autoComplete="current-password"
+						maxLength={128}
+						value={current}
+						onChange={(event) => setCurrent(event.currentTarget.value)}
+					/>
+				</Field.Root>
+				<Field.Root required invalid={tooShort}>
+					<Field.Label>{t.password.new}</Field.Label>
+					<PasswordInput
+						autoComplete="new-password"
+						minLength={minLength}
+						maxLength={128}
+						value={next}
+						onChange={(event) => {
+							setNext(event.currentTarget.value);
+							if (tooShort) setError(null);
+						}}
+					/>
+					{tooShort ? (
+						<Field.ErrorText>
+							{tPages.passwordTooShort(minLength)}
+						</Field.ErrorText>
+					) : minLength ? (
+						<Field.HelperText>
+							{tPages.passwordHint(minLength)}
+						</Field.HelperText>
+					) : null}
+				</Field.Root>
+				<Button
+					type="submit"
+					size="sm"
+					alignSelf="start"
+					loading={change.isPending}
+				>
+					{t.password.submit}
+				</Button>
+			</Stack>
+		</AccountSection>
+	);
+}

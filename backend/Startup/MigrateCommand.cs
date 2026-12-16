@@ -1,0 +1,44 @@
+using backend.Data;
+using Microsoft.EntityFrameworkCore;
+
+namespace backend.Startup;
+
+/// <summary>
+/// <c>dotnet backend.dll migrate</c>: applies the pending EF migrations and exits without serving requests. Compose
+/// runs it as its own container before the backend starts, so one process migrates however many replicas there are.
+/// A later step that needs the app's own code, such as filling an encrypted column, belongs here too: SQL in a
+/// migration can't encrypt.
+/// </summary>
+public static class MigrateCommand
+{
+    /// <summary>Replaces the few seconds a request's query gets: building an index on a large table takes longer.</summary>
+    private static readonly TimeSpan CommandTimeout = TimeSpan.FromMinutes(10);
+
+    public static bool IsRequested(string[] args) => args is ["migrate"];
+
+    /// <returns>The process exit code: 0 when the database is up to date, 1 when it isn't.</returns>
+    public static async Task<int> RunAsync(IServiceProvider services, ILogger logger, CancellationToken ct = default)
+    {
+        try
+        {
+            await using var scope = services.CreateAsyncScope();
+            var database = scope.ServiceProvider.GetRequiredService<DataContext>().Database;
+            database.SetCommandTimeout(CommandTimeout);
+
+            var pending = (await database.GetPendingMigrationsAsync(ct)).ToList();
+            if (pending.Count > 0)
+                logger.LogInformation("Applying {Count} migration(s): {Migrations}", pending.Count, string.Join(", ", pending));
+
+            // Also when none are pending: it fails if the model has changes that no migration covers.
+            await database.MigrateAsync(ct);
+            logger.LogInformation("The database is up to date");
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            // Each migration commits on its own, so the ones before the failed one stay and the next run continues there.
+            logger.LogCritical(ex, "Migrating the database failed");
+            return 1;
+        }
+    }
+}

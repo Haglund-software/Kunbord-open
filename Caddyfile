@@ -1,0 +1,174 @@
+# Kunbord's reverse proxy for Docker Compose (docker-compose.yml). It puts the frontend and the backend behind one
+# origin on :80, rate limits each client IP and adds the security and cache headers:
+# - /api/* and /hubs/* (SignalR) go to the backend, /scalar and /openapi too (the backend only serves those in
+#   Development). Everything else goes to the frontend.
+# - Plain HTTP only (auto_https off). When Kunbord is reachable from other machines, put it behind a proxy or tunnel
+#   that terminates TLS, and send HSTS from there.
+# - The CSP allows nothing but this origin, plus the origins in UMAMI_CSP_ORIGINS when it is set (docker-compose.yml
+#   passes it in). See security_headers.
+# rate_limit needs the caddy-ratelimit plugin, so docker-compose.yml builds Caddy with it.
+{
+	admin off
+	auto_https off
+
+	# Open WebSocket (SignalR) connections would otherwise keep a stopping
+	# container alive. Clients reconnect on their own.
+	grace_period 10s
+
+	servers {
+		# {client_ip} below is the connection's own address, unless the connection
+		# comes from a proxy listed in TRUSTED_PROXIES: then it is the address that
+		# proxy reports in X-Forwarded-For (or CLIENT_IP_HEADER). Anyone else could
+		# make one up for every request and dodge the rate limits. The default, this
+		# container's own loopback address, trusts nobody.
+		trusted_proxies static {$TRUSTED_PROXIES:127.0.0.1/32}
+		# Read X-Forwarded-For from the right, where the trusted proxy adds its
+		# entry. The left side is whatever the client sent.
+		trusted_proxies_strict
+		client_ip_headers {$CLIENT_IP_HEADER:X-Forwarded-For}
+	}
+}
+
+# Per-client-IP rate limit (github.com/mholt/caddy-ratelimit).
+#   import rate_limit_ip <zone-name> <events-per-minute>
+# {client_ip} honours trusted_proxies above, unlike {remote_host}. IPv6 clients
+# are bucketed per /64 (one subscriber's whole allocation), otherwise one device
+# can dodge the limit by rotating addresses.
+(rate_limit_ip) {
+	rate_limit {
+		zone {args[0]} {
+			key {client_ip}
+			window 1m
+			events {args[1]}
+			ipv6_prefix 64
+		}
+		disable_metrics
+	}
+}
+
+# Overwrites X-Forwarded-For with the single validated client IP, so upstreams
+# (ASP.NET's UseForwardedHeaders) never see a client-supplied value.
+(client_ip_upstream) {
+	header_up X-Forwarded-For {client_ip}
+}
+
+(security_headers) {
+	header {
+		# Everything loads from this origin ('self' also covers the SignalR WebSocket on /hubs/*), except Umami's
+		# tracker and its sends. UMAMI_CSP_ORIGINS lists their origins, space-separated; unset adds nothing.
+		# Keep the env. placeholder: it is filled in as plain text at runtime, while the $ form is pasted in before
+		# this file is parsed, so its value could change the config.
+		# The heredoc ends at the first "POLICY" anywhere in it, even inside a word, so keep that word out of the value.
+		Content-Security-Policy <<POLICY
+			default-src 'none';
+			script-src 'self' 'unsafe-inline' {env.UMAMI_CSP_ORIGINS};
+			script-src-attr 'none';
+			style-src 'self' 'unsafe-inline';
+			img-src 'self' data: blob:;
+			font-src 'self';
+			connect-src 'self' {env.UMAMI_CSP_ORIGINS};
+			frame-src 'self';
+			worker-src 'self' blob:;
+			manifest-src 'self';
+			media-src 'none';
+			object-src 'none';
+			base-uri 'self';
+			form-action 'self';
+			frame-ancestors 'none';
+		POLICY
+
+		# Kunbord opens no cross-origin popups, so keep other origins out of its browsing context group
+		Cross-Origin-Opener-Policy "same-origin"
+
+		# Prevent this site from being framed anywhere
+		X-Frame-Options "DENY"
+
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+
+		# No Strict-Transport-Security or upgrade-insecure-requests: this server speaks plain HTTP (see the top).
+	}
+}
+
+# 429 responses: never cacheable, and a body so API clients see why.
+(too_many_requests) {
+	handle_errors {
+		@rateLimited expression {err.status_code} == 429
+		handle @rateLimited {
+			header Cache-Control "no-store"
+			respond "Too many requests" 429
+		}
+	}
+}
+
+:80 {
+	encode zstd gzip
+
+	import too_many_requests
+
+	handle /api/* {
+		import rate_limit_ip api {$RATE_LIMIT_API:300}
+		reverse_proxy backend:4475 {
+			import client_ip_upstream
+		}
+	}
+
+	# SignalR hubs (backend). WebSocket upgrades are proxied natively; the
+	# fallbacks (server-sent events, long polling) need unbuffered streaming, so
+	# flush immediately. The limit counts connection attempts (negotiate, upgrade,
+	# reconnects), not messages on an open socket.
+	handle /hubs/* {
+		import rate_limit_ip hubs {$RATE_LIMIT_HUBS:120}
+		reverse_proxy backend:4475 {
+			flush_interval -1
+			import client_ip_upstream
+		}
+	}
+
+	# API documentation (the backend only serves it in Development)
+	handle /scalar* {
+		reverse_proxy backend:4475
+	}
+
+	handle /openapi* {
+		reverse_proxy backend:4475
+	}
+
+	# Never cached: the board and the other app pages (they depend on who is signed
+	# in), the account pages (some carry one-time tokens in the URL) and the health
+	# probe. Repeated `path` lines merge into one list (any of them matches); `/`
+	# matches the board only, not every path.
+	@private {
+		path /health
+		path / /archive /archive/* /invite /invite/* /onboarding /onboarding/*
+		path /sign-in /sign-up /forgot-password /reset-password /confirm-email /confirm-email-change
+	}
+	handle @private {
+		import rate_limit_ip web {$RATE_LIMIT_WEB:300}
+		reverse_proxy frontend:3000 {
+			import client_ip_upstream
+		}
+		import security_headers
+		header Cache-Control "private, no-store"
+	}
+
+	# /assets/*: Vite content hashes, so immutable. Not rate limited: many per page load.
+	handle /assets/* {
+		reverse_proxy frontend:3000 {
+			import client_ip_upstream
+		}
+		header Cache-Control "public, max-age=31536000, immutable"
+	}
+
+	# Everything else (icons, manifest, robots.txt, unknown paths): browsers
+	# revalidate (max-age=0); a CDN in front may keep it briefly.
+	handle {
+		import rate_limit_ip web {$RATE_LIMIT_WEB:300}
+		reverse_proxy frontend:3000 {
+			import client_ip_upstream
+		}
+		import security_headers
+		header Cache-Control "public, max-age=0, s-maxage=60, stale-while-revalidate=300"
+	}
+}

@@ -1,0 +1,3 @@
+# LF in every checkout, whatever core.autocrlf says, so Biome, Docker and CI see the same files on every OS.
+# Git detects binary files (images, fonts) on its own and leaves them alone.
+* text=auto eol=lf

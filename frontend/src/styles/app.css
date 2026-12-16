@@ -1,0 +1,104 @@
+/* View transitions. Kanban is leftmost, then table, then archive. */
+@keyframes slide-out-left {
+	to {
+		transform: translateX(-100%);
+	}
+}
+@keyframes slide-in-right {
+	from {
+		transform: translateX(100%);
+	}
+}
+@keyframes slide-out-right {
+	to {
+		transform: translateX(100%);
+	}
+}
+@keyframes slide-in-left {
+	from {
+		transform: translateX(-100%);
+	}
+}
+
+/* A dragged card lifting off its board (KanbanItemBox). From-only: it animates
+   from the resting look into the lifted props the card already has. */
+@keyframes card-lift {
+	from {
+		transform: none;
+		box-shadow: none;
+		opacity: 1;
+		background-color: var(--card-rest-bg);
+	}
+}
+
+/* Cards moving aside for a dragged card, and the gap opening between them.
+   @hello-pangea/dnd uses 0.2s cubic-bezier(0.2, 0, 0, 1) for both; tune them
+   here. Only while an item drag is active (data-item-drag, KanbanBoard),
+   so cards snap into place after the drop as before. The motion opt-outs in
+   global.css still win. */
+[data-item-drag] {
+	--card-shift-duration: 0.25s;
+	--card-shift-easing: cubic-bezier(0.22, 1, 0.36, 1);
+}
+[data-item-drag] li[data-rfd-draggable-context-id] {
+	transition-duration: var(--card-shift-duration);
+	transition-timing-function: var(--card-shift-easing);
+}
+/* biome-ignore-start lint/complexity/noImportantStyles: the gap's transition is an inline style. */
+@media (prefers-reduced-motion: no-preference) {
+	html:not([data-no-animations])
+		[data-item-drag]
+		[data-rfd-placeholder-context-id] {
+		transition-property: height, width, margin !important;
+		transition-duration: var(--card-shift-duration) !important;
+		transition-timing-function: var(--card-shift-easing) !important;
+	}
+}
+/* biome-ignore-end lint/complexity/noImportantStyles: end of the gap's transition. */
+
+/* Only the board/archive pane slides. Without this, the browser cross-fades the
+   whole document (root), which makes the sticky mobile dock and top bar flicker
+   when the active view changes. */
+::view-transition-old(root),
+::view-transition-new(root) {
+	animation: none;
+	mix-blend-mode: normal;
+}
+
+/* The mobile dock sits in its own layer above the sliding pane and swaps instantly. */
+::view-transition-old(mobile-dock) {
+	display: none;
+}
+::view-transition-new(mobile-dock) {
+	animation: none;
+}
+
+::view-transition-group(.slide-to-right),
+::view-transition-group(.slide-to-left) {
+	animation: none;
+}
+
+::view-transition-old(.slide-to-right) {
+	animation: 120ms ease both slide-out-left;
+}
+::view-transition-new(.slide-to-right) {
+	animation: 120ms ease both slide-in-right;
+}
+
+::view-transition-old(.slide-to-left) {
+	animation: 120ms ease both slide-out-right;
+}
+::view-transition-new(.slide-to-left) {
+	animation: 120ms ease both slide-in-left;
+}
+
+/* View transition layers are pseudo-elements of <html>, so the rule above
+   does not reach them. Without this the board/archive slide still runs. */
+/* biome-ignore-start lint/complexity/noImportantStyles: these motion opt-outs must win over component and inline animation styles. */
+
+html[data-no-animations]::view-transition-group(*),
+html[data-no-animations]::view-transition-old(*),
+html[data-no-animations]::view-transition-new(*) {
+	animation: none !important;
+}
+/* biome-ignore-end lint/complexity/noImportantStyles: end of the motion opt-outs. */

@@ -1,0 +1,80 @@
+using backend.Features;
+using backend.Models;
+using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.Configuration;
+using Xunit;
+
+namespace backend.Tests.Util;
+
+/// <summary>The account emails' links: where they open, and what they carry.</summary>
+public class AuthEmailsTests
+{
+    private const string To = "person@example.com";
+    private static readonly Guid UserId = new("0b6f2c2e-58a4-4d1a-9a59-0f0d7f3c1a11");
+
+    // Identity tokens hold characters a URL cannot.
+    private const string Token = "CfDJ8+a/token==";
+
+    [Theory]
+    [InlineData("confirm", "confirm-email")]
+    [InlineData("reset", "reset-password")]
+    [InlineData("change", "confirm-email-change")]
+    public void Links_OpenThePageUnderThePublicAddress_WithTheUserIdAndToken(string kind, string path)
+    {
+        var email = Write(kind, WorkspaceLocale.En);
+
+        Assert.Equal(To, email.To);
+        Assert.Equal(UserId, email.UserId);
+        Assert.StartsWith($"https://kunbord.example.com/{path}?", email.Link);
+        Assert.Contains(email.Link, email.Body);
+        var query = QueryHelpers.ParseQuery(new Uri(email.Link).Query);
+        Assert.Equal(UserId.ToString(), query["userId"].ToString());
+        Assert.Equal(Token, AuthEmails.DecodeToken(query["code"].ToString()));
+    }
+
+    [Theory]
+    [InlineData("confirm")]
+    [InlineData("reset")]
+    [InlineData("change")]
+    public void NorwegianEmails_LinkToTheNorwegianPages_AndCarryNoEmailAddress(string kind)
+    {
+        var english = Write(kind, WorkspaceLocale.En);
+        var norwegian = Write(kind, WorkspaceLocale.No);
+
+        Assert.StartsWith("https://kunbord.example.com/no/", norwegian.Link);
+        Assert.NotEqual(english.Subject, norwegian.Subject);
+        Assert.DoesNotContain("person", norwegian.Link);
+        Assert.DoesNotContain("person", english.Link);
+    }
+
+    [Fact]
+    public void EncodedTokens_AreSafeInAUrl()
+    {
+        var code = AuthEmails.EncodeToken(Token);
+
+        Assert.DoesNotContain('+', code);
+        Assert.DoesNotContain('/', code);
+        Assert.DoesNotContain('=', code);
+    }
+
+    [Theory]
+    [InlineData("not base64!")]
+    [InlineData("a")]
+    public void DecodeToken_ReturnsNull_ForACodeThatIsNotBase64Url(string code) =>
+        Assert.Null(AuthEmails.DecodeToken(code));
+
+    private static AuthEmail Write(string kind, WorkspaceLocale language)
+    {
+        // A trailing slash on the address must not double the slash in the link.
+        var emails = new AuthEmails(new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { [AuthEmails.PublicUrlKey] = "https://kunbord.example.com/" })
+            .Build());
+
+        return kind switch
+        {
+            "confirm" => emails.ConfirmEmail(To, UserId, Token, language),
+            "reset" => emails.ResetPassword(To, UserId, Token, language),
+            _ => emails.ConfirmEmailChange(To, UserId, Token, language),
+        };
+    }
+}

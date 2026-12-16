@@ -1,0 +1,178 @@
+// @vitest-environment jsdom
+
+import { ChakraProvider, defaultSystem } from "@chakra-ui/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+	act,
+	cleanup,
+	fireEvent,
+	render,
+	screen,
+	within,
+} from "@testing-library/react";
+import { createStore, Provider as JotaiProvider } from "jotai";
+import {
+	afterEach,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vitest";
+import { en } from "@/i18n/english";
+import { mirrorBoardsCache } from "@/lib/hooks/boardsStore";
+import { SelectedWorkspaceIdAtom } from "@/lib/workspace/selectedWorkspace";
+import { queryKeys } from "@/queries";
+import {
+	multiselectModeAtom,
+	selectedItemIdsAtom,
+} from "@/utils/jotai/Multiselect";
+import { BoardSettingsProvider } from "./BoardSettings";
+import { KanbanBoard } from "./KanbanBoard";
+import { makeBoard } from "./state/testBoards";
+
+vi.mock("@/lib/auth/session", () => ({
+	useAuth: () => ({
+		isLoaded: true,
+		isSignedIn: true,
+		userId: "user-1",
+	}),
+}));
+vi.mock("@/utils/hooks/useWorkspaceItemAccess", () => ({
+	useWorkspaceItemAccess: () => ({ canEditItems: true }),
+}));
+vi.mock("@/utils/hooks/useSharedWorkspaceCollaborators", () => ({
+	useSharedWorkspaceCollaborators: () => ({
+		isShared: false,
+		collaborators: [],
+		isPending: false,
+	}),
+}));
+vi.mock("@/lib/hooks/useBoardActions", () => ({
+	useBoardActions: () => ({ moveItem: vi.fn() }),
+}));
+// The card menu has its own tests and queries; a card only needs its slot.
+vi.mock("@/components/item/ItemMenu", () => ({ ItemMenu: () => null }));
+
+const WORKSPACE = "ws-1";
+const t = en.itemContainer;
+
+let queryClient: QueryClient;
+let store: ReturnType<typeof createStore>;
+let stop: () => void;
+
+beforeAll(() => {
+	// jsdom has no matchMedia; Chakra's breakpoints read it.
+	window.matchMedia ??= ((query: string) => ({
+		matches: false,
+		media: query,
+		onchange: null,
+		addEventListener: () => {},
+		removeEventListener: () => {},
+		addListener: () => {},
+		removeListener: () => {},
+		dispatchEvent: () => false,
+	})) as unknown as typeof window.matchMedia;
+});
+
+beforeEach(() => {
+	queryClient = new QueryClient({
+		defaultOptions: { queries: { staleTime: Infinity, retry: false } },
+	});
+	queryClient.setQueryData(queryKeys.workspaceSettings(WORKSPACE), {
+		preferences: {},
+	});
+	queryClient.setQueryData(queryKeys.userPreferences("user-1"), {});
+	queryClient.setQueryData(queryKeys.categories(WORKSPACE), []);
+	queryClient.setQueryData(queryKeys.boards(WORKSPACE), [
+		makeBoard("todo", ["Apples", "Pears"]),
+		makeBoard("done", ["Bread"]),
+	]);
+	store = createStore();
+	store.set(SelectedWorkspaceIdAtom, WORKSPACE);
+	stop = mirrorBoardsCache(queryClient, store, WORKSPACE);
+});
+
+afterEach(() => {
+	cleanup();
+	stop();
+	queryClient.clear();
+	localStorage.clear();
+});
+
+function renderBoard() {
+	render(
+		<ChakraProvider value={defaultSystem}>
+			<QueryClientProvider client={queryClient}>
+				<JotaiProvider store={store}>
+					<BoardSettingsProvider>
+						<KanbanBoard />
+					</BoardSettingsProvider>
+				</JotaiProvider>
+			</QueryClientProvider>
+		</ChakraProvider>,
+	);
+	const board = (name: string) =>
+		screen.getByRole("heading", { name }).closest("div") as HTMLElement;
+	return { todo: board("todo"), done: board("done") };
+}
+
+const cards = (board: HTMLElement) =>
+	[...board.querySelectorAll("li")].map((card) => card.textContent);
+
+describe("KanbanBoard", () => {
+	it("shows every board with its cards", () => {
+		const { todo, done } = renderBoard();
+		expect(cards(todo)).toEqual(["Apples", "Pears"]);
+		expect(cards(done)).toEqual(["Bread"]);
+	});
+
+	it("filters one board by its search until it closes", async () => {
+		const { todo, done } = renderBoard();
+		fireEvent.click(
+			within(todo).getByRole("button", { name: t.searchItemsEnterAria }),
+		);
+		fireEvent.change(
+			await within(todo).findByPlaceholderText(t.itemSearchPlaceholder),
+			{
+				target: { value: "pea" },
+			},
+		);
+
+		expect(cards(todo)).toEqual(["Pears"]);
+		expect(cards(done)).toEqual(["Bread"]);
+
+		fireEvent.click(
+			within(todo).getByRole("button", { name: t.searchItemsExitAria }),
+		);
+		expect(cards(todo)).toEqual(["Apples", "Pears"]);
+	});
+
+	it("shows one board alone in focus mode, on a small screen too", () => {
+		// matchMedia matches nothing here: the base (phone) breakpoint.
+		const { todo } = renderBoard();
+		fireEvent.click(
+			within(todo).getByRole("button", { name: t.focusBoardAria }),
+		);
+		expect(screen.queryByRole("heading", { name: "done" })).toBeNull();
+
+		fireEvent.click(screen.getByRole("button", { name: t.exitFocusBoardAria }));
+		expect(screen.getByRole("heading", { name: "done" })).toBeTruthy();
+	});
+
+	it("selects a card on click, and a board's cards with select all", () => {
+		const { todo } = renderBoard();
+		act(() => store.set(multiselectModeAtom, true));
+
+		fireEvent.click(todo.querySelectorAll("li")[1]);
+		expect(store.get(selectedItemIdsAtom)).toEqual(new Set(["todo-1"]));
+
+		fireEvent.click(
+			within(todo).getByRole("button", { name: en.item.multiselect.selectAll }),
+		);
+		expect(store.get(selectedItemIdsAtom)).toEqual(
+			new Set(["todo-0", "todo-1"]),
+		);
+	});
+});

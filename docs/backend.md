@@ -1,0 +1,226 @@
+# Backend (native development)
+
+Run the ASP.NET Core API directly with `dotnet run`, Rider, or VS Code.
+
+For Docker Compose instead, see [docker-compose.md](./docker-compose.md).
+
+## Prerequisites
+
+- .NET 11 SDK (`dotnet` on your `PATH`; the version is set in `backend/global.json`)
+- PostgreSQL (local or Neon)
+- Redis optional (in-memory cache when unset)
+
+## Configuration
+
+When running outside Docker Compose, configuration comes from **ASP.NET Core user secrets** — not a `backend/.env` file. Secrets are stored outside the repo:
+
+```
+~/.microsoft/usersecrets/b9c617cc-1977-422e-9168-7787a4aaa10c/secrets.json
+```
+
+The project is wired via `UserSecretsId` in `backend.csproj`. User secrets load automatically when `ASPNETCORE_ENVIRONMENT=Development` (the default in `Properties/launchSettings.json`).
+
+For **Docker Compose**, use a root `.env` file instead — see [docker-compose.md](./docker-compose.md).
+
+### Config location comparison
+
+| Approach             | Config location                   | Database keys                                   | Redis keys                                                      |
+| -------------------- | --------------------------------- | ----------------------------------------------- | --------------------------------------------------------------- |
+| `dotnet run` / Rider | User secrets                      | `DATABASE_URL`, or `Database:Host`, …           | `REDIS_URL`, `REDIS_PASSWORD`, `REDIS_USERNAME`                 |
+| `docker compose`     | Root `.env`                       | `DATABASE_URL`                                  | `REDIS_URL` fixed to `redis:6379`; `REDIS_PASSWORD` from `.env` |
+| Hosted (env vars)    | Environment variables             | `DATABASE_URL`, or `Database__Host`, …          | `REDIS_URL`, `REDIS_PASSWORD`                                   |
+
+Environment variables and user secrets use the same configuration keys; env vars use `__` instead of `:` (e.g. `Database__Host` ≡ `Database:Host`).
+
+## Required secrets
+
+| Secret key                | Purpose                                             |
+| ------------------------- | --------------------------------------------------- |
+| `Database:Host`           | PostgreSQL host (Neon hostname or `localhost`)      |
+| `Database:Schema`         | Database name                                       |
+| `Database:Username`       | Database user                                       |
+| `Database:Password`       | Database password                                   |
+| `Database:SslMode`        | `VerifyFull` for Neon; `Disable` for local Postgres |
+| `Database:ChannelBinding` | `Require` for Neon; `Disable` for local Postgres    |
+| `ENCRYPTION_MASTER_KEY_1` | 32-byte AES master key (base64) for `CryptoService` |
+| `ENCRYPTION_BLIND_INDEX_KEY` | 32-byte key (base64) for the username hashes |
+
+Instead of the six `Database:*` connection keys, you can set `DATABASE_URL`
+(`postgresql://user:password@host:5432/database?sslmode=verify-full&channel_binding=require`). It wins when both are set.
+`Database:MaxPoolSize`, `Database:ConnectTimeoutSeconds` and `Database:CommandTimeoutSeconds` apply either way. See
+[docker-compose.md](./docker-compose.md#database) for the URL's format.
+
+## Optional secrets
+
+| Secret key                 | Purpose                                                                                 |
+| -------------------------- | --------------------------------------------------------------------------------------- |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | OpenObserve endpoint for traces and warning/error logs (unset = nothing is sent)     |
+| `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/protobuf`                                                                      |
+| `OTEL_EXPORTER_OTLP_HEADERS`  | `Authorization=Basic <base64 of user:password>` for the OpenObserve ingest user      |
+| `REDIS_URL`                | Redis host and port (e.g. `localhost:6379`) — unset = in-memory cache only              |
+| `REDIS_PASSWORD`           | Redis password (omit if Redis has no auth)                                              |
+| `REDIS_USERNAME`           | Redis username (only if your instance requires it)                                      |
+| `Smtp:Host`, `Smtp:Port`, `Smtp:Username`, `Smtp:Password`, `Smtp:From`, `Smtp:Security` | SMTP server for account emails. Unset = Development writes each email's link to the log, and other environments send nothing |
+| `PUBLIC_URL`               | Address the links in account emails point to, e.g. `http://localhost:3000`. Required with `Smtp:Host` |
+| `Auth:Registration`        | Who can sign up after the first account, which becomes the Owner: `InviteOnly` (default), `Open` or `Closed` |
+| `AiQuota:MonthlyTokenLimitPerOwner` | AI tokens per workspace owner per month, shared with their collaborators (unset = no limit) |
+| `NEON_AI_GATEWAY_BASE_URL` | Neon AI Gateway base URL, with or without a trailing `/v1` (unset = AI suggestions return 502) |
+| `NEON_AI_GATEWAY_TOKEN`    | Neon AI Gateway bearer token                                                            |
+| `NeonAi:Model`             | Gateway model ID for AI suggestions, e.g. `qwen35-122b-a10b`. No default, so set it first (env: `NeonAi__Model`, or `NEON_AI_MODEL`) |
+| `NeonAi:ReasoningEffort`   | Sent as `reasoning_effort`. Defaults to `none`, which turns thinking off; set it empty to leave the field out for a model that rejects it (env: `NeonAi__ReasoningEffort`) |
+
+`ALLOWED_ORIGINS` (comma-separated browser origins) is required in every environment except **Development**, which
+allows any localhost or private-network origin (`Startup/CorsSetup.cs`). Docker Compose defaults it to `PUBLIC_URL`.
+
+Redis is optional for native dev. FusionCache uses in-memory caching when `REDIS_URL` is unset. Docker Compose includes Redis automatically. To run Redis locally: `docker run -p 6379:6379 redis:alpine`, then set `REDIS_URL` to `localhost:6379`.
+
+## Generate encryption secrets
+
+From the **repository root**:
+
+```bash
+dotnet run GetMasterEncryptionKey.cs
+```
+
+Copy the printed `ENCRYPTION_MASTER_KEY_1` and `ENCRYPTION_BLIND_INDEX_KEY` values into user secrets.
+
+### How workspace and profile data is encrypted
+
+Each workspace has a random 32-byte data key in `Workspaces.DataKey`, stored encrypted ("wrapped") with a master key.
+Workspace content (names, descriptions, log payloads, notification names) is AES-256-GCM encrypted with that data key.
+The first byte of `DataKey` is the version of the master key that wrapped it, so `DataKey` alone is useless without
+the matching `ENCRYPTION_MASTER_KEY_{n}`. New data keys are wrapped with the highest configured version.
+
+User profiles work the same way. The profile is on the account row: `AspNetUsers.DataKey` encrypts the username
+(`AspNetUsers.DisplayName`; Identity's own `UserName` column holds the email), always through `UserProfileCrypto`. Sign-up
+sets both, so every account has a username. An encrypted username never looks the same twice, so the unique index is on
+`AspNetUsers.DisplayNameHash`,
+an HMAC-SHA256 of the exact username keyed with `ENCRYPTION_BLIND_INDEX_KEY`. Usernames differing only in case stay
+different usernames.
+
+Decrypted content may be cached, but only in the process's memory: entries that hold it use `KeepInMemoryOnly()` so it
+never reaches Redis. A database constraint accepts nothing in a `DataKey` column but a wrapped key, and a replica that
+lacks a master key some stored data key needs never becomes ready at `/api/health/ready`.
+
+### Rotating the master key
+
+1. Generate a new key and set it as the next version (e.g. `ENCRYPTION_MASTER_KEY_2`) next to the old one, then
+   deploy. New workspaces and profiles now use version 2; existing ones keep working with version 1. Every running
+   instance needs the new key before any of them uses it, or the others cannot read data created in between.
+2. Re-wrap every data key once: `row.DataKey = crypto.RewrapDataKey(row.DataKey)` for every row in `Workspaces` and
+   `AspNetUsers`, then save. Content is not re-encrypted.
+3. Wait at least an hour (data keys are cached for one hour), then remove the old key.
+
+### Changing the username hash key
+
+`ENCRYPTION_BLIND_INDEX_KEY` has no versions: set it once and keep it. Changing or losing it loses no data, but every
+`AspNetUsers.DisplayNameHash` must be recomputed from the decrypted username in one step, because a hash made with another
+key never matches, so duplicate usernames would slip through.
+
+## Set secrets
+
+Replace placeholder values with your own. Run from `backend/`:
+
+```bash
+cd backend
+
+dotnet user-secrets set "Database:Host" "localhost"
+dotnet user-secrets set "Database:Schema" "kunbord"
+dotnet user-secrets set "Database:Username" "admin"
+dotnet user-secrets set "Database:Password" "admin123"
+dotnet user-secrets set "Database:SslMode" "Disable"
+dotnet user-secrets set "Database:ChannelBinding" "Disable"
+
+dotnet user-secrets set "ENCRYPTION_MASTER_KEY_1" "your_base64_32_byte_encryption_master_key"
+dotnet user-secrets set "ENCRYPTION_BLIND_INDEX_KEY" "your_base64_32_byte_blind_index_key"
+```
+
+For **Neon** or other cloud Postgres, use `SslMode=VerifyFull` and `ChannelBinding=Require` instead of `Disable`.
+
+## Inspect and manage secrets
+
+```bash
+dotnet user-secrets list          # prints the values too
+dotnet user-secrets remove "Database:Password"
+dotnet user-secrets clear         # remove all keys for this project
+```
+
+Never commit `secrets.json` or paste real secrets into the repository.
+
+## Run migrations
+
+From `backend/` (user secrets must include `DATABASE_URL` or the `Database:*` keys):
+
+```bash
+dotnet ef database update
+```
+
+Self-hosted installations have no EF tools, so the backend can do the same itself: `dotnet run -- migrate`, or
+`dotnet backend.dll migrate` in the Docker image. It applies the pending migrations and exits with 0, or 1 if one failed.
+Compose runs it before every start, with nobody reading the migration first, so a released migration must be safe to run on
+a database with real data in it. Don't edit or squash migrations after they are released.
+
+Functions and constraints that EF can't express live in `Data/` and are listed in `Data/DatabaseObjects.cs`.
+`InitialCreate` runs them all. After changing one, add a migration that runs its SQL again: EF doesn't notice the change.
+
+SQL can't encrypt, so a migration can't fill an encrypted column. Add such a step to `Startup/MigrateCommand.cs`.
+
+EF tools boot the app briefly to resolve `DataContext`, then abort the host. That is normal — it is not a database connection failure.
+
+## Run and verify
+
+```bash
+cd backend
+dotnet run
+```
+
+Default URLs (from `launchSettings.json`):
+
+- HTTP: `http://localhost:5282`
+- HTTPS profile also binds `https://localhost:7136`
+
+Health check:
+
+```bash
+curl http://localhost:5282/api/health
+```
+
+With `dotnet run` (a Debug build in Development), the API documentation is at `/scalar` and `/openapi/v1.json`. The Docker
+image doesn't include it.
+
+## User ids
+
+Accounts are ASP.NET Core Identity users in `AspNetUsers`. Every other table and every API response refers to a user by
+`AspNetUsers.Id`, a random uuid.
+
+- Signing in sets the `kunbord_session` cookie (`Startup/AuthSetup.cs`). Every endpoint needs a signed-in user unless it
+  is marked `[AllowAnonymous]`. Controllers read the id as `CurrentUserId` (`Guid?`).
+- Every write needs the `X-Kunbord-Request` header (`Startup/CsrfSetup.cs`). The frontend's API client sends it.
+- The first account to sign up becomes the instance's Owner, and everyone after it a Member
+  (`Authorization/InstanceRoles.cs`). What someone may do in a workspace is separate, in `WorkspaceAccesses`.
+- The client gets its own id from `GET /api/auth/session` (`useCurrentUserId()`).
+
+## Code layout
+
+Each feature lives in its own folder under `backend/Controllers/Features/<Feature>/`:
+
+- `<Feature>Endpoints.cs`: the controllers. Routes are pinned with `[Route("api/...")]`, so renaming a class never changes a URL.
+- `<Feature>Query.cs`: reads and cache invalidation for the feature. The public methods are cached (FusionCache) and call a private nested `QueryOnly` class. `QueryOnly` is the only code that touches `DataContext`, so moving a feature's reads to Dapper means replacing that class and leaving the public methods alone.
+- `<Feature>Util.cs`: static helpers used by more than one of the feature's endpoint files.
+- `Services/`: services owned by this feature only.
+
+A service used by several features stays in `backend/Services/`. Shared base controllers (`KunbordController`, `WorkspaceScopedController`) stay in `Controllers/`. `backend/Util` holds only utilities used across features, and `backend/Models` is unchanged.
+
+**Namespaces.** Each top-level folder has one namespace, and its subfolders share it:
+
+| Folder                                                    | Namespace             |
+| --------------------------------------------------------- | --------------------- |
+| `Controllers/` (base controllers)                         | `backend.Controllers` |
+| `Controllers/Features/**`, including each `Services/`     | `backend.Features`    |
+| `Services/**`                                             | `backend.Services`    |
+| `SignalR/**`                                              | `backend.SignalR`     |
+| `Util/`, `Models/`, `Data/`, `Authorization/`, `Startup/` | `backend.<Folder>`    |
+
+Feature code uses `backend.Features` and not `backend.Controllers.Features.<Feature>`. A namespace named after a feature (`Workspace`, `Board`, `Category`, `Item`, `User`, `Color`) would shadow the model type with the same name for every file in that tree.
+
+**DI.** `Startup/ServiceSetup.cs` registers each feature's query class and services under a comment naming the feature. A new feature adds its own block there.

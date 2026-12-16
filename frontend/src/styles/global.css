@@ -1,0 +1,100 @@
+/* html {
+	scrollbar-gutter: stable;
+} */
+
+/* ─── Clerk variables: reference Chakra semantic tokens ───────────────────────
+   Chakra v3 publishes --chakra-colors-* CSS properties on :root and updates
+   them automatically when the `.dark` class toggles — no duplicate dark block
+   needed for these. Only values that Chakra doesn't control stay hardcoded.   */
+:root {
+	/* Primary = app foreground (near-black / near-white in dark) */
+	--clerk-color-primary: var(--chakra-colors-fg);
+	--clerk-color-primary-foreground: var(--chakra-colors-bg);
+
+	/* Status colours — same in light/dark, stay hardcoded */
+	--clerk-color-danger: #e7000b;
+	--clerk-color-success: #22c543;
+	--clerk-color-warning: #f36b16;
+
+	--clerk-color-neutral: var(--chakra-colors-fg);
+	--clerk-color-foreground: var(--chakra-colors-fg);
+	--clerk-color-muted-foreground: var(--chakra-colors-fg-muted);
+	--clerk-color-background: var(--chakra-colors-bg);
+	--clerk-color-muted: var(--chakra-colors-bg-muted);
+
+	/* Inputs & rings use the app's border token */
+	--clerk-color-input: var(--chakra-colors-border);
+	--clerk-color-input-foreground: var(--chakra-colors-fg);
+	--clerk-color-ring: var(--chakra-colors-fg-muted);
+
+	/* Shimmer overlay stays white — bright highlight works on any bg */
+	--clerk-color-shimmer: #ffffff;
+	--clerk-color-modal-backdrop: #000000;
+
+	--clerk-border-radius: 0.25rem;
+	--clerk-spacing: 1.125rem;
+}
+
+/* Danger softens in dark mode for accessibility */
+.dark {
+	--clerk-color-danger: #ff6467;
+}
+
+/* ─── Sora variable font ──────────────────────────────────────────────────── */
+/* The file is in src/, not public/, so Vite hashes it into /assets/, which is
+   cached as immutable. `swap` always ends on Sora, even after a slow first
+   load. With `optional`, a font that missed the first ~100 ms stayed on the
+   fallback until a full reload. */
+@font-face {
+	font-family: "Sora";
+	src: url("../fonts/Sora-VariableFont_wght.woff2") format("woff2");
+	font-weight: 100 900;
+	font-display: swap;
+}
+
+/* Arial scaled to Sora's width and line height, so the swap barely moves the
+   layout. size-adjust is Sora's average advance width over Arial's, weighted
+   by the characters in english.ts and norsk.ts. The overrides are Sora's typo
+   metrics (ascent 970, descent 290, line gap 0 per 1000 units) divided by
+   size-adjust. Where Arial is missing, the stack falls through to sans-serif. */
+@font-face {
+	font-family: "Sora Fallback";
+	src: local("Arial"), local("ArialMT");
+	size-adjust: 113.57%;
+	ascent-override: 85.41%;
+	descent-override: 25.53%;
+	line-gap-override: 0%;
+}
+
+/* ─── Disable animations (user preference or OS reduced motion) ──────────── */
+/* biome-ignore-start lint/complexity/noImportantStyles: these motion opt-outs must win over component and inline animation styles. */
+/* The iteration count matters: an infinite animation (status pulse, loader)
+   squeezed to 0.01ms would otherwise loop endlessly and flicker. */
+[data-no-animations] *,
+[data-no-animations] *::before,
+[data-no-animations] *::after {
+	animation-duration: 0.01ms !important;
+	animation-delay: 0s !important;
+	animation-iteration-count: 1 !important;
+	transition-duration: 0.01ms !important;
+	transition-delay: 0s !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		animation-duration: 0.01ms !important;
+		animation-delay: 0s !important;
+		animation-iteration-count: 1 !important;
+		transition-duration: 0.01ms !important;
+		transition-delay: 0s !important;
+	}
+
+	::view-transition-group(*),
+	::view-transition-old(*),
+	::view-transition-new(*) {
+		animation: none !important;
+	}
+}
+/* biome-ignore-end lint/complexity/noImportantStyles: end of the motion opt-outs. */

@@ -1,0 +1,92 @@
+import type { QueryClient } from "@tanstack/react-query";
+import { mutationOptions, queryOptions } from "@tanstack/react-query";
+import { getWorkspaceInvites, joinWorkspaceInvite } from "@/api/invites";
+import { getWorkspaceSettings } from "@/api/workspaceSettings";
+import { getUserWorkspaces, getWorkspaceAccessList } from "@/api/workspaces";
+import type { Workspace } from "@/lib/types/workspace";
+import type { JoinWorkspaceInviteRequest } from "@/lib/types/workspaceInvite";
+import { queryKeys } from "./keys";
+import { ACCESS_LIST_STALE_MS, requireWorkspaceId, WEEK_MS } from "./shared";
+
+export const userWorkspacesQuery = (enabled: boolean) =>
+	queryOptions({
+		queryKey: queryKeys.userWorkspaces,
+		queryFn: getUserWorkspaces,
+		enabled,
+		staleTime: WEEK_MS,
+		refetchOnWindowFocus: true,
+		retry: 3,
+	});
+
+export const workspaceSettingsQuery = (
+	workspaceId: string | undefined,
+	enabled: boolean,
+) =>
+	queryOptions({
+		queryKey: queryKeys.workspaceSettings(workspaceId),
+		queryFn: () => getWorkspaceSettings(requireWorkspaceId(workspaceId)),
+		enabled: enabled && !!workspaceId,
+		staleTime: WEEK_MS,
+		retry: 3,
+	});
+
+export const workspaceAccessQuery = (
+	workspaceId: string | undefined,
+	enabled: boolean,
+) =>
+	queryOptions({
+		queryKey: queryKeys.workspaceAccess(workspaceId),
+		queryFn: () => getWorkspaceAccessList(requireWorkspaceId(workspaceId)),
+		enabled: enabled && !!workspaceId,
+		staleTime: ACCESS_LIST_STALE_MS,
+		retry: 3,
+	});
+
+export const workspaceInvitesQuery = (
+	workspaceId: string | undefined,
+	enabled: boolean,
+) =>
+	queryOptions({
+		queryKey: queryKeys.workspaceInvites(workspaceId),
+		queryFn: () => getWorkspaceInvites(requireWorkspaceId(workspaceId)),
+		enabled: enabled && !!workspaceId,
+		staleTime: ACCESS_LIST_STALE_MS,
+		retry: 3,
+	});
+
+export const joinWorkspaceInviteMutation = () =>
+	mutationOptions({
+		mutationKey: ["joinWorkspaceInvite"],
+		mutationFn: (request: JoinWorkspaceInviteRequest) =>
+			joinWorkspaceInvite(request),
+	});
+
+export function invalidateUserWorkspaces(queryClient: QueryClient) {
+	void queryClient.invalidateQueries({ queryKey: queryKeys.userWorkspaces });
+}
+
+export function invalidateWorkspaceAccess(
+	queryClient: QueryClient,
+	workspaceId: string,
+) {
+	void queryClient.invalidateQueries({
+		queryKey: queryKeys.workspaceAccess(workspaceId),
+	});
+	invalidateUserWorkspaces(queryClient);
+}
+
+export function mergeWorkspaceInCache(
+	queryClient: QueryClient,
+	workspaceId: string,
+	patch: Partial<Workspace> & Pick<Workspace, "id">,
+) {
+	queryClient.setQueryData(
+		queryKeys.userWorkspaces,
+		(old: Array<Workspace> = []) =>
+			old.map((w) =>
+				w.id === workspaceId
+					? { ...w, ...patch, access: patch.access ?? w.access }
+					: w,
+			),
+	);
+}

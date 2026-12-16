@@ -1,0 +1,25 @@
+# https://www.robotstxt.org/robotstxt.html
+
+# Opt out of AI model training. AI search and user-requested fetches
+# (OAI-SearchBot, ChatGPT-User, Claude-SearchBot, Claude-User, PerplexityBot)
+# stay allowed so Kunbord can still appear in AI answers. Not every scraper
+# honours this file.
+User-agent: GPTBot
+User-agent: ClaudeBot
+User-agent: anthropic-ai
+User-agent: CCBot
+User-agent: Google-Extended
+User-agent: Applebot-Extended
+User-agent: meta-externalagent
+User-agent: FacebookBot
+User-agent: Bytespider
+User-agent: cohere-training-data-crawler
+User-agent: AI2Bot
+User-agent: Ai2Bot-Dolma
+User-agent: DeepSeekBot
+User-agent: ImagesiftBot
+Disallow: /
+
+User-agent: *
+Disallow:
+

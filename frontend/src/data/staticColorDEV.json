@@ -1,0 +1,52 @@
+[
+	{
+		"id": "019e44cb-41bd-77a3-a94e-71255391c5bc",
+		"name": "Blue",
+		"hexCode": "#3498db"
+	},
+	{
+		"id": "019e44cb-dd5d-75fa-b653-c436769dc8f8",
+		"name": "Green",
+		"hexCode": "#2ecc71"
+	},
+	{
+		"id": "019e44cb-fbba-7354-a97c-ec496bb72b93",
+		"name": "Magenta",
+		"hexCode": "#CC2E8A"
+	},
+	{
+		"id": "019e44cc-17e2-7064-bbe0-3e8234486ed2",
+		"name": "Red",
+		"hexCode": "#e74c3c"
+	},
+	{
+		"id": "019e44cc-2e17-7f2f-892b-0c7e2db061a7",
+		"name": "Sea",
+		"hexCode": "#16a085"
+	},
+	{
+		"id": "019e44cc-4d44-7930-bfbb-5a85a289d1bf",
+		"name": "Purple",
+		"hexCode": "#7F2BCF"
+	},
+	{
+		"id": "019e44cc-6a16-7d1b-af89-bfca04093b47",
+		"name": "Olive",
+		"hexCode": "#CCBF2E"
+	},
+	{
+		"id": "019e44cf-98c1-786e-bec3-891b90db4a60",
+		"name": "Gray",
+		"hexCode": "#7f8c8d"
+	},
+	{
+		"id": "019e44cf-c442-766a-b413-10d4853983d0",
+		"name": "Orange",
+		"hexCode": "#e67e22"
+	},
+	{
+		"id": "019e44d0-3a51-7c8e-9b2f-6d14a7c3e5f2",
+		"name": "Teal",
+		"hexCode": "#14b8a6"
+	}
+]

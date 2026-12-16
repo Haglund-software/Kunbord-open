@@ -1,0 +1,573 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using backend.Authorization;
+using backend.Data;
+using backend.Features;
+using backend.Models;
+using backend.Tests.Integration.Fixtures;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Xunit;
+
+namespace backend.Tests.Integration.Auth;
+
+/// <summary>
+/// Sign-up, sign-in and account changes through the real session cookie: these clients send no test-user header.
+/// The tests share one database, so a test that needs an instance without an Owner takes the role away first.
+/// </summary>
+[Collection(IntegrationTestCollection.Name)]
+[Trait("Category", "Integration")]
+public class AuthEndpointsTests(PostgresIntegrationFixture fixture)
+{
+    private const string Password = "correct horse battery";
+    private const string NewPassword = "another long passphrase";
+    private const string WrongPassword = "not the password at all";
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task TheFirstAccount_BecomesOwner_AndLaterOnesMembers()
+    {
+        await RemoveOwnerAsync();
+        Assert.True((await ConfigAsync(fixture.Factory)).NeedsOwner);
+
+        var email = NewEmail();
+        using var first = fixture.Factory.CreateClient();
+        var owner = await RegisterAsync(first, email);
+        Assert.Equal(InstanceRoles.Owner, owner.Role);
+        Assert.False(owner.EmailConfirmationRequired);
+        Assert.Equal(new SessionDto(true, owner.UserId, email, false, InstanceRoles.Owner), await SessionAsync(first));
+
+        using var second = fixture.Factory.CreateClient();
+        Assert.Equal(InstanceRoles.Member, (await RegisterAsync(second, NewEmail())).Role);
+        Assert.False((await ConfigAsync(fixture.Factory)).NeedsOwner);
+    }
+
+    [Fact]
+    public async Task ConcurrentFirstSignUps_MakeOneOwner()
+    {
+        await RemoveOwnerAsync();
+        var clients = Enumerable.Range(0, 5).Select(_ => fixture.Factory.CreateClient()).ToList();
+        try
+        {
+            var registered = await Task.WhenAll(clients.Select(client => RegisterAsync(client, NewEmail())));
+
+            Assert.Single(registered, r => r.Role == InstanceRoles.Owner);
+            Assert.Equal(4, registered.Count(r => r.Role == InstanceRoles.Member));
+        }
+        finally
+        {
+            clients.ForEach(client => client.Dispose());
+        }
+    }
+
+    [Fact]
+    public async Task ConcurrentFirstSignUps_WhenInviteOnly_LetOnlyTheOwnerInWithoutAnInvite()
+    {
+        await using var factory = FactoryWith(RegistrationMode.InviteOnly);
+        await RemoveOwnerAsync();
+        var clients = Enumerable.Range(0, 5).Select(_ => factory.CreateClient()).ToList();
+        try
+        {
+            var responses = await Task.WhenAll(clients.Select(client => PostRegisterAsync(client, NewEmail())));
+
+            Assert.Single(responses, r => r.StatusCode == HttpStatusCode.Created);
+            foreach (var refused in responses.Where(r => r.StatusCode != HttpStatusCode.Created))
+                await AssertErrorAsync(refused, HttpStatusCode.Forbidden, "invite_required");
+            Assert.Equal(1, await CountOwnersAsync());
+        }
+        finally
+        {
+            clients.ForEach(client => client.Dispose());
+        }
+    }
+
+    [Fact]
+    public async Task InviteOnly_SignUp_NeedsAnInviteLinkThatStillWorks()
+    {
+        await EnsureOwnerAsync();
+        await using var factory = FactoryWith(RegistrationMode.InviteOnly);
+        var invite = await CreateInviteAsync();
+        using var client = factory.CreateClient();
+
+        await AssertErrorAsync(await PostRegisterAsync(client, NewEmail()), HttpStatusCode.Forbidden, "invite_required");
+        await AssertErrorAsync(
+            await PostRegisterAsync(client, NewEmail(), invite.Id, "not the invite token"),
+            HttpStatusCode.Forbidden,
+            "invite_invalid");
+
+        var created = await PostRegisterAsync(client, NewEmail(), invite.Id, invite.Hash);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var joined = await client.PostAsJsonAsync(
+            "/api/workspaceinvite/join", new JoinWorkspaceInviteRequest { Id = invite.Id, Hash = invite.Hash }, Ct);
+        Assert.True(joined.IsSuccessStatusCode, $"Joining failed with {joined.StatusCode}");
+
+        // Joining used the link up, so it lets no one else sign up.
+        using var other = factory.CreateClient();
+        await AssertErrorAsync(
+            await PostRegisterAsync(other, NewEmail(), invite.Id, invite.Hash), HttpStatusCode.Forbidden, "invite_invalid");
+    }
+
+    [Fact]
+    public async Task ClosedSignUp_StillLetsTheFirstAccountIn()
+    {
+        await using var factory = FactoryWith(RegistrationMode.Closed);
+        await RemoveOwnerAsync();
+
+        using var first = factory.CreateClient();
+        Assert.Equal(InstanceRoles.Owner, (await RegisterAsync(first, NewEmail())).Role);
+
+        using var next = factory.CreateClient();
+        await AssertErrorAsync(await PostRegisterAsync(next, NewEmail()), HttpStatusCode.Forbidden, "registration_closed");
+        Assert.Equal(RegistrationMode.Closed, (await ConfigAsync(factory)).Registration);
+    }
+
+    [Fact]
+    public async Task SignUp_RefusesAShortPassword_AndATakenEmail()
+    {
+        using var client = fixture.Factory.CreateClient();
+
+        var tooShort = await AssertErrorAsync(
+            await PostRegisterAsync(client, NewEmail(), password: "elevenchars"), HttpStatusCode.BadRequest, "registration_failed");
+        Assert.Contains(
+            tooShort.GetProperty("errors").EnumerateArray(),
+            e => e.GetString() == nameof(IdentityErrorDescriber.PasswordTooShort));
+
+        var email = await RegisterSignedOutAsync();
+        await AssertErrorAsync(
+            await PostRegisterAsync(client, email.ToUpperInvariant()), HttpStatusCode.BadRequest, "registration_failed");
+    }
+
+    [Fact]
+    public async Task SignUp_SavesTheUsername_AsTheProfile()
+    {
+        using var client = fixture.Factory.CreateClient();
+        var username = NewUsername();
+
+        var registered = await RegisterAsync(client, NewEmail(), username);
+
+        var profile = await client.GetFromJsonAsync<UserInfoDto>("/api/user/info", Ct);
+        Assert.Equal(registered.UserId, profile!.Id);
+        Assert.Equal(username, profile.Username);
+    }
+
+    [Fact]
+    public async Task SignUp_RefusesAMissingOrTakenUsername_WithoutCreatingTheAccount()
+    {
+        using var client = fixture.Factory.CreateClient();
+        using var other = fixture.Factory.CreateClient();
+        var taken = NewUsername();
+        await RegisterAsync(other, NewEmail(), taken);
+
+        var blankEmail = NewEmail();
+        Assert.Equal(HttpStatusCode.BadRequest, (await PostRegisterAsync(client, blankEmail, username: "   ")).StatusCode);
+        var takenEmail = NewEmail();
+        await AssertErrorAsync(
+            await PostRegisterAsync(client, takenEmail, username: taken), HttpStatusCode.BadRequest, "username_taken");
+
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<DataContext>();
+        Assert.False(await context.Users.AnyAsync(u => u.Email == blankEmail || u.Email == takenEmail, Ct));
+        Assert.False((await SessionAsync(client)).SignedIn);
+    }
+
+    [Fact]
+    public async Task SignIn_AnswersAnUnknownEmailAndAWrongPasswordAlike()
+    {
+        var email = await RegisterSignedOutAsync();
+        using var client = fixture.Factory.CreateClient();
+
+        await AssertErrorAsync(await PostLoginAsync(client, NewEmail(), Password), HttpStatusCode.BadRequest, "invalid_credentials");
+        await AssertErrorAsync(await PostLoginAsync(client, email, WrongPassword), HttpStatusCode.BadRequest, "invalid_credentials");
+
+        Assert.Equal(HttpStatusCode.OK, (await PostLoginAsync(client, email.ToUpperInvariant(), Password)).StatusCode);
+        Assert.True((await SessionAsync(client)).SignedIn);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/workspace", Ct)).StatusCode);
+    }
+
+    [Fact]
+    public async Task FiveWrongPasswords_LockTheAccount_UntilItsPasswordIsReset()
+    {
+        var email = await RegisterSignedOutAsync();
+        using var client = fixture.Factory.CreateClient();
+
+        for (var attempt = 1; attempt < 5; attempt++)
+            await AssertErrorAsync(await PostLoginAsync(client, email, WrongPassword), HttpStatusCode.BadRequest, "invalid_credentials");
+        await AssertErrorAsync(await PostLoginAsync(client, email, WrongPassword), HttpStatusCode.TooManyRequests, "locked_out");
+        await AssertErrorAsync(await PostLoginAsync(client, email, Password), HttpStatusCode.TooManyRequests, "locked_out");
+
+        Assert.Equal(HttpStatusCode.NoContent, (await PostForgotPasswordAsync(client, email)).StatusCode);
+        var (userId, code) = LinkParameters((await Emails(fixture.Factory).WaitForAsync(email, "reset-password"))[^1]);
+        Assert.Equal(HttpStatusCode.NoContent, (await PostResetPasswordAsync(client, userId, code, NewPassword)).StatusCode);
+
+        Assert.Equal(HttpStatusCode.OK, (await PostLoginAsync(client, email, NewPassword)).StatusCode);
+    }
+
+    [Fact]
+    public async Task PasswordReset_WorksOnce_FromTheEmailedLink()
+    {
+        var email = await RegisterSignedOutAsync();
+        using var client = fixture.Factory.CreateClient();
+
+        Assert.Equal(HttpStatusCode.NoContent, (await PostForgotPasswordAsync(client, email, "no")).StatusCode);
+        var sent = Assert.Single(await Emails(fixture.Factory).WaitForAsync(email, "reset-password"));
+        Assert.Contains("/no/reset-password?", sent.Link);
+        Assert.DoesNotContain(email.Split('@')[0], sent.Link);
+        var (userId, code) = LinkParameters(sent);
+
+        await AssertErrorAsync(await PostResetPasswordAsync(client, userId, code, "too short"), HttpStatusCode.BadRequest, "invalid_password");
+        await AssertErrorAsync(await PostResetPasswordAsync(client, userId, "bm90IGEgdG9rZW4", NewPassword), HttpStatusCode.BadRequest, "invalid_link");
+        await AssertErrorAsync(await PostResetPasswordAsync(client, Guid.NewGuid(), code, NewPassword), HttpStatusCode.BadRequest, "invalid_link");
+        Assert.Equal(HttpStatusCode.NoContent, (await PostResetPasswordAsync(client, userId, code, NewPassword)).StatusCode);
+
+        await AssertErrorAsync(await PostLoginAsync(client, email, Password), HttpStatusCode.BadRequest, "invalid_credentials");
+        Assert.Equal(HttpStatusCode.OK, (await PostLoginAsync(client, email, NewPassword)).StatusCode);
+        // The new password changed the account's security stamp, which the link was tied to.
+        await AssertErrorAsync(
+            await PostResetPasswordAsync(client, userId, code, "a third long passphrase"), HttpStatusCode.BadRequest, "invalid_link");
+    }
+
+    [Fact]
+    public async Task ForgotPassword_ForAnUnknownEmail_AnswersTheSame_AndSendsNothing()
+    {
+        var unknown = NewEmail();
+        var known = await RegisterSignedOutAsync();
+        using var client = fixture.Factory.CreateClient();
+
+        Assert.Equal(HttpStatusCode.NoContent, (await PostForgotPasswordAsync(client, unknown)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await PostForgotPasswordAsync(client, known)).StatusCode);
+
+        // Emails go out in the order they were queued: once the second is out, the first would be too.
+        await Emails(fixture.Factory).WaitForAsync(known, "reset-password");
+        Assert.Empty(Emails(fixture.Factory).SentTo(unknown));
+    }
+
+    [Fact]
+    public async Task WhenEmailMustBeConfirmed_SignInWaitsForTheLink()
+    {
+        await using var factory = fixture.Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.PostConfigure<IdentityOptions>(options => options.SignIn.RequireConfirmedEmail = true)));
+        var email = NewEmail();
+        using var client = factory.CreateClient();
+
+        var registered = await RegisterAsync(client, email);
+        Assert.True(registered.EmailConfirmationRequired);
+        Assert.False((await SessionAsync(client)).SignedIn);
+        Assert.True((await ConfigAsync(factory)).EmailConfirmationRequired);
+
+        // Only the right password learns that the email is unconfirmed.
+        await AssertErrorAsync(await PostLoginAsync(client, email, WrongPassword), HttpStatusCode.BadRequest, "invalid_credentials");
+        await AssertErrorAsync(await PostLoginAsync(client, email, Password), HttpStatusCode.Forbidden, "email_not_confirmed");
+
+        // An unconfirmed address gets no reset link, but can ask for the confirmation again.
+        Assert.Equal(HttpStatusCode.NoContent, (await PostForgotPasswordAsync(client, email)).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.NoContent,
+            (await client.PostAsJsonAsync("/api/auth/resend-confirmation", new { email }, Ct)).StatusCode);
+        // Emails go out in order, so a reset link would have arrived before the second confirmation.
+        var sent = await Emails(factory).WaitForAsync(email, "confirm-email", count: 2);
+        Assert.Equal(2, Emails(factory).SentTo(email).Count);
+
+        await AssertErrorAsync(
+            await client.PostAsJsonAsync("/api/auth/confirm-email", new { userId = registered.UserId, code = "bm90IGEgdG9rZW4" }, Ct),
+            HttpStatusCode.BadRequest,
+            "invalid_link");
+        var (userId, code) = LinkParameters(sent[^1]);
+        Assert.Equal(
+            HttpStatusCode.NoContent,
+            (await client.PostAsJsonAsync("/api/auth/confirm-email", new { userId, code }, Ct)).StatusCode);
+
+        Assert.Equal(HttpStatusCode.OK, (await PostLoginAsync(client, email, Password)).StatusCode);
+        Assert.True((await SessionAsync(client)).EmailConfirmed);
+    }
+
+    [Fact]
+    public async Task ChangingThePassword_SignsOutOtherDevices_ButNotThisOne()
+    {
+        var email = NewEmail();
+        using var thisDevice = fixture.Factory.CreateClient();
+        await RegisterAsync(thisDevice, email);
+        using var otherDevice = fixture.Factory.CreateClient();
+        Assert.Equal(HttpStatusCode.OK, (await PostLoginAsync(otherDevice, email, Password)).StatusCode);
+
+        await AssertErrorAsync(await PostChangePasswordAsync(thisDevice, WrongPassword), HttpStatusCode.BadRequest, "wrong_password");
+        Assert.Equal(HttpStatusCode.NoContent, (await PostChangePasswordAsync(thisDevice, Password)).StatusCode);
+
+        Assert.True((await SessionAsync(thisDevice)).SignedIn);
+        Assert.Equal(HttpStatusCode.OK, (await thisDevice.GetAsync("/api/workspace", Ct)).StatusCode);
+        Assert.False((await SessionAsync(otherDevice)).SignedIn);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await otherDevice.GetAsync("/api/workspace", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await PostLoginAsync(otherDevice, email, NewPassword)).StatusCode);
+    }
+
+    [Fact]
+    public async Task ChangingTheEmail_WaitsForTheLinkSentToTheNewAddress()
+    {
+        var oldEmail = NewEmail();
+        var newEmail = NewEmail();
+        var takenEmail = await RegisterSignedOutAsync();
+        using var client = fixture.Factory.CreateClient();
+        await RegisterAsync(client, oldEmail);
+
+        await AssertErrorAsync(await PostChangeEmailAsync(client, newEmail, WrongPassword), HttpStatusCode.BadRequest, "wrong_password");
+        await AssertErrorAsync(await PostChangeEmailAsync(client, oldEmail.ToUpperInvariant(), Password), HttpStatusCode.BadRequest, "email_unchanged");
+        await AssertErrorAsync(await PostChangeEmailAsync(client, takenEmail, Password), HttpStatusCode.Conflict, "email_taken");
+
+        var requested = await PostChangeEmailAsync(client, newEmail, Password);
+        Assert.Equal(HttpStatusCode.OK, requested.StatusCode);
+        Assert.True((await requested.Content.ReadFromJsonAsync<ChangeEmailResponse>(Ct))!.ConfirmationSent);
+        Assert.Equal(oldEmail, (await SessionAsync(client)).Email);
+
+        var (userId, code) = LinkParameters(Assert.Single(await Emails(fixture.Factory).WaitForAsync(newEmail, "confirm-email-change")));
+        Assert.Equal(
+            HttpStatusCode.NoContent,
+            (await client.PostAsJsonAsync("/api/auth/confirm-email-change", new { userId, code }, Ct)).StatusCode);
+
+        var session = await SessionAsync(client);
+        Assert.Equal(newEmail, session.Email);
+        Assert.True(session.EmailConfirmed);
+        await AssertErrorAsync(
+            await client.PostAsJsonAsync("/api/auth/confirm-email-change", new { userId, code }, Ct),
+            HttpStatusCode.BadRequest,
+            "invalid_link");
+        await AssertErrorAsync(await PostLoginAsync(client, oldEmail, Password), HttpStatusCode.BadRequest, "invalid_credentials");
+        Assert.Equal(HttpStatusCode.OK, (await PostLoginAsync(client, newEmail, Password)).StatusCode);
+    }
+
+    [Fact]
+    public async Task ChangingTheEmail_WithoutEmailSending_HappensAtOnce()
+    {
+        await using var factory = fixture.Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<IAuthEmailSender>();
+            services.AddSingleton<IAuthEmailSender>(new FakeAuthEmailSender { IsEnabled = false });
+        }));
+        var newEmail = NewEmail();
+        using var client = factory.CreateClient();
+        await RegisterAsync(client, NewEmail());
+        Assert.False((await ConfigAsync(factory)).EmailEnabled);
+
+        var changed = await PostChangeEmailAsync(client, newEmail, Password);
+        Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
+        Assert.False((await changed.Content.ReadFromJsonAsync<ChangeEmailResponse>(Ct))!.ConfirmationSent);
+
+        var session = await SessionAsync(client);
+        Assert.True(session.SignedIn);
+        Assert.Equal(newEmail, session.Email);
+        Assert.False(session.EmailConfirmed);
+        using var other = factory.CreateClient();
+        Assert.Equal(HttpStatusCode.OK, (await PostLoginAsync(other, newEmail, Password)).StatusCode);
+    }
+
+    [Fact]
+    public async Task SigningOut_EndsTheSession()
+    {
+        using var client = fixture.Factory.CreateClient();
+        var registered = await PostRegisterAsync(client, NewEmail());
+        Assert.Equal(HttpStatusCode.Created, registered.StatusCode);
+        var cookie = Assert.Single(registered.Headers.GetValues("Set-Cookie"), c => c.StartsWith("kunbord_session="));
+        Assert.Contains("httponly", cookie, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("samesite=strict", cookie, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/workspace", Ct)).StatusCode);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync("/api/auth/logout", null, Ct)).StatusCode);
+
+        Assert.False((await SessionAsync(client)).SignedIn);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/workspace", Ct)).StatusCode);
+    }
+
+    [Fact]
+    public async Task DeletingTheAccount_EndsEverySessionOfIt()
+    {
+        await EnsureOwnerAsync();
+        var email = NewEmail();
+        using var thisDevice = fixture.Factory.CreateClient();
+        Assert.Equal(InstanceRoles.Member, (await RegisterAsync(thisDevice, email)).Role);
+        using var otherDevice = fixture.Factory.CreateClient();
+        Assert.Equal(HttpStatusCode.OK, (await PostLoginAsync(otherDevice, email, Password)).StatusCode);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await thisDevice.DeleteAsync("/api/user/me", Ct)).StatusCode);
+
+        Assert.False((await SessionAsync(thisDevice)).SignedIn);
+        Assert.False((await SessionAsync(otherDevice)).SignedIn);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await otherDevice.GetAsync("/api/workspace", Ct)).StatusCode);
+        await AssertErrorAsync(await PostLoginAsync(otherDevice, email, Password), HttpStatusCode.BadRequest, "invalid_credentials");
+    }
+
+    [Fact]
+    public async Task TheOwner_CannotDeleteTheirAccount_WhileOtherAccountsExist()
+    {
+        await RemoveOwnerAsync();
+        using var client = fixture.Factory.CreateClient();
+        Assert.Equal(InstanceRoles.Owner, (await RegisterAsync(client, NewEmail())).Role);
+        await RegisterSignedOutAsync();
+
+        await AssertErrorAsync(await client.DeleteAsync("/api/user/me", Ct), HttpStatusCode.Conflict, "transfer_ownership_first");
+        Assert.True((await SessionAsync(client)).SignedIn);
+    }
+
+    [Fact]
+    public async Task SignedOut_TheSessionSaysSo_AndTheConfigDescribesSignUp()
+    {
+        using var client = fixture.Factory.CreateClient();
+
+        Assert.Equal(SessionDto.SignedOut, await SessionAsync(client));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/workspace", Ct)).StatusCode);
+
+        var config = await ConfigAsync(fixture.Factory);
+        Assert.Equal(RegistrationMode.Open, config.Registration);
+        Assert.True(config.EmailEnabled);
+        Assert.False(config.EmailConfirmationRequired);
+        Assert.Equal(12, config.MinPasswordLength);
+    }
+
+    [Fact]
+    public async Task SignInAndEmailRequests_AreLimitedPerAddress()
+    {
+        await using var factory = fixture.Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.Configure<AuthOptions>(options =>
+            {
+                options.SignInRequestsPerMinute = 2;
+                options.EmailRequestsPerHour = 1;
+            })));
+        var email = NewEmail();
+        using var client = factory.CreateClient();
+
+        await AssertErrorAsync(await PostLoginAsync(client, email, Password), HttpStatusCode.BadRequest, "invalid_credentials");
+        await AssertErrorAsync(await PostLoginAsync(client, email, Password), HttpStatusCode.BadRequest, "invalid_credentials");
+        await AssertErrorAsync(await PostLoginAsync(client, email, Password), HttpStatusCode.TooManyRequests, "rate_limited");
+        await AssertErrorAsync(await PostRegisterAsync(client, NewEmail()), HttpStatusCode.TooManyRequests, "rate_limited");
+
+        Assert.Equal(HttpStatusCode.NoContent, (await PostForgotPasswordAsync(client, email)).StatusCode);
+        await AssertErrorAsync(
+            await client.PostAsJsonAsync("/api/auth/resend-confirmation", new { email }, Ct),
+            HttpStatusCode.TooManyRequests,
+            "rate_limited");
+    }
+
+    private WebApplicationFactory<Program> FactoryWith(RegistrationMode registration) =>
+        fixture.Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.Configure<AuthOptions>(options => options.Registration = registration)));
+
+    private static string NewEmail() => $"auth_{Guid.NewGuid():N}@example.com";
+
+    /// <summary>37 characters, under <see cref="User.MaxDisplayNameLength"/>.</summary>
+    private static string NewUsername() => $"auth_{Guid.NewGuid():N}";
+
+    /// <summary>With a fresh username unless <paramref name="username"/> is given.</summary>
+    private static Task<HttpResponseMessage> PostRegisterAsync(
+        HttpClient client,
+        string email,
+        Guid? inviteId = null,
+        string? inviteHash = null,
+        string password = Password,
+        string? username = null) =>
+        client.PostAsJsonAsync(
+            "/api/auth/register",
+            new { email, password, username = username ?? NewUsername(), inviteId, inviteHash },
+            Ct);
+
+    private static async Task<RegisterResponse> RegisterAsync(HttpClient client, string email, string? username = null)
+    {
+        var response = await PostRegisterAsync(client, email, username: username);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<RegisterResponse>(Ct))!;
+    }
+
+    /// <summary>Signs up a Member (or the Owner) from a client that is thrown away; returns its email.</summary>
+    private async Task<string> RegisterSignedOutAsync()
+    {
+        var email = NewEmail();
+        using var client = fixture.Factory.CreateClient();
+        await RegisterAsync(client, email);
+        return email;
+    }
+
+    private static Task<HttpResponseMessage> PostLoginAsync(HttpClient client, string email, string password) =>
+        client.PostAsJsonAsync("/api/auth/login", new { email, password }, Ct);
+
+    private static Task<HttpResponseMessage> PostForgotPasswordAsync(HttpClient client, string email, string language = "en") =>
+        client.PostAsJsonAsync("/api/auth/forgot-password", new { email, language }, Ct);
+
+    private static Task<HttpResponseMessage> PostResetPasswordAsync(HttpClient client, Guid userId, string code, string newPassword) =>
+        client.PostAsJsonAsync("/api/auth/reset-password", new { userId, code, newPassword }, Ct);
+
+    private static Task<HttpResponseMessage> PostChangePasswordAsync(HttpClient client, string currentPassword) =>
+        client.PostAsJsonAsync("/api/auth/change-password", new { currentPassword, newPassword = NewPassword }, Ct);
+
+    private static Task<HttpResponseMessage> PostChangeEmailAsync(HttpClient client, string newEmail, string password) =>
+        client.PostAsJsonAsync("/api/auth/change-email", new { newEmail, password }, Ct);
+
+    private static async Task<SessionDto> SessionAsync(HttpClient client)
+    {
+        var response = await client.GetAsync("/api/auth/session", Ct);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<SessionDto>(Ct))!;
+    }
+
+    private static async Task<AuthConfigDto> ConfigAsync(WebApplicationFactory<Program> factory)
+    {
+        using var client = factory.CreateClient();
+        return (await client.GetFromJsonAsync<AuthConfigDto>("/api/auth/config", Ct))!;
+    }
+
+    private static async Task<JsonElement> AssertErrorAsync(HttpResponseMessage response, HttpStatusCode status, string code)
+    {
+        Assert.Equal(status, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.Equal(code, body.GetProperty("code").GetString());
+        return body;
+    }
+
+    private static FakeAuthEmailSender Emails(WebApplicationFactory<Program> factory) =>
+        (FakeAuthEmailSender)factory.Services.GetRequiredService<IAuthEmailSender>();
+
+    private static (Guid UserId, string Code) LinkParameters(AuthEmail email)
+    {
+        var query = QueryHelpers.ParseQuery(email.Link[email.Link.IndexOf('?')..]);
+        return (Guid.Parse(query["userId"].ToString()), query["code"].ToString());
+    }
+
+    /// <summary>A shared workspace of the fixture's test user, and an invite link to it.</summary>
+    private async Task<WorkspaceInviteCreatedDto> CreateInviteAsync()
+    {
+        var created = await fixture.Client.PostAsJsonAsync(
+            "/api/workspace",
+            new CreateWorkspaceRequest { Name = "Sign-up invite", Publicity = WorkspacePublicity.Shared },
+            Ct);
+        created.EnsureSuccessStatusCode();
+        var workspace = (await created.Content.ReadFromJsonAsync<WorkspaceDto>(Ct))!;
+
+        var invite = await fixture.Client.PostAsync($"/api/workspaceinvite?workspaceId={workspace.Id}", null, Ct);
+        invite.EnsureSuccessStatusCode();
+        return (await invite.Content.ReadFromJsonAsync<WorkspaceInviteCreatedDto>(Ct))!;
+    }
+
+    private async Task<int> CountOwnersAsync()
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<DataContext>();
+        return await context.UserRoles.CountAsync(r => r.RoleId == InstanceRoles.OwnerId, Ct);
+    }
+
+    /// <summary>Takes the Owner role from whoever holds it, so the next sign-up becomes the Owner.</summary>
+    private async Task RemoveOwnerAsync()
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<DataContext>();
+        await context.UserRoles.Where(r => r.RoleId == InstanceRoles.OwnerId).ExecuteDeleteAsync(Ct);
+    }
+
+    /// <summary>Makes sure the next sign-up becomes a Member.</summary>
+    private async Task EnsureOwnerAsync()
+    {
+        if (await CountOwnersAsync() == 0)
+            await RegisterSignedOutAsync();
+    }
+}

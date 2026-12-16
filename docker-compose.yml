@@ -1,0 +1,150 @@
+services:
+  redis:
+    image: redis:alpine
+    container_name: kunbord-redis
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+  migrate:
+    # Brings the database up to date, then exits. Runs on every `docker compose up`; the backend starts only once it has
+    # succeeded. Same image as the backend, so the two always match. If it fails: docker compose logs migrate
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: kunbord-backend:dev
+    container_name: kunbord-migrate
+    entrypoint: ["dotnet", "backend.dll", "migrate"]
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in .env, see Docs/docker-compose.md}
+      # Not used here, but the app won't start without it outside Development.
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-${PUBLIC_URL:-http://localhost}}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    # The database is outside Compose, so there is no healthcheck to wait for; try again instead.
+    restart: on-failure:5
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: kunbord-backend:dev
+    container_name: kunbord-backend
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
+      # Fixed, not read from .env: Caddy proxies to backend:4475 and the port mapping below publishes 4475.
+      ASPNETCORE_URLS: http://0.0.0.0:4475
+      # Any Postgres, such as Neon: postgresql://user:password@host/database?sslmode=verify-full
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in .env, see Docs/docker-compose.md}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_EXPORTER_OTLP_PROTOCOL: ${OTEL_EXPORTER_OTLP_PROTOCOL:-http/protobuf}
+      OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
+      ENCRYPTION_MASTER_KEY_1: ${ENCRYPTION_MASTER_KEY_1}
+      ENCRYPTION_BLIND_INDEX_KEY: ${ENCRYPTION_BLIND_INDEX_KEY}
+      REDIS_URL: redis:6379
+      REDIS_USERNAME: ${REDIS_USERNAME:-}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      NEON_AI_GATEWAY_BASE_URL: ${NEON_AI_GATEWAY_BASE_URL:-}
+      NEON_AI_GATEWAY_TOKEN: ${NEON_AI_GATEWAY_TOKEN:-}
+      NeonAi__Model: ${NEON_AI_MODEL:-}
+      # Account emails. With the dev profile, SMTP_HOST=mailpit, SMTP_PORT=1025 and SMTP_FROM=kunbord@localhost send
+      # them to Mailpit (http://localhost:8025). Without SMTP_HOST no email is sent, so nobody can reset a forgotten
+      # password. Only ASPNETCORE_ENVIRONMENT=Development then writes each email's link to the log.
+      Smtp__Host: ${SMTP_HOST:-}
+      Smtp__Port: ${SMTP_PORT:-587}
+      Smtp__Username: ${SMTP_USERNAME:-}
+      Smtp__Password: ${SMTP_PASSWORD:-}
+      Smtp__From: ${SMTP_FROM:-}
+      Smtp__Security: ${SMTP_SECURITY:-Auto}
+      # The address people open Kunbord on. The links in those emails point there. With https:// the sign-in cookie is
+      # only ever sent over HTTPS; with http:// signing in also works without it.
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost}
+      # Browser origins the API accepts (CORS), comma-separated, no trailing slash. Required outside Development, where
+      # the backend refuses to start without it. Defaults to PUBLIC_URL. Opening Kunbord through Caddy needs no entry
+      # here, whatever the address: app and API share it. Only add a frontend that runs somewhere else.
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-${PUBLIC_URL:-http://localhost}}
+      # InviteOnly (default), Open or Closed. The first account can always sign up and becomes the Owner.
+      Auth__Registration: ${AUTH_REGISTRATION:-InviteOnly}
+    ports:
+      # Only on this machine: other devices go through Caddy, which rate limits them and sets the client IP.
+      - "127.0.0.1:4475:4475"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    # No healthcheck: the chiseled runtime image has no shell or curl to probe /api/health with.
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        # No VITE_API_URL: the app calls the API on the address it was opened on, which Caddy serves both from. So
+        # localhost, this machine's LAN address and a domain all work at once, without a rebuild.
+        # For the image in link previews. Built in, so rerun with --build after changing PUBLIC_URL.
+        VITE_SITE_ORIGIN: ${PUBLIC_URL:-http://localhost}
+        # Optional usage statistics with Umami (https://umami.is), self-hosted or Umami Cloud. Off while either is
+        # empty: no consent banner, no tracker, no requests to any analytics host. To turn them on, set both in .env:
+        #   VITE_UMAMI_URL=https://umami.example.com          (your server's address), or the script URL from
+        #                                                     Umami's tracking code, e.g. https://cloud.umami.is/script.js
+        #   VITE_UMAMI_WEBSITE_ID=<the website's ID in Umami>
+        # and UMAMI_CSP_ORIGINS (see the caddy service below), or the browser blocks the tracker. Then rerun with
+        # --build: the two above are built into the frontend. Visitors are asked before the tracker loads.
+        VITE_UMAMI_URL: ${VITE_UMAMI_URL:-}
+        VITE_UMAMI_WEBSITE_ID: ${VITE_UMAMI_WEBSITE_ID:-}
+    image: kunbord-frontend:dev
+    container_name: kunbord-frontend
+    # No port of its own: the app needs /api on the same address, so it is only reachable through Caddy.
+    depends_on:
+      backend:
+        condition: service_started
+
+  mailpit:
+    # Catches every email the backend sends; read them at http://localhost:8025. Only started with
+    # `docker compose --profile dev up`.
+    image: axllent/mailpit
+    container_name: kunbord-mailpit
+    profiles: ["dev"]
+    ports:
+      - "8025:8025"
+    restart: unless-stopped
+
+  caddy:
+    # Caddy plus caddy-ratelimit, which the Caddyfile's rate_limit needs.
+    # The plugin is pinned to a commit, not its v0.1.0 tag: ipv6_prefix and disable_metrics only exist on master.
+    build:
+      dockerfile_inline: |
+        FROM caddy:2.11.4-builder-alpine AS builder
+        RUN xcaddy build --with github.com/mholt/caddy-ratelimit@5625512f24f6f59d6f64fb3aafe5eecff0b286db
+        FROM caddy:2.11.4-alpine
+        COPY --from=builder /usr/bin/caddy /usr/bin/caddy
+    image: kunbord-caddy:dev
+    container_name: kunbord-caddy
+    ports:
+      - "80:80"
+      # The same app on a second port, for when something else uses 80 (then remove the line above).
+      - "3001:80"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro,Z
+    environment:
+      # Origins added to the CSP's script-src and connect-src for Umami: scheme and host (and port), no path,
+      # space-separated. Empty adds nothing. In .env:
+      #   Self-hosted:  UMAMI_CSP_ORIGINS=https://umami.example.com
+      #   Umami Cloud:  UMAMI_CSP_ORIGINS=https://cloud.umami.is https://api-gateway.umami.dev
+      UMAMI_CSP_ORIGINS: ${UMAMI_CSP_ORIGINS:-}
+      # Only behind another proxy or tunnel: the addresses it connects from, space-separated (CIDR), so the rate limits
+      # count each visitor and not the proxy. See Docs/docker-compose.md. The default trusts nobody.
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1/32}
+      # The header that proxy puts the visitor's address in, if not X-Forwarded-For, e.g. CF-Connecting-IP.
+      CLIENT_IP_HEADER: ${CLIENT_IP_HEADER:-X-Forwarded-For}
+    depends_on:
+      - frontend
+      - backend
+    restart: unless-stopped

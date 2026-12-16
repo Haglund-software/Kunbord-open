@@ -15,7 +15,7 @@ rather stay anonymous.
 
 ## Supported versions
 
-There are no versioned releases yet. Fixes go into `main` only, so update to the latest `main` to get them
+Fixes go into `main` and the next release. Older releases don't get fixes, so update to get them
 (`Docs/docker-compose.md`, "Update").
 
 ## In scope

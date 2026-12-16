@@ -44,7 +44,7 @@ export function parseUmamiConfig(
 
 /**
  * Set by whoever runs the instance, at build time: `VITE_UMAMI_URL` and `VITE_UMAMI_WEBSITE_ID`
- * (docs/frontend.md#usage-statistics-umami). Off when either is missing.
+ * (Docs/frontend.md#usage-statistics-umami). Off when either is missing.
  */
 export const UMAMI_CONFIG = parseUmamiConfig(
 	import.meta.env.VITE_UMAMI_URL,

@@ -17,7 +17,7 @@ ARG VITE_API_URL
 # The address people open Kunbord on, e.g. https://kunbord.example.com. Only used for the image in link previews.
 ARG VITE_SITE_ORIGIN
 # Optional usage statistics with Umami (self-hosted or Umami Cloud): its address or script URL, and the website's ID.
-# Unset = off, no consent banner, no tracker. See docs/frontend.md.
+# Unset = off, no consent banner, no tracker. See Docs/frontend.md.
 ARG VITE_UMAMI_URL
 ARG VITE_UMAMI_WEBSITE_ID
 

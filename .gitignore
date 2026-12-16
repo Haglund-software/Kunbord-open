@@ -5,6 +5,8 @@
 
 # dotenv files
 .env
+# Local copy of the backend user secrets
+usersecrets.md
 data/*
 # User-specific files
 *.rsuser

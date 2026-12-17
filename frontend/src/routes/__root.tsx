@@ -12,6 +12,7 @@ import type { ReactNode } from "react";
 import { lazy, Suspense, useEffect, useLayoutEffect } from "react";
 import { Provider } from "@/components/ui/common/provider";
 import { Toaster } from "@/components/ui/common/toaster";
+import { RUNTIME_CONFIG, RUNTIME_CONFIG_META_NAME } from "@/config/runtime";
 import { SignOutCleanup } from "@/lib/auth/signOutCleanup";
 import appCss from "@/styles/global.css?url";
 import {
@@ -83,6 +84,11 @@ function RootDocument({ children }: { children: ReactNode }) {
 		<html lang="en" suppressHydrationWarning>
 			<head>
 				<HeadContent />
+				{/* In the head, so it is there before any script in the body reads it. */}
+				<meta
+					name={RUNTIME_CONFIG_META_NAME}
+					content={JSON.stringify(RUNTIME_CONFIG)}
+				/>
 				<meta name="color-scheme" content="light dark" />
 				<meta
 					name="theme-color"

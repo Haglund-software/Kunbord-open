@@ -3,15 +3,27 @@
 Run the full stack (Redis, backend, frontend, Caddy) with one command. The PostgreSQL database is the one part you bring
 yourself; this guide uses [Neon](https://neon.tech/) as the example.
 
-## 1. Create environment file
+## 1. Get the files
 
-From the repository root:
+**To run Kunbord**, you don't need the code. In an empty folder, download the Compose file and the example settings from
+the newest [release](https://github.com/Haglund-software/Kunbord-open/releases):
+
+```bash
+curl -fL -o docker-compose.yml https://github.com/Haglund-software/Kunbord-open/releases/latest/download/docker-compose.yml
+curl -fL -o .env https://github.com/Haglund-software/Kunbord-open/releases/latest/download/env.example
+```
+
+In Windows PowerShell, write `curl.exe` instead of `curl`. Compose then pulls the images from
+[Docker Hub](https://hub.docker.com/r/vegdak/kunbord). They are for x64 (amd64) machines.
+
+**To build it from the code**, clone the repository and run this in its root. `docker-compose.override.yml`, which
+Compose reads on its own, makes it build the images instead of pulling them:
 
 ```bash
 cp Docs/.env.example .env
 ```
 
-Edit `.env` and fill in:
+Either way, edit `.env` and fill in:
 
 - **Database** — `DATABASE_URL`, the address of a PostgreSQL database, version 17 or newer. See
   [Database](#database) below
@@ -27,16 +39,21 @@ Edit `.env` and fill in:
 - **Email** (optional) — `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` and `SMTP_SECURITY`.
   Without them, accounts work unconfirmed and nobody can reset a forgotten password.
 - **Usage statistics** (optional) — `VITE_UMAMI_URL` and `VITE_UMAMI_WEBSITE_ID` for Umami, self-hosted or Umami
-  Cloud. Off unless both are set. They are built into the frontend, so rerun with `--build` after changing them. Also
-  set `UMAMI_CSP_ORIGINS`, the origins Caddy allows in the CSP, or the browser blocks the tracker.
+  Cloud. Off unless both are set. Also set `UMAMI_CSP_ORIGINS`, the origins Caddy allows in the CSP, or the browser
+  blocks the tracker.
   See [frontend.md](./frontend.md#usage-statistics-umami)
-- **Encryption secrets** — generate from the repo root:
+- **Version** (optional) — `KUNBORD_VERSION`, such as `0.0.2`, to stay on one release. Without it you get the newest
+  one each time you update.
+- **Encryption secrets** — generate them once:
 
 ```bash
-dotnet run GetMasterEncryptionKey.cs
+docker run --rm alpine sh -c 'for k in ENCRYPTION_MASTER_KEY_1 ENCRYPTION_BLIND_INDEX_KEY; do echo $k=$(head -c 32 /dev/urandom | base64); done'
 ```
 
-Copy the printed `ENCRYPTION_MASTER_KEY_1` and `ENCRYPTION_BLIND_INDEX_KEY` into `.env`.
+Copy the two printed lines, `ENCRYPTION_MASTER_KEY_1` and `ENCRYPTION_BLIND_INDEX_KEY`, into `.env`, and keep a copy
+somewhere safe: without them the data can't be read. Never replace them in an installation that already has data.
+
+After changing `.env` later, run `docker compose up -d` again to apply it.
 
 ### Database
 
@@ -65,8 +82,10 @@ DATABASE_URL='postgresql://user:password@host.docker.internal:5432/kunbord?sslmo
 ## 2. Start the stack
 
 ```bash
-docker compose up --build
+docker compose up -d
 ```
+
+In a checkout of the repository, add `--build`, so that changes to the code are included.
 
 The `migrate` container creates the tables and exits, then the backend starts. When everything is up, open:
 
@@ -78,7 +97,19 @@ The `migrate` container creates the tables and exits, then the backend starts. W
 
 1. **Back up the database.** An update can change or remove data, and going back to an older version doesn't undo that.
    On Neon, create a branch; elsewhere, use `pg_dump`.
-2. Get the new version and restart:
+2. Get the new version and restart. With the published images, download the new Compose file too, because a version can
+   need new settings:
+
+```bash
+curl -fL -o docker-compose.yml https://github.com/Haglund-software/Kunbord-open/releases/latest/download/docker-compose.yml
+docker compose pull
+docker compose up -d
+```
+
+   If `KUNBORD_VERSION` is set in `.env`, change it first. The download replaces the file, so keep your own changes in
+   [another one](#change-a-port).
+
+   In a checkout of the repository:
 
 ```bash
 git pull
@@ -114,7 +145,7 @@ The `Caddyfile` also:
   around the rate limits. See [Behind another proxy](#behind-another-proxy).
 - Serves plain HTTP. When Kunbord is reachable from other machines, put it behind a proxy or tunnel that terminates TLS.
 
-Compose builds Caddy with the `caddy-ratelimit` plugin it needs.
+Kunbord's Caddy image has the `Caddyfile` and the `caddy-ratelimit` plugin it needs built in.
 
 Redis runs inside Compose; the backend connects to `redis:6379` automatically.
 
@@ -139,6 +170,21 @@ TRUSTED_PROXIES=172.16.0.0/12
 - If the proxy uses another header than `X-Forwarded-For`, set `CLIENT_IP_HEADER`, e.g. `CF-Connecting-IP`.
 - Run `docker compose up -d caddy` after changing them.
 
+## Change a port
+
+Put your changes in a `docker-compose.override.yml` next to `docker-compose.yml`. Compose reads both, and an update
+doesn't touch yours. For example, to open Kunbord on port 8080 only:
+
+```yaml
+services:
+  caddy:
+    ports: !override
+      - "8080:80"
+```
+
+Without `!override`, Compose adds the port to the ones it already has. In a checkout of the repository that file already
+exists, so add it to the `caddy` service there.
+
 ## Troubleshooting
 
 - **Frontend can't reach API** — open Kunbord through Caddy (`http://localhost`). `http://localhost:3000` is not part of
@@ -151,7 +197,7 @@ TRUSTED_PROXIES=172.16.0.0/12
   check `DATABASE_URL` and its `sslmode`. If a migration failed, the ones before it are kept and the failed one is undone,
   so after fixing the cause, run `docker compose up -d` again, or restore your backup to go back.
 - **`set DATABASE_URL in .env`** — `DATABASE_URL` replaced the `DOTNET_DEV_DB_*` variables in `.env`.
-- **Unprivileged port 80** — if Caddy fails to bind, either run with elevated privileges or change the Caddy port mapping in `docker-compose.yml`.
+- **Unprivileged port 80** — if Caddy fails to bind, either run with elevated privileges or [change the port](#change-a-port).
 
 ## See also
 

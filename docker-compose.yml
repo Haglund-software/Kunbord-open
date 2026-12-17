@@ -1,3 +1,7 @@
+# Runs Kunbord from the published images. This file and a .env next to it are all it needs: Docs/docker-compose.md.
+# In a checkout of the repository, docker-compose.override.yml makes Compose build the images from the code instead.
+# To change something here, such as a port, use a docker-compose.override.yml of your own, so that updating this file
+# doesn't undo it. See "Change a port" in that guide.
 services:
   redis:
     image: redis:alpine
@@ -12,10 +16,7 @@ services:
   migrate:
     # Brings the database up to date, then exits. Runs on every `docker compose up`; the backend starts only once it has
     # succeeded. Same image as the backend, so the two always match. If it fails: docker compose logs migrate
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
-    image: kunbord-backend:dev
+    image: vegdak/kunbord:backend-${KUNBORD_VERSION:-latest}
     container_name: kunbord-migrate
     entrypoint: ["dotnet", "backend.dll", "migrate"]
     environment:
@@ -29,10 +30,8 @@ services:
     restart: on-failure:5
 
   backend:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
-    image: kunbord-backend:dev
+    # KUNBORD_VERSION in .env picks the version of all three images, e.g. 0.0.2. The default is the newest release.
+    image: vegdak/kunbord:backend-${KUNBORD_VERSION:-latest}
     container_name: kunbord-backend
     environment:
       ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
@@ -82,25 +81,23 @@ services:
     # No healthcheck: the chiseled runtime image has no shell or curl to probe /api/health with.
 
   frontend:
-    build:
-      context: ./frontend
-      dockerfile: Dockerfile
-      args:
-        # No VITE_API_URL: the app calls the API on the address it was opened on, which Caddy serves both from. So
-        # localhost, this machine's LAN address and a domain all work at once, without a rebuild.
-        # For the image in link previews. Built in, so rerun with --build after changing PUBLIC_URL.
-        VITE_SITE_ORIGIN: ${PUBLIC_URL:-http://localhost}
-        # Optional usage statistics with Umami (https://umami.is), self-hosted or Umami Cloud. Off while either is
-        # empty: no consent banner, no tracker, no requests to any analytics host. To turn them on, set both in .env:
-        #   VITE_UMAMI_URL=https://umami.example.com          (your server's address), or the script URL from
-        #                                                     Umami's tracking code, e.g. https://cloud.umami.is/script.js
-        #   VITE_UMAMI_WEBSITE_ID=<the website's ID in Umami>
-        # and UMAMI_CSP_ORIGINS (see the caddy service below), or the browser blocks the tracker. Then rerun with
-        # --build: the two above are built into the frontend. Visitors are asked before the tracker loads.
-        VITE_UMAMI_URL: ${VITE_UMAMI_URL:-}
-        VITE_UMAMI_WEBSITE_ID: ${VITE_UMAMI_WEBSITE_ID:-}
-    image: kunbord-frontend:dev
+    image: vegdak/kunbord:frontend-${KUNBORD_VERSION:-latest}
     container_name: kunbord-frontend
+    environment:
+      # Read when the container starts; every visitor can see them. The API's address is not among them: the app calls
+      # the API on the address it was opened on, which Caddy serves both from. So localhost, this machine's LAN address
+      # and a domain all work at once.
+      # For the image in link previews.
+      VITE_SITE_ORIGIN: ${PUBLIC_URL:-http://localhost}
+      # Optional usage statistics with Umami (https://umami.is), self-hosted or Umami Cloud. Off while either is
+      # empty: no consent banner, no tracker, no requests to any analytics host. To turn them on, set both in .env:
+      #   VITE_UMAMI_URL=https://umami.example.com          (your server's address), or the script URL from
+      #                                                     Umami's tracking code, e.g. https://cloud.umami.is/script.js
+      #   VITE_UMAMI_WEBSITE_ID=<the website's ID in Umami>
+      # and UMAMI_CSP_ORIGINS (see the caddy service below), or the browser blocks the tracker. Visitors are asked
+      # before the tracker loads.
+      VITE_UMAMI_URL: ${VITE_UMAMI_URL:-}
+      VITE_UMAMI_WEBSITE_ID: ${VITE_UMAMI_WEBSITE_ID:-}
     # No port of its own: the app needs /api on the same address, so it is only reachable through Caddy.
     depends_on:
       backend:
@@ -117,22 +114,13 @@ services:
     restart: unless-stopped
 
   caddy:
-    # Caddy plus caddy-ratelimit, which the Caddyfile's rate_limit needs.
-    # The plugin is pinned to a commit, not its v0.1.0 tag: ipv6_prefix and disable_metrics only exist on master.
-    build:
-      dockerfile_inline: |
-        FROM caddy:2.11.4-builder-alpine AS builder
-        RUN xcaddy build --with github.com/mholt/caddy-ratelimit@5625512f24f6f59d6f64fb3aafe5eecff0b286db
-        FROM caddy:2.11.4-alpine
-        COPY --from=builder /usr/bin/caddy /usr/bin/caddy
-    image: kunbord-caddy:dev
+    # Caddy with the caddy-ratelimit plugin and Kunbord's Caddyfile (docker-compose.override.yml builds it).
+    image: vegdak/kunbord:caddy-${KUNBORD_VERSION:-latest}
     container_name: kunbord-caddy
     ports:
       - "80:80"
       # The same app on a second port, for when something else uses 80 (then remove the line above).
       - "3001:80"
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro,Z
     environment:
       # Origins added to the CSP's script-src and connect-src for Umami: scheme and host (and port), no path,
       # space-separated. Empty adds nothing. In .env:

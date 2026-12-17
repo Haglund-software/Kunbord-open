@@ -6,7 +6,9 @@ Encrypted kanban boards with workspace collaboration, powered by ASP.NET Core an
 
 ## Getting started
 
-See **[Docs/README.md](Docs/README.md)** for prerequisites and local development setup (Docker Compose or native).
+- **Run Kunbord:** with Docker Compose and a PostgreSQL database, no build needed. See
+  **[Docs/docker-compose.md](Docs/docker-compose.md)**.
+- **Work on the code:** see **[Docs/README.md](Docs/README.md)** for prerequisites and local development setup.
 
 
 ## License

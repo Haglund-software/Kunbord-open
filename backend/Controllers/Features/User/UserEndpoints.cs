@@ -2,9 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
-using backend.Data;
 using backend.Models;
-using backend.Services;
 using backend.SignalR;
 using backend.Util;
 using backend.Controllers;
@@ -31,6 +29,19 @@ public class UserEndpoints(
     {
         if (CurrentUserId is not Guid userId) return Unauthorized();
         return Ok(new CurrentUserDto(userId));
+    }
+
+    /// <summary>
+    /// Every account on this Kunbord, by name: username and avatar colour only. Any signed-in user may list them,
+    /// also those they share no workspace with.
+    /// </summary>
+    [HttpGet("all")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<List<UserInfoDto>>> GetAll(CancellationToken ct = default)
+    {
+        if (CurrentUserId is null) return Unauthorized();
+        return Ok(await userQuery.GetAllUsersAsync(ct));
     }
 
     /// <summary>

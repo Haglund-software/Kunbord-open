@@ -24,8 +24,10 @@ public sealed class UserQuery(
 
     private static string UserPreferencesKey(Guid ownerId) => $"user-preferences:{ownerId}";
     private static string UserInfoKey(Guid userId) => $"user-info:{userId}";
+    private const string AllUsersKey = "all-users";
     private static readonly TimeSpan UserPreferencesTtl = TimeSpan.FromHours(1);
     private static readonly TimeSpan UserInfoTtl = TimeSpan.FromHours(1);
+    private static readonly TimeSpan AllUsersTtl = TimeSpan.FromMinutes(10);
 
     // ---- Preferences ----
 
@@ -95,8 +97,25 @@ public sealed class UserQuery(
         return dto;
     }
 
-    public Task InvalidateUserInfoAsync(Guid userId, CancellationToken ct = default) =>
-        cache.RemoveAsync(UserInfoKey(userId), token: ct).AsTask();
+    /// <summary>Every account on this Kunbord, by name. One entry for all callers: the list is the same for everyone.</summary>
+    public Task<List<UserInfoDto>> GetAllUsersAsync(CancellationToken ct = default) =>
+        cache.GetOrSetAsync<List<UserInfoDto>>(
+            AllUsersKey,
+            (_, token) => _db.FetchAllUsersFromDbAsync(token),
+            options => options.SetDuration(AllUsersTtl).KeepInMemoryOnly(),
+            token: ct
+        ).AsTask();
+
+    /// <summary>Evicts the user's profile, and the list of all users, which holds a copy of it.</summary>
+    public async Task InvalidateUserInfoAsync(Guid userId, CancellationToken ct = default)
+    {
+        await cache.RemoveAsync(UserInfoKey(userId), token: ct);
+        await InvalidateAllUsersAsync(ct);
+    }
+
+    /// <summary>Call after creating an account; profile changes and deletions go through <see cref="InvalidateUserInfoAsync"/>.</summary>
+    public Task InvalidateAllUsersAsync(CancellationToken ct = default) =>
+        cache.RemoveAsync(AllUsersKey, token: ct).AsTask();
 
     // ---- Account removal ----
 
@@ -262,6 +281,25 @@ public sealed class UserQuery(
             return row is null
                 ? null
                 : ToUserInfoDto(row.Id, UserProfileCrypto.DecryptDisplayName(row.DisplayName, row.DataKey, crypto), row.AvatarColor);
+        }
+
+        public async Task<List<UserInfoDto>> FetchAllUsersFromDbAsync(CancellationToken ct)
+        {
+            // Only the profile columns, as in FetchUserInfoFromDbAsync.
+            var rows = await context.Users
+                .AsNoTracking()
+                .Select(u => new { u.Id, u.DisplayName, u.DataKey, u.AvatarColor })
+                .ToListAsync(ct);
+
+            // Display names are encrypted, so they can only be mapped and sorted once the rows are in memory.
+            return rows
+                .Select(row => ToUserInfoDto(
+                    row.Id,
+                    UserProfileCrypto.DecryptDisplayName(row.DisplayName, row.DataKey, crypto),
+                    row.AvatarColor))
+                .OrderBy(u => u.Username, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(u => u.Id)
+                .ToList();
         }
 
         public async Task<UserInfoDto?> UpdateUserInfoAsync(

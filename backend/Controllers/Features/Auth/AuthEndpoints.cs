@@ -31,6 +31,7 @@ public class AuthEndpoints(
     IOptions<AuthOptions> authOptions,
     IOptions<IdentityOptions> identityOptions,
     ICryptoService crypto,
+    UserQuery userQuery,
     ILogger<AuthEndpoints> logger) : KunbordController
 {
     public const string SignInRateLimitPolicy = "auth-sign-in";
@@ -122,6 +123,9 @@ public class AuthEndpoints(
 
             await transaction.CommitAsync(ct);
         }
+
+        // The account exists from here on, so a client that disconnects must not leave it out of the cached list.
+        await userQuery.InvalidateAllUsersAsync(CancellationToken.None);
 
         if (outbox.IsEnabled)
         {

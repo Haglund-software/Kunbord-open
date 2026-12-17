@@ -19,12 +19,10 @@ COPY . .
 RUN dotnet publish backend.csproj -c Release --no-restore --self-contained false ${PUBLISH_FLAGS} -o /app/publish
 
 # Runtime image — chiseled Ubuntu: no shell, no package manager, runs as the non-root `app` user (UID 1654).
-# No ICU/tzdata (not -extra); the app runs with InvariantGlobalization. No curl either, so health probes must
-# come from outside the container (Railway's HTTP healthcheck).
 # Not -composite: a composite image refuses to start ("MVID mismatch") when the app ships its own copy of a
 # framework assembly, and NuGet packages can require newer ones than the image has. Keep the patch version at
 # or above the 11.0.x packages.
-FROM mcr.microsoft.com/dotnet/aspnet:11.0.0-resolute-chiseled-composite-extra-amd64 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:11.0-resolute-chiseled AS runtime
 WORKDIR /app
 
 ENV REDIS_USERNAME="default"

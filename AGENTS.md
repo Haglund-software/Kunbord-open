@@ -11,7 +11,8 @@ stack behind Caddy.
 | `frontend/` | The web app |
 | `jobs/` | Data retention jobs run on a schedule (`jobs/README.md`) |
 | `Docs/` | Setup guides: `README.md`, `docker-compose.md`, `backend.md`, `frontend.md`, `.env.example` |
-| `docker-compose.yml`, `Caddyfile` | The self-hosted stack and its reverse proxy (CSP, rate limits) |
+| `docker-compose.yml`, `Caddyfile` | The self-hosted stack on the published images, and its reverse proxy (CSP, rate limits) |
+| `docker-compose.override.yml` | Makes a checkout build those images from its code. Not part of a release |
 
 ## Checks
 
@@ -49,8 +50,9 @@ development the backend listens on `:5282` and the frontend on `:3000` with `VIT
   stay until that code is refactored.
 - Call the API through the clients in `src/api/client.ts`, never with a bare `fetch`.
 - Every UI string goes in `src/i18n/english.ts` and `src/i18n/norsk.ts`, with its type in `src/i18n/ITranslations.ts`.
-- A new `VITE_` variable needs an `ARG` and `ENV` line in `frontend/Dockerfile`, a build arg in `docker-compose.yml`
-  and a type in `src/vite-env.d.ts`. Vite builds it into the bundle, so it never holds a secret.
+- Everyone runs the same published image, so a setting that differs between installations is read at startup, never with
+  `import.meta.env`: add it to `src/config/runtime.ts` and to the frontend's `environment` in `docker-compose.yml`.
+  Visitors can see the values, so they never hold a secret.
 
 ## Database and migrations
 

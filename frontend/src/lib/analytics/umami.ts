@@ -1,3 +1,4 @@
+import { RUNTIME_CONFIG } from "@/config/runtime";
 import type { PrivacyChoices } from "@/lib/consent/privacyChoices";
 import { getPrivacyChoices } from "@/lib/consent/privacyChoices";
 
@@ -43,12 +44,12 @@ export function parseUmamiConfig(
 }
 
 /**
- * Set by whoever runs the instance, at build time: `VITE_UMAMI_URL` and `VITE_UMAMI_WEBSITE_ID`
+ * Set by whoever runs the instance, read when the server starts: `VITE_UMAMI_URL` and `VITE_UMAMI_WEBSITE_ID`
  * (Docs/frontend.md#usage-statistics-umami). Off when either is missing.
  */
 export const UMAMI_CONFIG = parseUmamiConfig(
-	import.meta.env.VITE_UMAMI_URL,
-	import.meta.env.VITE_UMAMI_WEBSITE_ID,
+	RUNTIME_CONFIG.umamiUrl,
+	RUNTIME_CONFIG.umamiWebsiteId,
 );
 
 type UmamiPayload = Record<string, unknown>;

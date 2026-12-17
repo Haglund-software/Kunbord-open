@@ -1,6 +1,8 @@
+import { RUNTIME_CONFIG } from "@/config/runtime";
+
 /** This instance's public origin (no trailing slash), from `VITE_SITE_ORIGIN`. Empty when it isn't set. */
 function getSiteOrigin(): string {
-	return (import.meta.env.VITE_SITE_ORIGIN ?? "").replace(/\/$/, "");
+	return RUNTIME_CONFIG.siteOrigin.replace(/\/$/, "");
 }
 
 /** Absolute URL for a site path starting with `/`, or the path itself without `VITE_SITE_ORIGIN`. */

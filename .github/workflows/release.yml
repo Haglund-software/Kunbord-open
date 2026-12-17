@@ -1,0 +1,113 @@
+# Publishes a release when a version tag is pushed, e.g. v0.0.2: builds the images, starts them the way a user would,
+# pushes them to Docker Hub and attaches the Compose file to the GitHub release. See "Releases" in CONTRIBUTING.md.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  IMAGE: vegdak/kunbord
+
+jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    name: Publish
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write # creates the GitHub release
+
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Read the version from the tag
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::$GITHUB_REF_NAME is not a version tag like v0.0.2 or v0.1.0-rc.1"
+            exit 1
+          fi
+          echo "KUNBORD_VERSION=$version" >> "$GITHUB_ENV"
+
+      # With docker-compose.override.yml, as in any checkout. DATABASE_URL only has to be set; nothing connects to it.
+      - name: Build the images
+        env:
+          DATABASE_URL: unused
+        run: |
+          docker compose build
+          for service in backend frontend caddy; do
+            docker tag "kunbord-$service:dev" "$IMAGE:$service-$KUNBORD_VERSION"
+          done
+
+      - name: Collect the release files
+        run: |
+          mkdir release
+          cp docker-compose.yml release/
+          # Not .env.example: GitHub renames files that start with a dot.
+          cp Docs/.env.example release/env.example
+
+      # Only with the files a user downloads, so a missing one fails here.
+      - name: Start the release
+        run: |
+          mkdir "$RUNNER_TEMP/kunbord" && cd "$RUNNER_TEMP/kunbord"
+          cp "$GITHUB_WORKSPACE/release/docker-compose.yml" .
+          docker run -d --name kunbord-test-db -p 5432:5432 -e POSTGRES_PASSWORD=test -e POSTGRES_DB=kunbord postgres:17-alpine
+          timeout 60 sh -c 'until docker exec kunbord-test-db pg_isready -h 127.0.0.1 -U postgres; do sleep 1; done'
+          {
+            echo "DATABASE_URL='postgresql://postgres:test@host.docker.internal:5432/kunbord?sslmode=disable'"
+            echo "ENCRYPTION_MASTER_KEY_1=$(openssl rand -base64 32)"
+            echo "ENCRYPTION_BLIND_INDEX_KEY=$(openssl rand -base64 32)"
+            echo "PUBLIC_URL=http://kunbord.test"
+          } > .env
+
+          docker compose up -d
+          curl -fsS --retry 30 --retry-delay 2 --retry-all-errors http://localhost/api/health
+          curl -fsS --retry 10 --retry-delay 2 --retry-all-errors http://localhost/sign-in -o page.html
+          # The frontend read its settings at startup.
+          grep -q 'http://kunbord.test/og-image.png' page.html
+
+      - name: Show the logs
+        if: failure()
+        run: docker ps -a --format '{{.Names}}' | xargs -rI{} sh -c 'echo "== {}"; docker logs --tail 100 {} 2>&1'
+
+      - name: Sign in to Docker Hub
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: echo "$DOCKERHUB_TOKEN" | docker login -u vegdak --password-stdin
+
+      # A pre-release such as 0.1.0-rc.1 doesn't become "latest", which is what everyone gets by default.
+      - name: Push the images
+        run: |
+          for service in backend frontend caddy; do
+            docker push "$IMAGE:$service-$KUNBORD_VERSION"
+          done
+          if [[ "$KUNBORD_VERSION" != *-* ]]; then
+            for service in backend frontend caddy; do
+              docker tag "$IMAGE:$service-$KUNBORD_VERSION" "$IMAGE:$service-latest"
+              docker push "$IMAGE:$service-latest"
+            done
+          fi
+
+      # The release already exists when the tag was made by publishing one on GitHub; then only add the files.
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" release/* --clobber
+          else
+            flags=()
+            if [[ "$KUNBORD_VERSION" == *-* ]]; then flags+=(--prerelease); fi
+            gh release create "$GITHUB_REF_NAME" release/* --verify-tag --generate-notes "${flags[@]}"
+          fi

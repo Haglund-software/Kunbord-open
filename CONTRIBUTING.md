@@ -52,6 +52,25 @@ The backend's integration tests start PostgreSQL in Docker, so Docker must be ru
 - CI must pass before a review.
 - AI-assisted contributions are fine, as long as you have read and understood every line you submit and tested it.
 
+## Releases
+
+For maintainers. Pushing a version tag on `main` publishes it:
+
+```bash
+git tag v0.0.2
+git push origin v0.0.2
+```
+
+`.github/workflows/release.yml` then runs the checks, builds the images and starts them with only the files a user
+downloads. If that works, it pushes them to [Docker Hub](https://hub.docker.com/r/vegdak/kunbord) as
+`backend-`, `frontend-` and `caddy-<version>`, plus `-latest`, and creates the GitHub release with
+`docker-compose.yml` and `env.example`.
+
+- The tag is `v` and three numbers. A pre-release such as `v0.1.0-rc.1` is published without moving `latest`.
+- It needs the repository secret `DOCKERHUB_TOKEN`, a Docker Hub access token with read and write access.
+- Say in the release notes when an update needs a new setting.
+- Make a patch release now and then without code changes too, so the images get security fixes from their base images.
+
 ## Licence
 
 Kunbord is licensed under the GNU Affero General Public License v3.0 or later ([LICENSE](LICENSE)). By opening a pull

@@ -1,4 +1,7 @@
-# Kunbord — local development
+# Kunbord — setup
+
+To run Kunbord, you only need Docker and a PostgreSQL database: see [docker-compose.md](./docker-compose.md). The rest of
+this page is for working on the code.
 
 ## Prerequisites
 
@@ -28,7 +31,8 @@
 backend/          ASP.NET Core API
 frontend/         React app (TanStack Start + Vite)
 jobs/             Data retention jobs, run on a cron schedule (see jobs/README.md)
-docker-compose.yml
+docker-compose.yml          The stack, on the published images
+docker-compose.override.yml Builds those images from the code in a checkout
 Caddyfile         Reverse proxy for Compose (port 80)
 Docs/             Documentation (you are here)
 ```

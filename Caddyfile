@@ -6,7 +6,8 @@
 #   that terminates TLS, and send HSTS from there.
 # - The CSP allows nothing but this origin, plus the origins in UMAMI_CSP_ORIGINS when it is set (docker-compose.yml
 #   passes it in). See security_headers.
-# rate_limit needs the caddy-ratelimit plugin, so docker-compose.yml builds Caddy with it.
+# rate_limit needs the caddy-ratelimit plugin, so docker-compose.override.yml builds Caddy with it. The published image
+# has this file built in.
 {
 	admin off
 	auto_https off

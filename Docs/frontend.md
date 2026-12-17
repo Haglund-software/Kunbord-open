@@ -54,20 +54,26 @@ website: on their own Umami server or on Umami Cloud. Two optional variables tur
   production: a page served over https can't load an `http` script.
 - **Umami Cloud:** `https://cloud.umami.is` or `https://cloud.umami.is/script.js`. Its tracker sends to another host,
   `https://api-gateway.umami.dev`, so the CSP needs both (below).
-- **Build time:** Vite inlines both values into the bundle. In Compose, set them in the root `.env`
-  and rerun with `--build`.
+- **Read at startup:** the frontend server reads both when it starts and passes them to the browser. In Compose, set them
+  in `.env` and run `docker compose up -d`.
 - **CSP:** in Compose, also set `UMAMI_CSP_ORIGINS` in the root `.env`. Caddy adds its value as it is to `script-src`
   and `connect-src`; without it the browser blocks the tracker and names the blocked host in the console. List
   origins only (scheme, host and any port, no path), separated by spaces:
   - Self-hosted: `UMAMI_CSP_ORIGINS=https://umami.example.com`
   - Umami Cloud: `UMAMI_CSP_ORIGINS=https://cloud.umami.is https://api-gateway.umami.dev`
 
-  Caddy reads it when it starts, so changing only this one needs `docker compose up -d caddy`, not a rebuild. Behind
-  another proxy with its own CSP, allow the same origins there. The dev server sends no CSP, so it isn't needed there.
+  Caddy reads it when it starts, so changing only this one needs `docker compose up -d caddy`. Behind another proxy with
+  its own CSP, allow the same origins there. The dev server sends no CSP, so it isn't needed there.
 - **Code:** `src/lib/analytics/umami.ts` and `src/components/ui/legal/PrivacyConsent.tsx`.
 
-A new `VITE_` variable also needs an `ARG` and `ENV` line in `frontend/Dockerfile`, a build arg in
-`docker-compose.yml` and a type in `src/vite-env.d.ts`. Without the `ARG`, the Docker build doesn't receive it.
+## Adding a setting
+
+The published image is the same for everyone, so a setting that differs between installations must be read at startup: add
+it to `src/config/runtime.ts` and to the frontend's `environment` in `docker-compose.yml`. Every visitor can see the
+values, so they never hold a secret.
+
+`VITE_API_URL` is the exception. Vite builds it into the bundle, from `frontend/.env` or the `ARG` in
+`frontend/Dockerfile`. The published image leaves it empty.
 
 ## Run
 
@@ -88,4 +94,4 @@ bun run check:fix  # apply Biome's fixes
 
 ## Docker Compose
 
-When using Compose, the frontend is built with env vars from the root `.env` file. You do not need a separate `frontend/.env`. See [`.env.example`](./.env.example).
+When using Compose, the frontend gets its settings from the root `.env` file. You do not need a separate `frontend/.env`. See [`.env.example`](./.env.example).

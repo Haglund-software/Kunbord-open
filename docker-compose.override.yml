@@ -1,0 +1,41 @@
+# Compose reads this file together with docker-compose.yml on its own. It is only in the repository, not in a release, so
+# a checkout builds the images from its code and a release pulls the published ones. The release workflow
+# (.github/workflows/release.yml) builds the published images with it too.
+# To run a checkout on the published images instead: docker compose -f docker-compose.yml up
+x-labels: &labels
+  org.opencontainers.image.source: https://github.com/Haglund-software/Kunbord-open
+  org.opencontainers.image.licenses: AGPL-3.0-or-later
+
+services:
+  migrate:
+    build: &backend
+      context: ./backend
+      labels: *labels
+    image: kunbord-backend:dev
+
+  backend:
+    build: *backend
+    image: kunbord-backend:dev
+
+  frontend:
+    build:
+      context: ./frontend
+      labels: *labels
+    image: kunbord-frontend:dev
+
+  caddy:
+    # Caddy plus caddy-ratelimit, which the Caddyfile's rate_limit needs.
+    # The plugin is pinned to a commit, not its v0.1.0 tag: ipv6_prefix and disable_metrics only exist on master.
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM caddy:2.11.4-builder-alpine AS builder
+        RUN xcaddy build --with github.com/mholt/caddy-ratelimit@5625512f24f6f59d6f64fb3aafe5eecff0b286db
+        FROM caddy:2.11.4-alpine
+        COPY --from=builder /usr/bin/caddy /usr/bin/caddy
+        COPY Caddyfile /etc/caddy/Caddyfile
+      labels: *labels
+    image: kunbord-caddy:dev
+    volumes:
+      # Over the copy in the image, so a change to the Caddyfile only needs a restart.
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro,Z

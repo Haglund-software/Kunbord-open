@@ -147,7 +147,8 @@ export const no: ITranslations = {
 			global: "Global",
 			workspaceSpecific: "Arbeidsområdespesifikt",
 			allSettings: "Alle innstillinger",
-			groupAccount: "Profil, konto, KI-bruk, arbeidsområder og preferanser",
+			groupAccount:
+				"Profil, konto, KI-bruk, arbeidsområder, preferanser og brukere",
 			groupBoards: "Tavler, oppsett og kategorier",
 			groupCollaboration: "Samarbeid",
 			profile: "Profil",
@@ -544,6 +545,29 @@ export const no: ITranslations = {
 				notShared:
 					"Samarbeidspartnere kan bare legges til på et delt arbeidsområde.",
 				invalidUserId: "Oppgi en gyldig bruker-ID.",
+			},
+		},
+		users: {
+			title: "Brukere",
+			description:
+				"Alle som har en konto på denne Kunbord-en. Tilgang til et arbeidsområde styres på medlemssiden til arbeidsområdet.",
+			loading: "Laster brukere…",
+			loadFailed: "Kunne ikke laste brukere.",
+			tryAgain: "Prøv igjen",
+			rolesTitle: "Hva hver rolle betyr",
+			listTitle: "Alle brukere",
+			table: {
+				name: "Navn",
+				role: "Rolle",
+			},
+			roles: {
+				Owner: "Eier",
+				Member: "Bruker",
+			},
+			roleDescriptions: {
+				Owner: "Satte opp denne Kunbord-en. Det finnes bare én.",
+				Member:
+					"Kan opprette arbeidsområder og bli med i dem de inviteres til.",
 			},
 		},
 		aiUsage: {

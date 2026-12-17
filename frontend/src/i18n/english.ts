@@ -147,7 +147,8 @@ export const en: ITranslations = {
 			global: "Global",
 			workspaceSpecific: "Workspace specific",
 			allSettings: "All settings",
-			groupAccount: "Profile, account, AI usage, workspaces, and preferences",
+			groupAccount:
+				"Profile, account, AI usage, workspaces, preferences, and users",
 			groupBoards: "Boards, layout, and categories",
 			groupCollaboration: "Collaboration",
 			profile: "Profile",
@@ -544,6 +545,28 @@ export const en: ITranslations = {
 				alreadyHasAccess: "That user already has access.",
 				notShared: "Collaborators can only be added on a shared workspace.",
 				invalidUserId: "Enter a valid user ID.",
+			},
+		},
+		users: {
+			title: "Users",
+			description:
+				"Everyone with an account on this Kunbord. Workspace access is set per workspace, on its Members page.",
+			loading: "Loading users…",
+			loadFailed: "Could not load users.",
+			tryAgain: "Try again",
+			rolesTitle: "What each role means",
+			listTitle: "All users",
+			table: {
+				name: "Name",
+				role: "Role",
+			},
+			roles: {
+				Owner: "Owner",
+				Member: "User",
+			},
+			roleDescriptions: {
+				Owner: "Set up this Kunbord. There is only one.",
+				Member: "Can create workspaces and join those they are invited to.",
 			},
 		},
 		aiUsage: {

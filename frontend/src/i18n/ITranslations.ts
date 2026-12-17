@@ -1,3 +1,4 @@
+import type { InstanceRole } from "@/api/auth";
 import type { WorkspaceLogAction } from "@/lib/types/workspaceLogs";
 
 export type Locale = "en" | "no";
@@ -602,6 +603,25 @@ export interface ISettingsWorkspaceAccess {
 	};
 }
 
+export interface ISettingsUsers {
+	title: string;
+	description: string;
+	loading: string;
+	loadFailed: string;
+	tryAgain: string;
+	/** Card that explains the roles. */
+	rolesTitle: string;
+	/** Card with the table of accounts. */
+	listTitle: string;
+	table: {
+		name: string;
+		role: string;
+	};
+	/** By the role names the API uses. */
+	roles: Record<InstanceRole, string>;
+	roleDescriptions: Record<InstanceRole, string>;
+}
+
 export interface ISettingsAiUsage {
 	title: string;
 	description: string;
@@ -862,6 +882,7 @@ export interface ISettings {
 	workspace: ISettingsWorkspace;
 	members: ISettingsPreferencePage;
 	workspaceAccess: ISettingsWorkspaceAccess;
+	users: ISettingsUsers;
 	workspaceInvites: ISettingsWorkspaceInvites;
 	activityLog: ISettingsActivityLog;
 	aiUsage: ISettingsAiUsage;

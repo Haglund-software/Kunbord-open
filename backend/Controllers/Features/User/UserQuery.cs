@@ -1,6 +1,7 @@
 using System.Data;
 using System.Security.Cryptography;
 using System.Text.Json;
+using backend.Authorization;
 using backend.Data;
 using backend.Models;
 using backend.Services;
@@ -97,9 +98,12 @@ public sealed class UserQuery(
         return dto;
     }
 
-    /// <summary>Every account on this Kunbord, by name. One entry for all callers: the list is the same for everyone.</summary>
-    public Task<List<UserInfoDto>> GetAllUsersAsync(CancellationToken ct = default) =>
-        cache.GetOrSetAsync<List<UserInfoDto>>(
+    /// <summary>
+    /// Every account on this Kunbord, the Owner first and then by name. One entry for all callers: the list is the
+    /// same for everyone.
+    /// </summary>
+    public Task<List<UserListEntryDto>> GetAllUsersAsync(CancellationToken ct = default) =>
+        cache.GetOrSetAsync<List<UserListEntryDto>>(
             AllUsersKey,
             (_, token) => _db.FetchAllUsersFromDbAsync(token),
             options => options.SetDuration(AllUsersTtl).KeepInMemoryOnly(),
@@ -113,7 +117,10 @@ public sealed class UserQuery(
         await InvalidateAllUsersAsync(ct);
     }
 
-    /// <summary>Call after creating an account; profile changes and deletions go through <see cref="InvalidateUserInfoAsync"/>.</summary>
+    /// <summary>
+    /// Call after creating an account or changing who has the Owner role; profile changes and deletions go through
+    /// <see cref="InvalidateUserInfoAsync"/>.
+    /// </summary>
     public Task InvalidateAllUsersAsync(CancellationToken ct = default) =>
         cache.RemoveAsync(AllUsersKey, token: ct).AsTask();
 
@@ -283,21 +290,32 @@ public sealed class UserQuery(
                 : ToUserInfoDto(row.Id, UserProfileCrypto.DecryptDisplayName(row.DisplayName, row.DataKey, crypto), row.AvatarColor);
         }
 
-        public async Task<List<UserInfoDto>> FetchAllUsersFromDbAsync(CancellationToken ct)
+        public async Task<List<UserListEntryDto>> FetchAllUsersFromDbAsync(CancellationToken ct)
         {
-            // Only the profile columns, as in FetchUserInfoFromDbAsync.
+            // Only the profile columns, as in FetchUserInfoFromDbAsync, and who the Owner is.
             var rows = await context.Users
                 .AsNoTracking()
-                .Select(u => new { u.Id, u.DisplayName, u.DataKey, u.AvatarColor })
+                .Select(u => new
+                {
+                    u.Id,
+                    u.DisplayName,
+                    u.DataKey,
+                    u.AvatarColor,
+                    IsOwner = context.UserRoles.Any(r => r.UserId == u.Id && r.RoleId == InstanceRoles.OwnerId),
+                })
                 .ToListAsync(ct);
 
             // Display names are encrypted, so they can only be mapped and sorted once the rows are in memory.
             return rows
-                .Select(row => ToUserInfoDto(
-                    row.Id,
-                    UserProfileCrypto.DecryptDisplayName(row.DisplayName, row.DataKey, crypto),
-                    row.AvatarColor))
-                .OrderBy(u => u.Username, StringComparer.OrdinalIgnoreCase)
+                .Select(row => new UserListEntryDto
+                {
+                    Id = row.Id,
+                    Username = UserProfileCrypto.DecryptDisplayName(row.DisplayName, row.DataKey, crypto),
+                    AvatarColor = row.AvatarColor != null ? ColorDto.FromEntity(row.AvatarColor) : null,
+                    Role = row.IsOwner ? InstanceRoles.Owner : InstanceRoles.Member,
+                })
+                .OrderByDescending(u => u.Role == InstanceRoles.Owner)
+                .ThenBy(u => u.Username, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(u => u.Id)
                 .ToList();
         }

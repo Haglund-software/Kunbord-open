@@ -1,4 +1,8 @@
-import type { PutUserInfoRequest, UserInfo } from "@/lib/types/userInfo";
+import type {
+	InstanceUser,
+	PutUserInfoRequest,
+	UserInfo,
+} from "@/lib/types/userInfo";
 import type { UserPreferences } from "@/lib/types/userPreferences";
 import { api } from "./client";
 
@@ -20,9 +24,9 @@ export const getUserInfo = (userId?: string) => {
 		.json<UserInfo>();
 };
 
-/** Every account on this Kunbord, sorted by username. */
+/** Every account on this Kunbord, the Owner first and then by username. */
 export const getAllUsers = () =>
-	api.get("api/user/all").json<Array<UserInfo>>();
+	api.get("api/user/all").json<Array<InstanceUser>>();
 
 export const updateUserInfo = (body: PutUserInfoRequest) =>
 	api.put("api/user/info", { json: body }).json<UserInfo>();

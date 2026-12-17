@@ -32,13 +32,13 @@ public class UserEndpoints(
     }
 
     /// <summary>
-    /// Every account on this Kunbord, by name: username and avatar colour only. Any signed-in user may list them,
-    /// also those they share no workspace with.
+    /// Every account on this Kunbord, the Owner first and then by name: username, avatar colour and instance role
+    /// only. Any signed-in user may list them, also those they share no workspace with.
     /// </summary>
     [HttpGet("all")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    public async Task<ActionResult<List<UserInfoDto>>> GetAll(CancellationToken ct = default)
+    public async Task<ActionResult<List<UserListEntryDto>>> GetAll(CancellationToken ct = default)
     {
         if (CurrentUserId is null) return Unauthorized();
         return Ok(await userQuery.GetAllUsersAsync(ct));

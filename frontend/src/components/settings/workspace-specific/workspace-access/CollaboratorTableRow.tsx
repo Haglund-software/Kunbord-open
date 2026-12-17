@@ -1,11 +1,10 @@
-import { Badge, HStack, IconButton, Table, Text } from "@chakra-ui/react";
+import { IconButton, Table } from "@chakra-ui/react";
 import { useAtomValue } from "jotai";
 import { Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { UserIdentityCells } from "@/components/settings/UserIdentityCells";
 import { WorkspacePermissionCard } from "@/components/settings/workspace-specific/workspace-access/WorkspacePermissionCard";
-import { CollaboratorAvatar } from "@/components/ui/common/CollaboratorAvatar";
 import { ConfirmActionDialog } from "@/components/ui/common/ConfirmActionDialog";
-import { Tooltip } from "@/components/ui/common/tooltip";
 import { PermissionSelector } from "@/components/ui/settings/PermissionSelector";
 import { translations } from "@/i18n/translations";
 import type {
@@ -88,38 +87,11 @@ export function CollaboratorTableRow({
 
 	return (
 		<Table.Row>
-			<Table.Cell w="12">
-				<CollaboratorAvatar
-					avatarUrl={undefined}
-					name={displayName}
-					hexCode={access.avatarColor?.hexCode}
-				/>
-			</Table.Cell>
-			<Table.Cell maxW="16rem" overflow="hidden">
-				<HStack gap="2" minW="0">
-					<Tooltip
-						content={displayName}
-						disabled={!displayName}
-						openDelay={300}
-						showArrow
-						contentProps={{ maxW: "20rem" }}
-					>
-						<Text fontSize="sm" fontWeight="medium" truncate>
-							{displayName}
-						</Text>
-					</Tooltip>
-					{isActiveUser && (
-						<Badge
-							colorPalette={"green"}
-							size="sm"
-							variant="subtle"
-							flexShrink={0}
-						>
-							{t.you}
-						</Badge>
-					)}
-				</HStack>
-			</Table.Cell>
+			<UserIdentityCells
+				name={displayName}
+				hexCode={access.avatarColor?.hexCode}
+				isActiveUser={isActiveUser}
+			/>
 			<Table.Cell>
 				{canChangeCollaborator ? (
 					<PermissionSelector

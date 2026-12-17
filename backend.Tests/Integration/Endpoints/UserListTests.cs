@@ -1,10 +1,14 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using backend.Authorization;
+using backend.Data;
 using backend.Features;
 using backend.Models;
 using backend.Tests.Integration.Auth;
 using backend.Tests.Integration.Fixtures;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace backend.Tests.Integration.Endpoints;
@@ -37,7 +41,7 @@ public class UserListTests(PostgresIntegrationFixture fixture)
     }
 
     [Fact]
-    public async Task All_HoldsOnlyTheProfile()
+    public async Task All_HoldsOnlyTheProfileAndRole()
     {
         using var client = fixture.CreateClientForUser(NewUserId());
         await SaveAsync(client, UniqueUsername("fields"));
@@ -46,7 +50,7 @@ public class UserListTests(PostgresIntegrationFixture fixture)
 
         Assert.NotEqual(0, users.GetArrayLength());
         Assert.All(users.EnumerateArray(), user => Assert.Equal(
-            ["avatarColor", "id", "username"],
+            ["avatarColor", "id", "role", "username"],
             user.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal)));
     }
 
@@ -87,16 +91,35 @@ public class UserListTests(PostgresIntegrationFixture fixture)
         using var viewer = fixture.CreateClientForUser(NewUserId());
         await ListAsync(viewer);
 
-        using var visitor = fixture.Factory.CreateClient();
         var username = UniqueUsername("signup");
-        var response = await visitor.PostAsJsonAsync(
-            "/api/auth/register",
-            new { email = $"list_{Guid.NewGuid():N}@example.com", password = "correct horse battery", username },
-            Ct);
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        var registered = (await response.Content.ReadFromJsonAsync<RegisterResponse>(Ct))!;
+        var registered = await RegisterAsync(username);
 
         Assert.Equal(username, Assert.Single(await ListAsync(viewer), u => u.Id == registered.UserId).Username);
+    }
+
+    [Fact]
+    public async Task All_ShowsWhoTheOwnerIs_First()
+    {
+        // The tests share one database, so take the role from whoever holds it: the next sign-up becomes the Owner.
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<DataContext>().UserRoles
+                .Where(r => r.RoleId == InstanceRoles.OwnerId)
+                .ExecuteDeleteAsync(Ct);
+        }
+
+        // Named so that sorting by name alone would put the Owner after the member.
+        var owner = await RegisterAsync(UniqueUsername("zz_owner"));
+        var member = await RegisterAsync(UniqueUsername("aa_member"));
+        Assert.Equal(InstanceRoles.Owner, owner.Role);
+
+        using var viewer = fixture.CreateClientForUser(NewUserId());
+        var users = await ListAsync(viewer);
+
+        Assert.Equal(owner.UserId, users[0].Id);
+        Assert.Equal(InstanceRoles.Owner, users[0].Role);
+        Assert.All(users.Skip(1), u => Assert.Equal(InstanceRoles.Member, u.Role));
+        Assert.Contains(users, u => u.Id == member.UserId);
     }
 
     [Fact]
@@ -111,8 +134,20 @@ public class UserListTests(PostgresIntegrationFixture fixture)
 
     private static string UniqueUsername(string prefix) => $"{prefix}_{Guid.NewGuid():N}"[..24];
 
-    private static async Task<List<UserInfoDto>> ListAsync(HttpClient client) =>
-        (await client.GetFromJsonAsync<List<UserInfoDto>>("/api/user/all", Ct))!;
+    private static async Task<List<UserListEntryDto>> ListAsync(HttpClient client) =>
+        (await client.GetFromJsonAsync<List<UserListEntryDto>>("/api/user/all", Ct))!;
+
+    /// <summary>A real sign-up, from a client that is thrown away.</summary>
+    private async Task<RegisterResponse> RegisterAsync(string username)
+    {
+        using var visitor = fixture.Factory.CreateClient();
+        var response = await visitor.PostAsJsonAsync(
+            "/api/auth/register",
+            new { email = $"list_{Guid.NewGuid():N}@example.com", password = "correct horse battery", username },
+            Ct);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<RegisterResponse>(Ct))!;
+    }
 
     private static async Task SaveAsync(HttpClient client, string username, Guid? avatarColorId = null)
     {

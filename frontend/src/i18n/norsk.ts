@@ -143,6 +143,7 @@ export const no: ITranslations = {
 	},
 	settings: {
 		layout: {
+			users: "Brukere",
 			global: "Global",
 			workspaceSpecific: "Arbeidsområdespesifikt",
 			allSettings: "Alle innstillinger",

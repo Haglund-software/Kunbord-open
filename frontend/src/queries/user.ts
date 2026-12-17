@@ -1,10 +1,15 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { mutationOptions, queryOptions } from "@tanstack/react-query";
 import { isHTTPError } from "ky";
-import { getUserInfo, getUserPreferences, updateUserInfo } from "@/api/users";
+import {
+	getAllUsers,
+	getUserInfo,
+	getUserPreferences,
+	updateUserInfo,
+} from "@/api/users";
 import type { PutUserInfoRequest } from "@/lib/types/userInfo";
 import { queryKeys } from "./keys";
-import { WEEK_MS } from "./shared";
+import { MINUTE_MS, WEEK_MS } from "./shared";
 
 export const userInfoQuery = (enabled: boolean, userId?: string) =>
 	queryOptions({
@@ -17,6 +22,16 @@ export const userInfoQuery = (enabled: boolean, userId?: string) =>
 			return failureCount < 3;
 		},
 	});
+
+/**
+ * Every account on this Kunbord. Soon stale: sign-ups, and changes to people who share no workspace with the
+ * signed-in user, send no realtime event.
+ */
+export const allUsersQuery = queryOptions({
+	queryKey: queryKeys.allUsers,
+	queryFn: getAllUsers,
+	staleTime: MINUTE_MS,
+});
 
 export const updateUserInfoMutation = (queryClient: QueryClient) =>
 	mutationOptions({

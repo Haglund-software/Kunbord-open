@@ -30,6 +30,8 @@ export const queryKeys = {
 		["emailLink", kind, link] as const,
 	userInfoAll: ["userInfo"] as const,
 	userInfo: (userId?: string) => ["userInfo", userId ?? "self"] as const,
+	/** Under `userInfoAll`, so a profile change refreshes the list too. */
+	allUsers: ["userInfo", "all"] as const,
 	userPreferences: (userId: Id) => ["userPreferences", userId] as const,
 	notificationsAll: ["notifications"] as const,
 	/** Scoped by user so a sign-in as someone else starts empty. */

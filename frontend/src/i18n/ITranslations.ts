@@ -255,6 +255,7 @@ export interface ISettingsLayout {
 	members: string;
 	activityLog: string;
 	categories: string;
+	users: string;
 }
 
 export interface ISettingsLanguage {

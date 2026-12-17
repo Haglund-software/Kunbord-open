@@ -20,6 +20,10 @@ export const getUserInfo = (userId?: string) => {
 		.json<UserInfo>();
 };
 
+/** Every account on this Kunbord, sorted by username. */
+export const getAllUsers = () =>
+	api.get("api/user/all").json<Array<UserInfo>>();
+
 export const updateUserInfo = (body: PutUserInfoRequest) =>
 	api.put("api/user/info", { json: body }).json<UserInfo>();
 

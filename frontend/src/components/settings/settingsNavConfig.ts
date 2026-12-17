@@ -27,6 +27,7 @@ import { CategoriesSettingsTab } from "@/components/settings/workspace-specific/
 import { ManageBoards } from "@/components/settings/workspace-specific/manage-boards/ManageBoards";
 import { MembersSettingsTab } from "@/components/settings/workspace-specific/members/MembersSettingsTab";
 import type { ISettingsLayout } from "@/i18n/ITranslations";
+import { UserSettingsTab } from "./global/Users/UserSettingsTab";
 
 export type SettingsLabelKey = keyof ISettingsLayout;
 
@@ -68,6 +69,7 @@ export const SETTINGS_TABS: Record<SettingsTabId, SettingsTab> = {
 		label: "aiUsageWorkspace",
 	},
 	categories: { id: "categories", icon: Tags, label: "categories" },
+	users: { id: "users", icon: Users, label: "users" },
 };
 
 export const TAB_CONTENT: Record<SettingsTabId, ComponentType> = {
@@ -82,6 +84,7 @@ export const TAB_CONTENT: Record<SettingsTabId, ComponentType> = {
 	members: MembersSettingsTab,
 	"activity-log": ActivityLogTab,
 	categories: CategoriesSettingsTab,
+	users: UserSettingsTab,
 };
 
 export type NavItem =
@@ -96,6 +99,7 @@ export const GLOBAL_SETTINGS_NAV: Array<NavItem> = [
 	{ type: "tab", tab: "ai-usage" },
 	{ type: "tab", tab: "workspace" },
 	{ type: "tab", tab: "preferences" },
+	{ type: "tab", tab: "users" },
 ];
 
 export const WORKSPACE_SETTINGS_NAV: Array<NavItem> = [

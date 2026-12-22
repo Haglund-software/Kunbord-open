@@ -21,6 +21,7 @@ services:
   migrate:
     # Brings the database up to date, then exits. Runs on every `docker compose up`; the backend starts only once it has
     # succeeded. Same image as the backend, so the two always match. If it fails: docker compose logs migrate
+    # A host without such a step sets MIGRATE_ON_START=true on its one backend instead (Railway).
     image: vegdak/kunbord:backend-${KUNBORD_VERSION:-latest}
     container_name: kunbord-migrate
     entrypoint: ["dotnet", "backend.dll", "migrate"]
@@ -122,7 +123,7 @@ services:
     restart: unless-stopped
 
   caddy:
-    # Caddy with the caddy-ratelimit plugin and Kunbord's Caddyfile (docker-compose.override.yml builds it).
+    # Caddy with the caddy-ratelimit plugin and Kunbord's Caddyfile, built from caddy/.
     image: vegdak/kunbord:caddy-${KUNBORD_VERSION:-latest}
     container_name: kunbord-caddy
     ports:

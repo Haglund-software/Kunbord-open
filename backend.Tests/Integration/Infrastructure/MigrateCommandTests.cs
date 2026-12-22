@@ -2,6 +2,7 @@ using backend.Data;
 using backend.Startup;
 using backend.Tests.Integration.Fixtures;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
@@ -57,6 +58,23 @@ public class MigrateCommandTests(PostgresIntegrationFixture fixture)
         Assert.Equal(1, await MigrateCommand.RunAsync(services, NullLogger.Instance, ct));
     }
 
+    /// <summary>With MIGRATE_ON_START the app serves from the same pool, so requests must not inherit the long timeout.</summary>
+    [Fact]
+    public async Task PooledContext_GetsItsCommandTimeoutBackAfterMigrating()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var connectionString = await CreateEmptyDatabaseAsync(ct);
+        await using var services = new ServiceCollection()
+            .AddDbContextPool<DataContext>(options =>
+                options.UseNpgsql(connectionString, npgsql => npgsql.SetPostgresVersion(17, 0)))
+            .BuildServiceProvider();
+
+        Assert.Equal(0, await MigrateCommand.RunAsync(services, NullLogger.Instance, ct));
+
+        await using var scope = services.CreateAsyncScope();
+        Assert.Null(scope.ServiceProvider.GetRequiredService<DataContext>().Database.GetCommandTimeout());
+    }
+
     [Theory]
     [InlineData(true, "migrate")]
     [InlineData(false)]
@@ -65,6 +83,27 @@ public class MigrateCommandTests(PostgresIntegrationFixture fixture)
     {
         Assert.Equal(expected, MigrateCommand.IsRequested(args));
     }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("", false)]
+    [InlineData("false", false)]
+    [InlineData("true", true)]
+    [InlineData("True", true)]
+    public void MigratingOnStart_IsOffUnlessSetToTrue(string? value, bool expected)
+    {
+        Assert.Equal(expected, MigrateCommand.IsEnabledOnStart(OnStart(value)));
+    }
+
+    [Fact]
+    public void MigratingOnStart_RefusesAValueThatIsNotTrueOrFalse()
+    {
+        Assert.Throws<InvalidOperationException>(() => MigrateCommand.IsEnabledOnStart(OnStart("yes")));
+    }
+
+    private static IConfiguration OnStart(string? value) => new ConfigurationBuilder()
+        .AddInMemoryCollection(new Dictionary<string, string?> { [MigrateCommand.OnStartSettingName] = value })
+        .Build();
 
     private async Task<string> CreateEmptyDatabaseAsync(CancellationToken ct)
     {

@@ -1,13 +1,28 @@
-# Kunbord's reverse proxy for Docker Compose (docker-compose.yml). It puts the frontend and the backend behind one
-# origin on :80, rate limits each client IP and adds the security and cache headers:
+# Kunbord's reverse proxy for Docker Compose (docker-compose.yml) and Railway
+# (https://www.kunbord.com/en/docs/self-hosting/railway). It puts the frontend
+# and the backend behind one origin on :80, rate limits each client IP and adds the security and cache headers:
 # - /api/* and /hubs/* (SignalR) go to the backend, /scalar and /openapi too (the backend only serves those in
 #   Development). Everything else goes to the frontend.
+# - PORT changes the port it listens on. BACKEND_UPSTREAM and FRONTEND_UPSTREAM (host:port) say where the two
+#   services are, when not under their Compose names.
 # - Plain HTTP only (auto_https off). When Kunbord is reachable from other machines, put it behind a proxy or tunnel
 #   that terminates TLS, and send HSTS from there.
 # - The CSP allows nothing but this origin, plus the origins in UMAMI_CSP_ORIGINS when it is set (docker-compose.yml
 #   passes it in). See security_headers.
-# rate_limit needs the caddy-ratelimit plugin, so docker-compose.override.yml builds Caddy with it. The published image
-# has this file built in.
+# rate_limit needs the caddy-ratelimit plugin, so the Dockerfile next to this file builds Caddy with it. Its image has
+# this file built in.
+
+# How trusted_proxies below reads the header, picked by TRUSTED_PROXIES_STRICT: on (the default) or off.
+# On: from the right, where a trusted proxy adds its entry, skipping trusted addresses. The left side is whatever the
+# client sent.
+(trusted_proxies_strict_on) {
+	trusted_proxies_strict
+}
+# Off: the first address. Only for a proxy that replaces the header and whose own addresses can't be listed, as on
+# Railway, where TRUSTED_PROXIES is every address: strict would skip the visitor's too.
+(trusted_proxies_strict_off) {
+}
+
 {
 	admin off
 	auto_https off
@@ -23,9 +38,7 @@
 		# make one up for every request and dodge the rate limits. The default, this
 		# container's own loopback address, trusts nobody.
 		trusted_proxies static {$TRUSTED_PROXIES:127.0.0.1/32}
-		# Read X-Forwarded-For from the right, where the trusted proxy adds its
-		# entry. The left side is whatever the client sent.
-		trusted_proxies_strict
+		import trusted_proxies_strict_{$TRUSTED_PROXIES_STRICT:on}
 		client_ip_headers {$CLIENT_IP_HEADER:X-Forwarded-For}
 	}
 }
@@ -103,14 +116,14 @@
 	}
 }
 
-:80 {
+:{$PORT:80} {
 	encode zstd gzip
 
 	import too_many_requests
 
 	handle /api/* {
 		import rate_limit_ip api {$RATE_LIMIT_API:300}
-		reverse_proxy backend:4475 {
+		reverse_proxy {$BACKEND_UPSTREAM:backend:4475} {
 			import client_ip_upstream
 		}
 	}
@@ -121,7 +134,7 @@
 	# reconnects), not messages on an open socket.
 	handle /hubs/* {
 		import rate_limit_ip hubs {$RATE_LIMIT_HUBS:120}
-		reverse_proxy backend:4475 {
+		reverse_proxy {$BACKEND_UPSTREAM:backend:4475} {
 			flush_interval -1
 			import client_ip_upstream
 		}
@@ -129,11 +142,11 @@
 
 	# API documentation (the backend only serves it in Development)
 	handle /scalar* {
-		reverse_proxy backend:4475
+		reverse_proxy {$BACKEND_UPSTREAM:backend:4475}
 	}
 
 	handle /openapi* {
-		reverse_proxy backend:4475
+		reverse_proxy {$BACKEND_UPSTREAM:backend:4475}
 	}
 
 	# Never cached: the board and the other app pages (they depend on who is signed
@@ -147,7 +160,7 @@
 	}
 	handle @private {
 		import rate_limit_ip web {$RATE_LIMIT_WEB:300}
-		reverse_proxy frontend:3000 {
+		reverse_proxy {$FRONTEND_UPSTREAM:frontend:3000} {
 			import client_ip_upstream
 		}
 		import security_headers
@@ -156,7 +169,7 @@
 
 	# /assets/*: Vite content hashes, so immutable. Not rate limited: many per page load.
 	handle /assets/* {
-		reverse_proxy frontend:3000 {
+		reverse_proxy {$FRONTEND_UPSTREAM:frontend:3000} {
 			import client_ip_upstream
 		}
 		header Cache-Control "public, max-age=31536000, immutable"
@@ -166,7 +179,7 @@
 	# revalidate (max-age=0); a CDN in front may keep it briefly.
 	handle {
 		import rate_limit_ip web {$RATE_LIMIT_WEB:300}
-		reverse_proxy frontend:3000 {
+		reverse_proxy {$FRONTEND_UPSTREAM:frontend:3000} {
 			import client_ip_upstream
 		}
 		import security_headers

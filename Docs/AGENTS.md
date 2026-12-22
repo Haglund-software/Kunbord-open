@@ -1,0 +1,2 @@
+Keep the docs files and claims to a minium.
+See https://github.com/Haglund-software/Kunbord-docs for the public docs, any changes to this folder must be made to Kunbord-docs - available at https://www.kunbord.com/en/docs

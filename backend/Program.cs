@@ -48,6 +48,15 @@ if (MigrateCommand.IsRequested(args))
     return;
 }
 
+// Before app.Run, so nothing is served from a database that isn't up to date.
+if (MigrateCommand.IsEnabledOnStart(app.Configuration)
+    && await MigrateCommand.RunAsync(app.Services, app.Logger) != 0)
+{
+    await using (app)
+        Environment.ExitCode = 1;
+    return;
+}
+
 app.LogCacheMode()
     .LogCorsOrigins();
 

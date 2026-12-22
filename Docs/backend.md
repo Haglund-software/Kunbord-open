@@ -163,6 +163,9 @@ Self-hosted installations have no EF tools, so the backend can do the same itsel
 Compose runs it before every start, with nobody reading the migration first, so a released migration must be safe to run on
 a database with real data in it. Don't edit or squash migrations after they are released.
 
+Where nothing can run it first, as on [Railway](https://www.kunbord.com/en/docs/self-hosting/railway), set `MIGRATE_ON_START=true`: the backend then
+applies the migrations before it accepts requests, and exits if one fails. Only with a single backend.
+
 Functions and constraints that EF can't express live in `Data/` and are listed in `Data/DatabaseObjects.cs`.
 `InitialCreate` runs them all. After changing one, add a migration that runs its SQL again: EF doesn't notice the change.
 

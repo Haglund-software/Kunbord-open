@@ -11,7 +11,8 @@ stack behind Caddy.
 | `frontend/` | The web app |
 | `jobs/` | Data retention jobs run on a schedule (`jobs/README.md`) |
 | `Docs/` | Setup guides: `README.md`, `docker-compose.md`, `backend.md`, `frontend.md`, `.env.example` |
-| `docker-compose.yml`, `Caddyfile` | The self-hosted stack on the published images, and its reverse proxy (CSP, rate limits) |
+| `docker-compose.yml` | The self-hosted stack on the published images |
+| `caddy/` | The reverse proxy in front of the app and the API (CSP, rate limits), for Compose and Railway |
 | `docker-compose.override.yml` | Makes a checkout build those images from its code. Not part of a release |
 
 ## Checks

@@ -33,12 +33,13 @@ frontend/         React app (TanStack Start + Vite)
 jobs/             Data retention jobs, run on a cron schedule (see jobs/README.md)
 docker-compose.yml          The stack, on the published images
 docker-compose.override.yml Builds those images from the code in a checkout
-Caddyfile         Reverse proxy for Compose (port 80)
+caddy/            Reverse proxy in front of both (port 80)
 Docs/             Documentation (you are here)
 ```
 
 ## Additional guides
 
+- [Railway](https://www.kunbord.com/en/docs/self-hosting/railway) — deploying on Railway
 - [Jobs](../jobs/README.md) — data retention jobs and the `kunbord_jobs` database role
 - [`.env.example`](./.env.example) — environment template for Docker Compose
 

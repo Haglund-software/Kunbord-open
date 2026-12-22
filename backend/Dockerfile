@@ -26,7 +26,8 @@ FROM mcr.microsoft.com/dotnet/aspnet:11.0-resolute-chiseled AS runtime
 WORKDIR /app
 
 ENV REDIS_USERNAME="default"
-# Inject ENV ASPNETCORE_URLS="http://[::]:4475;http://0.0.0.0:4475" for railway
+# IPv4 only. Where the proxy in front may connect over IPv6, as on Railway, set ASPNETCORE_URLS=http://[::]:4475, which
+# accepts both.
 ENV ASPNETCORE_URLS="http://0.0.0.0:4475"
 
 EXPOSE 4475

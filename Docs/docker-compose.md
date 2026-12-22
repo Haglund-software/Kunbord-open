@@ -134,7 +134,7 @@ Caddy listens on port 80 (also published as `:3001`) and routes:
 
 The app calls the API on the address the page was opened on, so it works on any address that reaches Caddy.
 
-The `Caddyfile` also:
+`caddy/Caddyfile` also:
 
 - Rate limits each client IP: 300 requests a minute to `/api/*`, 300 to pages and 120 to `/hubs/*`. Hashed files
   under `/assets/*` are not limited.
@@ -145,13 +145,14 @@ The `Caddyfile` also:
   around the rate limits. See [Behind another proxy](#behind-another-proxy).
 - Serves plain HTTP. When Kunbord is reachable from other machines, put it behind a proxy or tunnel that terminates TLS.
 
-Kunbord's Caddy image has the `Caddyfile` and the `caddy-ratelimit` plugin it needs built in.
+Kunbord's Caddy image (`caddy/Dockerfile`) has that file and the `caddy-ratelimit` plugin it needs built in.
 
 The backend caches in its own memory. See [Redis](#redis-optional) for a shared cache.
 
 The `migrate` container uses the backend image to apply new database migrations (`dotnet backend.dll migrate`). It runs on
 every `docker compose up`, does nothing when the database is up to date, and retries a few times if it can't reach it. Only
-Compose runs it for you: if you start the backend image another way, run that command first, and never two at once.
+Compose runs it for you: if you start the backend image another way, run that command first, and never two at once, or
+set `MIGRATE_ON_START=true` on a single backend.
 
 ## Redis (optional)
 

@@ -6,6 +6,7 @@ namespace backend.Startup;
 /// <summary>
 /// <c>dotnet backend.dll migrate</c>: applies the pending EF migrations and exits without serving requests. Compose
 /// runs it as its own container before the backend starts, so one process migrates however many replicas there are.
+/// A host without such a step, such as Railway, sets <see cref="OnStartSettingName"/> on its one backend instead.
 /// A later step that needs the app's own code, such as filling an encrypted column, belongs here too: SQL in a
 /// migration can't encrypt.
 /// </summary>
@@ -14,7 +15,16 @@ public static class MigrateCommand
     /// <summary>Replaces the few seconds a request's query gets: building an index on a large table takes longer.</summary>
     private static readonly TimeSpan CommandTimeout = TimeSpan.FromMinutes(10);
 
+    /// <summary>
+    /// <c>MIGRATE_ON_START=true</c>: the serving process migrates before it listens. Only for a single replica.
+    /// </summary>
+    public const string OnStartSettingName = "MIGRATE_ON_START";
+
     public static bool IsRequested(string[] args) => args is ["migrate"];
+
+    /// <summary>Unset or blank is off. Anything but true or false throws, so a typo can't skip the migrations.</summary>
+    public static bool IsEnabledOnStart(IConfiguration configuration) =>
+        configuration.GetValue<bool?>(OnStartSettingName) ?? false;
 
     /// <returns>The process exit code: 0 when the database is up to date, 1 when it isn't.</returns>
     public static async Task<int> RunAsync(IServiceProvider services, ILogger logger, CancellationToken ct = default)

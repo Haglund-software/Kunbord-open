@@ -9,7 +9,7 @@ this page is for working on the code.
 - [Bun](https://bun.sh/) (frontend package manager; matches CI)
 - PostgreSQL 17 or newer (local install or [Neon](https://neon.tech/) cloud database). Compose doesn't include one
 - [Docker](https://www.docker.com/) and Docker Compose (for the Compose path)
-- Redis is optional for native dev (in-memory cache is used when unset); Compose includes Redis automatically
+- Redis is optional, natively and in Compose: without `REDIS_URL` the backend caches in memory
 
 ## Choose a setup path
 

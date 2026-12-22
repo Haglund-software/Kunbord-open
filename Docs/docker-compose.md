@@ -1,6 +1,6 @@
 # Docker Compose setup
 
-Run the full stack (Redis, backend, frontend, Caddy) with one command. The PostgreSQL database is the one part you bring
+Run the full stack (backend, frontend, Caddy) with one command. The PostgreSQL database is the one part you bring
 yourself; this guide uses [Neon](https://neon.tech/) as the example.
 
 ## 1. Get the files
@@ -147,11 +147,28 @@ The `Caddyfile` also:
 
 Kunbord's Caddy image has the `Caddyfile` and the `caddy-ratelimit` plugin it needs built in.
 
-Redis runs inside Compose; the backend connects to `redis:6379` automatically.
+The backend caches in its own memory. See [Redis](#redis-optional) for a shared cache.
 
 The `migrate` container uses the backend image to apply new database migrations (`dotnet backend.dll migrate`). It runs on
 every `docker compose up`, does nothing when the database is up to date, and retries a few times if it can't reach it. Only
 Compose runs it for you: if you start the backend image another way, run that command first, and never two at once.
+
+## Redis (optional)
+
+Kunbord doesn't need Redis. It is a cache that several backends can share, and this Compose file runs one. To use it
+anyway, add both lines to `.env` and run `docker compose up -d`:
+
+```bash
+COMPOSE_PROFILES=redis
+REDIS_URL=redis:6379
+```
+
+- For a Redis of your own, set only `REDIS_URL` (`host:port`), and `REDIS_USERNAME` and `REDIS_PASSWORD` if it needs
+  them.
+- If Redis stops, Kunbord keeps running on memory and the database, and uses Redis again when it is back.
+- Redis alone isn't enough to run several backends: live updates still only reach the people connected to the same one.
+- To stop using it, remove both lines, then run `docker compose up -d` and `docker rm -f kunbord-redis`. Do the last
+  command too after updating from a version that always started Redis. The cache holds nothing that needs a backup.
 
 ## Behind another proxy
 

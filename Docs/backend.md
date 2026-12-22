@@ -27,7 +27,7 @@ For **Docker Compose**, use a root `.env` file instead — see [docker-compose.m
 | Approach             | Config location                   | Database keys                                   | Redis keys                                                      |
 | -------------------- | --------------------------------- | ----------------------------------------------- | --------------------------------------------------------------- |
 | `dotnet run` / Rider | User secrets                      | `DATABASE_URL`, or `Database:Host`, …           | `REDIS_URL`, `REDIS_PASSWORD`, `REDIS_USERNAME`                 |
-| `docker compose`     | Root `.env`                       | `DATABASE_URL`                                  | `REDIS_URL` fixed to `redis:6379`; `REDIS_PASSWORD` from `.env` |
+| `docker compose`     | Root `.env`                       | `DATABASE_URL`                                  | `REDIS_URL`, `REDIS_PASSWORD`, `REDIS_USERNAME`                 |
 | Hosted (env vars)    | Environment variables             | `DATABASE_URL`, or `Database__Host`, …          | `REDIS_URL`, `REDIS_PASSWORD`                                   |
 
 Environment variables and user secrets use the same configuration keys; env vars use `__` instead of `:` (e.g. `Database__Host` ≡ `Database:Host`).
@@ -72,7 +72,10 @@ Instead of the six `Database:*` connection keys, you can set `DATABASE_URL`
 `ALLOWED_ORIGINS` (comma-separated browser origins) is required in every environment except **Development**, which
 allows any localhost or private-network origin (`Startup/CorsSetup.cs`). Docker Compose defaults it to `PUBLIC_URL`.
 
-Redis is optional for native dev. FusionCache uses in-memory caching when `REDIS_URL` is unset. Docker Compose includes Redis automatically. To run Redis locally: `docker run -p 6379:6379 redis:alpine`, then set `REDIS_URL` to `localhost:6379`.
+Redis is optional. FusionCache caches in memory when `REDIS_URL` is unset, which is all a single backend needs. While the
+Redis it names is down, the backend logs a warning and carries on without it. To run Redis locally:
+`docker run -p 6379:6379 redis:alpine`, then set `REDIS_URL` to `localhost:6379`. To stop using it:
+`dotnet user-secrets remove REDIS_URL`. For Compose, see [docker-compose.md](./docker-compose.md#redis-optional).
 
 ## Generate encryption secrets
 

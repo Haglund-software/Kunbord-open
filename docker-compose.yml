@@ -4,7 +4,12 @@
 # doesn't undo it. See "Change a port" in that guide.
 services:
   redis:
+    # Optional: without it the backend caches in its own memory, which is all a single backend needs. To start it, set
+    # both in .env:
+    #   COMPOSE_PROFILES=redis
+    #   REDIS_URL=redis:6379
     image: redis:alpine
+    profiles: ["redis"]
     container_name: kunbord-redis
     restart: unless-stopped
     healthcheck:
@@ -44,7 +49,8 @@ services:
       OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
       ENCRYPTION_MASTER_KEY_1: ${ENCRYPTION_MASTER_KEY_1}
       ENCRYPTION_BLIND_INDEX_KEY: ${ENCRYPTION_BLIND_INDEX_KEY}
-      REDIS_URL: redis:6379
+      # Optional shared cache, host:port. Empty = in memory only. redis:6379 is the redis service above.
+      REDIS_URL: ${REDIS_URL:-}
       REDIS_USERNAME: ${REDIS_USERNAME:-}
       REDIS_PASSWORD: ${REDIS_PASSWORD:-}
       NEON_AI_GATEWAY_BASE_URL: ${NEON_AI_GATEWAY_BASE_URL:-}
@@ -76,6 +82,8 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+        # Only waited for when its profile is on.
+        required: false
       migrate:
         condition: service_completed_successfully
     # No healthcheck: the chiseled runtime image has no shell or curl to probe /api/health with.

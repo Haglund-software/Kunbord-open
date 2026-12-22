@@ -23,7 +23,7 @@ public sealed class StartupReadiness
 /// Pays the one-off startup costs in the background instead of on the first user request:
 /// building the EF Core model, the first Postgres connection (DNS, TLS, SCRAM and waking a
 /// suspended Neon compute) and the first Redis connection. Starts once Kestrel is listening, so it
-/// never delays startup itself, and retries until the database answers.
+/// never delays startup itself, and retries until the database answers. Redis is optional, so it is tried once.
 /// </summary>
 public sealed class StartupWarmupService(
     IServiceScopeFactory scopeFactory,
@@ -56,6 +56,8 @@ public sealed class StartupWarmupService(
                     return;
                 }
 
+                await WarmUpRedisAsync(stoppingToken);
+
                 readiness.MarkReady();
                 logger.LogInformation("Startup warm-up completed in {ElapsedMs} ms after {Attempts} attempt(s)",
                     stopwatch.ElapsedMilliseconds, attempt);
@@ -86,11 +88,24 @@ public sealed class StartupWarmupService(
         _ = db.Model;
         await db.Database.OpenConnectionAsync(ct);
         await db.Database.CloseConnectionAsync();
+    }
 
-        // Redis is optional; FusionCache only reads through it when REDIS_URL is set.
-        var distributedCache = services.GetService<IDistributedCache>();
-        if (distributedCache is not null)
+    /// <summary>Connects to Redis when <c>REDIS_URL</c> is set. A failure is only logged: the app works without it.</summary>
+    private async Task WarmUpRedisAsync(CancellationToken ct)
+    {
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var distributedCache = scope.ServiceProvider.GetService<IDistributedCache>();
+        if (distributedCache is null)
+            return;
+
+        try
+        {
             await distributedCache.GetAsync("kunbord:warmup", ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "Redis (REDIS_URL) doesn't answer; caching in memory until it does");
+        }
     }
 
     /// <summary>The master key versions that stored data keys were wrapped with but this replica does not have.</summary>

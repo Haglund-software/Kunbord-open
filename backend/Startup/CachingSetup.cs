@@ -11,7 +11,7 @@ public static class CachingSetup
     /// <summary>
     /// FusionCache with an in-memory L1. When <c>REDIS_URL</c> is set, Redis is added as the shared L2
     /// and as a backplane, so a write on one replica evicts the entry from every replica's L1
-    /// instead of leaving it stale until the entry expires.
+    /// instead of leaving it stale until the entry expires. The app also works while that Redis is down.
     /// </summary>
     public static WebApplicationBuilder AddKunbordCaching(this WebApplicationBuilder builder)
     {
@@ -52,7 +52,7 @@ public static class CachingSetup
     public static WebApplication LogCacheMode(this WebApplication app)
     {
         if (string.IsNullOrWhiteSpace(app.Configuration["REDIS_URL"]))
-            app.Logger.LogWarning("REDIS_URL is not set — FusionCache will run in-memory only");
+            app.Logger.LogInformation("REDIS_URL is not set: caching in memory only");
 
         return app;
     }
@@ -63,7 +63,14 @@ public static class CachingSetup
         if (string.IsNullOrWhiteSpace(redisUrl))
             return null;
 
-        var options = ConfigurationOptions.Parse(redisUrl);
+        // The first cache read waits for the connection. A connectTimeout in REDIS_URL comes later, so it wins.
+        var options = ConfigurationOptions.Parse($"connectTimeout=2000,{redisUrl}");
+        // While Redis is down, fail its commands at once and reconnect in the background. By default each one waits
+        // about five seconds first, and so does the request that sent it. FusionCache falls back to memory and the
+        // database, and repeats failed removals once Redis is back. Its AllowBackgroundDistributedCacheOperations
+        // would hide the wait too, but then a read right after a write can bring the old value back from Redis.
+        options.AbortOnConnectFail = false;
+        options.BacklogPolicy = BacklogPolicy.FailFast;
 
         var username = configuration["REDIS_USERNAME"];
         var password = configuration["REDIS_PASSWORD"];

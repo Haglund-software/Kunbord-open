@@ -1,4 +1,3 @@
-using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 
 namespace backend.Models;
@@ -26,7 +25,7 @@ public class UserPreferences
     public AppTheme Theme { get; set; } = AppTheme.System;
 
     public bool AnimationsEnabled { get; set; } = true;
-
+    
     public bool ShowItemCount { get; set; } = true;
 
     public bool ShowBoardDescriptions { get; set; } = true;

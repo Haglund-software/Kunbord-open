@@ -52,6 +52,13 @@ docker compose up -d
 Open http://localhost and create the first account, which becomes the owner. The
 [setup guide](Docs/docker-compose.md) covers the database, email, HTTPS and updates.
 
+## Deploy on Railway
+
+[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/kunbord)
+
+The template sets up Kunbord and its database. See the
+[Railway guide](https://www.kunbord.com/en/docs/self-hosting/railway) for the details.
+
 ## Development
 
 The backend is ASP.NET Core with PostgreSQL, the frontend is React with TanStack Start. [Docs/README.md](Docs/README.md)

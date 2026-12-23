@@ -210,6 +210,17 @@ public class AuthEndpointsTests(PostgresIntegrationFixture fixture)
     }
 
     [Fact]
+    public async Task FiveWrongPasswordsAtOnce_AllCount_AndLockTheAccount()
+    {
+        var email = await RegisterSignedOutAsync();
+        using var client = fixture.Factory.CreateClient();
+
+        await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => PostLoginAsync(client, email, WrongPassword)));
+
+        await AssertErrorAsync(await PostLoginAsync(client, email, Password), HttpStatusCode.TooManyRequests, "locked_out");
+    }
+
+    [Fact]
     public async Task PasswordReset_WorksOnce_FromTheEmailedLink()
     {
         var email = await RegisterSignedOutAsync();

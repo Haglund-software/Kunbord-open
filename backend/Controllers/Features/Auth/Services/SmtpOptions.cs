@@ -22,7 +22,8 @@ public enum SmtpSecurity
 
 /// <summary>
 /// The SMTP server for account emails, from the <c>Smtp</c> section (<c>Smtp__Host</c>, <c>Smtp__Port</c>, ...). Without
-/// a host, no email is sent: accounts work without confirming their email, and passwords cannot be reset by email.
+/// a host or <see cref="ResendOptions"/>, no email is sent: accounts work without confirming their email, and passwords
+/// cannot be reset by email.
 /// Links in the emails point at <c>PUBLIC_URL</c>, the address people open Kunbord on.
 /// </summary>
 public sealed class SmtpOptions : IValidatableObject

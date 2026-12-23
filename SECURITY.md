@@ -55,5 +55,5 @@ How the encryption works, and how to rotate the master key, is in `Docs/backend.
   the master key, it can't be restored either. Store the keys somewhere separate and safe.
 - Behind another proxy or tunnel, set `TRUSTED_PROXIES` and make sure visitors can only reach Kunbord through it
   (`Docs/docker-compose.md`, "Behind another proxy").
-- Set up SMTP. Without it, nobody can reset a forgotten password and email addresses are never confirmed.
+- Set up email (SMTP or Resend). Without it, nobody can reset a forgotten password and email addresses are never confirmed.
 - Update regularly, and back up the database before each update.

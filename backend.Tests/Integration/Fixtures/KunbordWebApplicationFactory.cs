@@ -53,6 +53,9 @@ public class KunbordWebApplicationFactory : WebApplicationFactory<Program>
         // Blank, not removed: a removed variable lets a developer's REDIS_URL user secret through, and the tests then
         // wait on that Redis. CachingSetup treats a blank value as no Redis.
         SetEnvOverride("REDIS_URL", " ");
+        // Blank for the same reason: a developer's email provider would require confirmed addresses.
+        SetEnvOverride("Smtp__Host", " ");
+        SetEnvOverride("RESEND_API_KEY", " ");
         SetEnvOverride("ENCRYPTION_MASTER_KEY_1", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=");
         SetEnvOverride("ENCRYPTION_BLIND_INDEX_KEY", "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA=");
         SetEnvOverride("AiQuota__MonthlyTokenLimitPerOwner", AiPoolLimit.ToString(System.Globalization.CultureInfo.InvariantCulture));

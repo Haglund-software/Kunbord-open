@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Sockets;
 using backend.Features;
 using MailKit.Net.Smtp;
@@ -53,6 +54,14 @@ public class AuthEmailDeliveryTests
         { new TimeoutException(), true },
         { new InvalidOperationException("No encryption offered"), false },
         { new FormatException(), false },
+        { new HttpRequestException("No connection"), true },
+        { new HttpRequestException("Conflict", null, HttpStatusCode.Conflict), true },
+        { new HttpRequestException("Slow down", null, HttpStatusCode.TooManyRequests), true },
+        { new HttpRequestException("Server error", null, HttpStatusCode.InternalServerError), true },
+        { new HttpRequestException("Unavailable", null, HttpStatusCode.ServiceUnavailable), true },
+        { new HttpRequestException("Bad key", null, HttpStatusCode.Unauthorized), false },
+        { new HttpRequestException("Unverified domain", null, HttpStatusCode.Forbidden), false },
+        { new HttpRequestException("Bad request", null, HttpStatusCode.UnprocessableEntity), false },
     };
 
     [Theory]

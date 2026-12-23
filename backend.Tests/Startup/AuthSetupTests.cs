@@ -86,6 +86,50 @@ public class AuthSetupTests
         Assert.Throws<OptionsValidationException>(() => app.Services.GetRequiredService<IOptions<SmtpOptions>>().Value);
     }
 
+    [Theory]
+    [InlineData("Development", "re_key", typeof(ResendAuthEmailSender), true)]
+    [InlineData("Production", "re_key", typeof(ResendAuthEmailSender), true)]
+    [InlineData("Development", " ", typeof(LogAuthEmailSender), false)]
+    [InlineData("Production", "", typeof(DisabledAuthEmailSender), false)]
+    public void Resend_SendsAndRequiresConfirmation_OnlyWithAKey(string environment, string apiKey, Type sender, bool required)
+    {
+        using var app = Build(environment, Resend(apiKey));
+
+        Assert.IsType(sender, app.Services.GetRequiredService<IAuthEmailSender>());
+        Assert.Equal(required, app.Services.GetRequiredService<IOptions<IdentityOptions>>().Value.SignIn.RequireConfirmedEmail);
+    }
+
+    [Theory]
+    [InlineData(null, "https://kunbord.example.com", null)]
+    [InlineData("not an address", "https://kunbord.example.com", null)]
+    [InlineData("kunbord@example.com", null, null)]
+    [InlineData("kunbord@example.com", "not an address", null)]
+    [InlineData("kunbord@example.com", "https://kunbord.example.com", "smtp.example.com")]
+    public void Resend_NeedsASender_ThePublicAddress_AndNoSmtpServer(string? from, string? publicUrl, string? smtpHost)
+    {
+        using var app = Build(settings: new()
+        {
+            [ResendOptions.ApiKeySetting] = "re_key",
+            [ResendOptions.FromSetting] = from,
+            [AuthEmails.PublicUrlKey] = publicUrl,
+            ["Smtp:Host"] = smtpHost,
+            ["Smtp:From"] = "Kunbord <kunbord@example.com>",
+        });
+
+        Assert.Throws<OptionsValidationException>(() => app.Services.GetRequiredService<IOptions<ResendOptions>>().Value);
+    }
+
+    [Fact]
+    public void ResendClient_NamesItself_WhichResendRequires()
+    {
+        using var app = Build(settings: Resend("re_key"));
+
+        using var client = app.Services.GetRequiredService<IHttpClientFactory>().CreateClient(ResendAuthEmailSender.ClientName);
+
+        Assert.Equal(new Uri("https://api.resend.com/"), client.BaseAddress);
+        Assert.NotEmpty(client.DefaultRequestHeaders.UserAgent);
+    }
+
     [Fact]
     public void SignUp_IsInviteOnly_UnlessConfigured()
     {
@@ -183,6 +227,14 @@ public class AuthSetupTests
             ["Smtp:From"] = "Kunbord <kunbord@example.com>",
             [AuthEmails.PublicUrlKey] = "https://kunbord.example.com",
         };
+
+    /// <summary>A complete Resend setup with <paramref name="apiKey"/>; a blank key leaves it off.</summary>
+    private static Dictionary<string, string?> Resend(string apiKey) => new()
+    {
+        [ResendOptions.ApiKeySetting] = apiKey,
+        [ResendOptions.FromSetting] = "Kunbord <kunbord@example.com>",
+        [AuthEmails.PublicUrlKey] = "https://kunbord.example.com",
+    };
 
     private static CookieAuthenticationOptions Cookie(WebApplication app) =>
         app.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()

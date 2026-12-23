@@ -56,9 +56,11 @@ public static class AuthSetup
             .AddEntityFrameworkStores<DataContext>()
             .AddDefaultTokenProviders();
 
-        // Confirming the email needs a way to send it. Without SMTP, accounts work unconfirmed.
+        // Confirming the email needs a way to send it. Without SMTP or Resend, accounts work unconfirmed. Not read from
+        // the sender: Development's only logs the links, and requires nothing.
         builder.Services.AddOptions<IdentityOptions>()
-            .Configure<IOptions<SmtpOptions>>((options, smtp) => options.SignIn.RequireConfirmedEmail = smtp.Value.IsConfigured);
+            .Configure<IOptions<SmtpOptions>, IOptions<ResendOptions>>((options, smtp, resend) =>
+                options.SignIn.RequireConfirmedEmail = smtp.Value.IsConfigured || resend.Value.IsConfigured);
 
         builder.Services.AddOptions<AuthOptions>()
             .BindConfiguration(AuthOptions.SectionName)
@@ -72,6 +74,28 @@ public static class AuthSetup
                     || Uri.TryCreate(configuration[AuthEmails.PublicUrlKey], UriKind.Absolute, out _),
                 $"{AuthEmails.PublicUrlKey} must be the absolute address of the frontend when Smtp:Host is set.")
             .ValidateOnStart();
+        builder.Services.AddOptions<ResendOptions>()
+            .Configure<IConfiguration>((resend, configuration) =>
+            {
+                resend.ApiKey = configuration[ResendOptions.ApiKeySetting];
+                resend.From = configuration[ResendOptions.FromSetting];
+            })
+            .ValidateDataAnnotations()
+            .Validate<IConfiguration>(
+                (resend, configuration) => !resend.IsConfigured
+                    || Uri.TryCreate(configuration[AuthEmails.PublicUrlKey], UriKind.Absolute, out _),
+                $"{AuthEmails.PublicUrlKey} must be the absolute address of the frontend when {ResendOptions.ApiKeySetting} is set.")
+            .Validate<IOptions<SmtpOptions>>(
+                (resend, smtp) => !resend.IsConfigured || !smtp.Value.IsConfigured,
+                $"Set either Smtp:Host (SMTP_HOST) or {ResendOptions.ApiKeySetting}, not both.")
+            .ValidateOnStart();
+        builder.Services.AddHttpClient(ResendAuthEmailSender.ClientName, client =>
+        {
+            client.BaseAddress = new Uri("https://api.resend.com/");
+            client.Timeout = TimeSpan.FromSeconds(30);
+            // Resend answers 403 to a request without one, and HttpClient sends none by itself.
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("Kunbord");
+        });
 
         builder.Services.AddSingleton<AuthEmails>();
         builder.Services.AddSingleton<IAuthEmailSender>(CreateEmailSender);
@@ -119,11 +143,16 @@ public static class AuthSetup
         return environment.IsDevelopment() || plainHttp ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
     }
 
-    /// <summary>SMTP when it is configured; without it, Development logs each email's link and elsewhere email is off.</summary>
+    /// <summary>
+    /// SMTP or Resend when one is configured; without either, Development logs each email's link and elsewhere email is
+    /// off.
+    /// </summary>
     private static IAuthEmailSender CreateEmailSender(IServiceProvider services)
     {
         if (services.GetRequiredService<IOptions<SmtpOptions>>().Value.IsConfigured)
             return ActivatorUtilities.CreateInstance<SmtpAuthEmailSender>(services);
+        if (services.GetRequiredService<IOptions<ResendOptions>>().Value.IsConfigured)
+            return ActivatorUtilities.CreateInstance<ResendAuthEmailSender>(services);
         if (services.GetRequiredService<IHostEnvironment>().IsDevelopment())
             return ActivatorUtilities.CreateInstance<LogAuthEmailSender>(services);
         return new DisabledAuthEmailSender();

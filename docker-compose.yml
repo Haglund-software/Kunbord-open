@@ -58,14 +58,18 @@ services:
       NEON_AI_GATEWAY_TOKEN: ${NEON_AI_GATEWAY_TOKEN:-}
       NeonAi__Model: ${NEON_AI_MODEL:-}
       # Account emails. With the dev profile, SMTP_HOST=mailpit, SMTP_PORT=1025 and SMTP_FROM=kunbord@localhost send
-      # them to Mailpit (http://localhost:8025). Without SMTP_HOST no email is sent, so nobody can reset a forgotten
-      # password. Only ASPNETCORE_ENVIRONMENT=Development then writes each email's link to the log.
+      # them to Mailpit (http://localhost:8025). Without SMTP_HOST or RESEND_API_KEY no email is sent, so nobody can reset a
+      # forgotten password. Only ASPNETCORE_ENVIRONMENT=Development then writes each email's link to the log.
       Smtp__Host: ${SMTP_HOST:-}
       Smtp__Port: ${SMTP_PORT:-587}
       Smtp__Username: ${SMTP_USERNAME:-}
       Smtp__Password: ${SMTP_PASSWORD:-}
       Smtp__From: ${SMTP_FROM:-}
       Smtp__Security: ${SMTP_SECURITY:-Auto}
+      # Or send them with Resend (https://resend.com), over HTTPS: an API key and a sender on a domain verified there.
+      # Set this or SMTP_HOST, not both.
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      EMAIL_FROM: ${EMAIL_FROM:-}
       # The address people open Kunbord on. The links in those emails point there. With https:// the sign-in cookie is
       # only ever sent over HTTPS; with http:// signing in also works without it.
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost}

@@ -72,7 +72,7 @@ public sealed class SmtpAuthEmailSender(IOptions<SmtpOptions> options) : IAuthEm
     };
 }
 
-/// <summary>Development without SMTP: writes each email's link to the console log instead of sending it.</summary>
+/// <summary>Development without an email provider: writes each email's link to the console log instead of sending it.</summary>
 public sealed class LogAuthEmailSender(ILogger<LogAuthEmailSender> logger) : IAuthEmailSender
 {
     public bool IsEnabled => true;
@@ -80,12 +80,12 @@ public sealed class LogAuthEmailSender(ILogger<LogAuthEmailSender> logger) : IAu
     public Task SendAsync(AuthEmail email, CancellationToken ct = default)
     {
         logger.LogInformation(
-            "No SMTP configured. Email \"{Subject}\" to {To} not sent; its link: {Link}", email.Subject, email.To, email.Link);
+            "No email provider configured. Email \"{Subject}\" to {To} not sent; its link: {Link}", email.Subject, email.To, email.Link);
         return Task.CompletedTask;
     }
 }
 
-/// <summary>No SMTP outside Development: nothing is sent, and <see cref="IsEnabled"/> tells the frontend so.</summary>
+/// <summary>No email provider outside Development: nothing is sent, and <see cref="IsEnabled"/> tells the frontend so.</summary>
 public sealed class DisabledAuthEmailSender : IAuthEmailSender
 {
     public bool IsEnabled => false;

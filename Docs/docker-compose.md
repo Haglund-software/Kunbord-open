@@ -37,7 +37,8 @@ Either way, edit `.env` and fill in:
 - **Environment** — leave `ASPNETCORE_ENVIRONMENT` on `Production`. `Development` is for working on Kunbord itself: it
   writes password reset links and database values to the log.
 - **Email** (optional) — `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` and `SMTP_SECURITY`.
-  Without them, accounts work unconfirmed and nobody can reset a forgotten password.
+  Or `RESEND_API_KEY` and `EMAIL_FROM` to send through [Resend](https://resend.com). Without either, accounts work
+  unconfirmed and nobody can reset a forgotten password.
 - **Usage statistics** (optional) — `VITE_UMAMI_URL` and `VITE_UMAMI_WEBSITE_ID` for Umami, self-hosted or Umami
   Cloud. Off unless both are set. Also set `UMAMI_CSP_ORIGINS`, the origins Caddy allows in the CSP, or the browser
   blocks the tracker.

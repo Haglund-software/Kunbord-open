@@ -60,8 +60,9 @@ Instead of the six `Database:*` connection keys, you can set `DATABASE_URL`
 | `REDIS_URL`                | Redis host and port (e.g. `localhost:6379`) — unset = in-memory cache only              |
 | `REDIS_PASSWORD`           | Redis password (omit if Redis has no auth)                                              |
 | `REDIS_USERNAME`           | Redis username (only if your instance requires it)                                      |
-| `Smtp:Host`, `Smtp:Port`, `Smtp:Username`, `Smtp:Password`, `Smtp:From`, `Smtp:Security` | SMTP server for account emails. Unset = Development writes each email's link to the log, and other environments send nothing |
-| `PUBLIC_URL`               | Address the links in account emails point to, e.g. `http://localhost:3000`. Required with `Smtp:Host` |
+| `Smtp:Host`, `Smtp:Port`, `Smtp:Username`, `Smtp:Password`, `Smtp:From`, `Smtp:Security` | SMTP server for account emails. With neither this nor `RESEND_API_KEY`, Development writes each email's link to the log, and other environments send nothing |
+| `RESEND_API_KEY`, `EMAIL_FROM` | Account emails through [Resend](https://resend.com) instead of SMTP; set one or the other |
+| `PUBLIC_URL`               | Address the links in account emails point to, e.g. `http://localhost:3000`. Required with `Smtp:Host` or `RESEND_API_KEY` |
 | `Auth:Registration`        | Who can sign up after the first account, which becomes the Owner: `InviteOnly` (default), `Open` or `Closed` |
 | `AiQuota:MonthlyTokenLimitPerOwner` | AI tokens per workspace owner per month, shared with their collaborators (unset = no limit) |
 | `NEON_AI_GATEWAY_BASE_URL` | Neon AI Gateway base URL, with or without a trailing `/v1` (unset = AI suggestions return 502) |

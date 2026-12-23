@@ -78,12 +78,15 @@ public sealed class AuthEmailDelivery(
     }
 
     /// <summary>
-    /// Failures worth another attempt: the connection broke or timed out, or the server answered 4xx ("try later").
-    /// A 5xx answer, a refused password or a bad address fails the same way every time.
+    /// Failures worth another attempt: the connection broke or timed out, or the server says to try later. From SMTP
+    /// that is a 4xx answer: a 5xx answer, a refused password or a bad address fails the same way every time. From an
+    /// HTTP API it is 429, 5xx, or 409 while an earlier attempt with the same idempotency key is still running.
     /// </summary>
     internal static bool IsTransient(Exception exception) => exception switch
     {
         SmtpCommandException command => (int)command.StatusCode < 500,
+        // No status: the request never got an answer.
+        HttpRequestException http => (int?)http.StatusCode is null or 409 or 429 or >= 500,
         SmtpProtocolException or IOException or SocketException or TimeoutException or OperationCanceledException => true,
         _ => false,
     };

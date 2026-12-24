@@ -140,6 +140,12 @@ export const no: ITranslations = {
 		toasts: {
 			errorRollbackDescription: "Den siste endringen din ble angret.",
 		},
+		appUpdate: {
+			title: "Kunbord er oppdatert",
+			description: (version: string) =>
+				`Last inn siden på nytt for å bruke versjon ${version}.`,
+			reload: "Last inn på nytt",
+		},
 	},
 	settings: {
 		layout: {

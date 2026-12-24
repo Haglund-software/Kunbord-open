@@ -438,6 +438,16 @@ public class AuthEndpointsTests(PostgresIntegrationFixture fixture)
         Assert.Equal(12, config.MinPasswordLength);
     }
 
+    [Theory]
+    [InlineData("1.2.3", "1.2.3")]
+    [InlineData("", "dev")]
+    public async Task TheConfig_SaysWhichReleaseThisIs(string setting, string expected)
+    {
+        await using var factory = fixture.Factory.WithWebHostBuilder(builder => builder.UseSetting("KUNBORD_VERSION", setting));
+
+        Assert.Equal(expected, (await ConfigAsync(factory)).Version);
+    }
+
     [Fact]
     public async Task SignInAndEmailRequests_AreLimitedPerAddress()
     {

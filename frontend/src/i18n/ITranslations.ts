@@ -209,6 +209,13 @@ export interface ICommonToasts {
 	errorRollbackDescription: string;
 }
 
+/** Shown when Kunbord was updated while the tab was open. */
+export interface ICommonAppUpdate {
+	title: string;
+	description: (version: string) => string;
+	reload: string;
+}
+
 export interface ICommonError {
 	title: string;
 	retry: string;
@@ -229,6 +236,7 @@ export interface ICommon {
 	/** Badge on the selected swatch in a color picker. */
 	activeColorBadge: string;
 	toasts: ICommonToasts;
+	appUpdate: ICommonAppUpdate;
 }
 
 // ── Settings ──────────────────────────────────────────────────────────────────

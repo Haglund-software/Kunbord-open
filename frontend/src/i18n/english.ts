@@ -140,6 +140,11 @@ export const en: ITranslations = {
 		toasts: {
 			errorRollbackDescription: "Your last change was undone.",
 		},
+		appUpdate: {
+			title: "Kunbord was updated",
+			description: (version: string) => `Reload to use version ${version}.`,
+			reload: "Reload",
+		},
 	},
 	settings: {
 		layout: {

@@ -15,6 +15,8 @@ export interface AuthConfig {
 	emailEnabled: boolean;
 	emailConfirmationRequired: boolean;
 	minPasswordLength: number;
+	/** The release the server is, such as "0.0.3", or "dev". */
+	version: string;
 }
 
 /** The browser's sign-in state, from its session cookie. */

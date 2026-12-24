@@ -32,6 +32,7 @@ public class AuthEndpoints(
     IOptions<IdentityOptions> identityOptions,
     ICryptoService crypto,
     UserQuery userQuery,
+    IConfiguration configuration,
     ILogger<AuthEndpoints> logger) : KunbordController
 {
     public const string SignInRateLimitPolicy = "auth-sign-in";
@@ -58,7 +59,9 @@ public class AuthEndpoints(
             NeedsOwner: !await HasOwnerAsync(ct),
             EmailEnabled: outbox.IsEnabled,
             EmailConfirmationRequired: identityOptions.Value.SignIn.RequireConfirmedEmail,
-            MinPasswordLength: AuthSetup.MinPasswordLength));
+            MinPasswordLength: AuthSetup.MinPasswordLength,
+            // Set in the image when it is built (Dockerfile).
+            Version: configuration["KUNBORD_VERSION"] is { Length: > 0 } version ? version : "dev"));
 
     [HttpGet("session")]
     [AllowAnonymous]

@@ -7,12 +7,15 @@ namespace backend.Features;
 /// <summary>What the sign-in and sign-up pages need to know before anyone is signed in.</summary>
 /// <param name="NeedsOwner">No account holds the Owner role yet: the next sign-up creates it, whatever the mode.</param>
 /// <param name="EmailEnabled">Email can be sent, so "forgot password" works.</param>
+/// <param name="Version">The release this backend is, such as <c>0.0.3</c>, or <c>dev</c> outside a release. An open
+/// tab compares it with its own to see that Kunbord was updated.</param>
 public sealed record AuthConfigDto(
     RegistrationMode Registration,
     bool NeedsOwner,
     bool EmailEnabled,
     bool EmailConfirmationRequired,
-    int MinPasswordLength);
+    int MinPasswordLength,
+    string Version);
 
 /// <summary>The caller's sign-in state. Always returned with 200, signed in or not.</summary>
 /// <param name="Role">The instance role (<c>Owner</c> or <c>Member</c>); null for an account without one.</param>

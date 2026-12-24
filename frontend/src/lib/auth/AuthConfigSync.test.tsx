@@ -22,6 +22,7 @@ const CONFIG: AuthConfig = {
 	emailEnabled: true,
 	emailConfirmationRequired: false,
 	minPasswordLength: 12,
+	version: "0.0.3",
 };
 
 let queryClient: QueryClient;

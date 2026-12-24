@@ -67,6 +67,8 @@ downloads. If that works, it pushes them to [Docker Hub](https://hub.docker.com/
 `docker-compose.yml` and `env.example`.
 
 - The tag is `v` and three numbers. A pre-release such as `v0.1.0-rc.1` is published without moving `latest`.
+- The build puts the version in the backend and frontend images, and the settings menu shows it. Images built any other
+  way say `dev`, unless `KUNBORD_VERSION` is set when they are built.
 - It needs the repository secret `DOCKERHUB_TOKEN`, a Docker Hub access token with read and write access.
 - Say in the release notes when an update needs a new setting.
 - Make a patch release now and then without code changes too, so the images get security fixes from their base images.

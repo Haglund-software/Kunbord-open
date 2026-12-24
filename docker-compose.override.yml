@@ -6,10 +6,15 @@ x-labels: &labels
   org.opencontainers.image.source: https://github.com/Haglund-software/Kunbord-open
   org.opencontainers.image.licenses: AGPL-3.0-or-later
 
+# The version the app shows in the settings menu. The release workflow sets it from the tag; a build of your own is "dev".
+x-build-args: &build-args
+  KUNBORD_VERSION: ${KUNBORD_VERSION:-dev}
+
 services:
   migrate:
     build: &backend
       context: ./backend
+      args: *build-args
       labels: *labels
     image: kunbord-backend:dev
 
@@ -20,6 +25,7 @@ services:
   frontend:
     build:
       context: ./frontend
+      args: *build-args
       labels: *labels
     image: kunbord-frontend:dev
 

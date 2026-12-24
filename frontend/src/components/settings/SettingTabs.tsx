@@ -12,6 +12,7 @@ import { useAtomValue } from "jotai";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
+import { AppVersion } from "@/components/settings/AppVersion";
 import type {
 	NavItem,
 	SettingsTab,
@@ -208,30 +209,37 @@ export function SettingTabs({ initialTab }: { initialTab?: SettingsTabId }) {
 				w="full"
 				scrollMarginTop="4"
 			>
-				<Tabs.List
+				<Flex
 					display={{ base: showPage ? "none" : "flex", md: "flex" }}
-					flexDirection="column"
+					direction="column"
 					gap="3"
 					w={{ md: "240px" }}
 					flexShrink={0}
-					alignItems="stretch"
-					bg="transparent"
 				>
-					<SettingsNavCard title={t.global}>
-						<SettingsNavItems
-							items={GLOBAL_SETTINGS_NAV}
-							t={t}
-							onOpen={() => toggleMobilePage(true)}
-						/>
-					</SettingsNavCard>
-					<SettingsNavCard title={t.workspaceSpecific}>
-						<SettingsNavItems
-							items={WORKSPACE_SETTINGS_NAV}
-							t={t}
-							onOpen={() => toggleMobilePage(true)}
-						/>
-					</SettingsNavCard>
-				</Tabs.List>
+					<Tabs.List
+						display="flex"
+						flexDirection="column"
+						gap="3"
+						alignItems="stretch"
+						bg="transparent"
+					>
+						<SettingsNavCard title={t.global}>
+							<SettingsNavItems
+								items={GLOBAL_SETTINGS_NAV}
+								t={t}
+								onOpen={() => toggleMobilePage(true)}
+							/>
+						</SettingsNavCard>
+						<SettingsNavCard title={t.workspaceSpecific}>
+							<SettingsNavItems
+								items={WORKSPACE_SETTINGS_NAV}
+								t={t}
+								onOpen={() => toggleMobilePage(true)}
+							/>
+						</SettingsNavCard>
+					</Tabs.List>
+					<AppVersion />
+				</Flex>
 
 				<Box
 					flex="1"

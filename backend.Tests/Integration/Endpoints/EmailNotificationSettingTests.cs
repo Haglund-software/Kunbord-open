@@ -65,23 +65,63 @@ public class EmailNotificationSettingTests(PostgresIntegrationFixture fixture)
         Assert.Equal(HttpStatusCode.BadRequest, (await PatchAsync(owner, shared, "sometimes")).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await PatchAsync(owner, shared, 5)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await PatchAsync(owner, personal, "daily")).StatusCode);
-        Assert.Equal(EmailNotificationInterval.Off, await GetIntervalAsync(owner, personal));
         Assert.Equal(HttpStatusCode.NotFound, (await PatchAsync(stranger, shared, "daily")).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await stranger.GetAsync(Url(shared), Ct)).StatusCode);
     }
 
-    private static string Url(Guid workspaceId) => $"/api/workspaceaccess/me/email-notifications?workspaceId={workspaceId}";
+    [Fact]
+    public async Task TheList_HasEachSharedWorkspace_WithItsNameAndItsOwnInterval()
+    {
+        using var owner = fixture.CreateClientForUser($"user_email_owner_{Guid.NewGuid():N}");
+        using var stranger = fixture.CreateClientForUser($"user_email_stranger_{Guid.NewGuid():N}");
+        var first = await CreateWorkspaceAsync(owner, WorkspacePublicity.Shared, "First");
+        var second = await CreateWorkspaceAsync(owner, WorkspacePublicity.Shared, "Second");
+        await CreateWorkspaceAsync(owner, WorkspacePublicity.Private, "Personal");
+
+        (await PatchAsync(owner, second, "weekly")).EnsureSuccessStatusCode();
+
+        Assert.Equal(
+            [
+                new WorkspaceEmailNotificationsDto(first, "First", EmailNotificationInterval.Off),
+                new WorkspaceEmailNotificationsDto(second, "Second", EmailNotificationInterval.Weekly),
+            ],
+            await GetListAsync(owner));
+        Assert.Empty(await GetListAsync(stranger));
+    }
+
+    [Fact]
+    public async Task AnOwnerWithoutAnAccessRow_IsListedAsOff_AndCanTurnEmailsOn()
+    {
+        using var owner = fixture.CreateClientForUser($"user_email_owner_{Guid.NewGuid():N}");
+        var workspaceId = await CreateWorkspaceAsync(owner, WorkspacePublicity.Shared);
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<DataContext>();
+            await context.WorkspaceAccesses.Where(wa => wa.WorkspaceId == workspaceId).ExecuteDeleteAsync(Ct);
+        }
+
+        Assert.Equal(EmailNotificationInterval.Off, await GetIntervalAsync(owner, workspaceId));
+
+        (await PatchAsync(owner, workspaceId, "daily")).EnsureSuccessStatusCode();
+        Assert.Equal(EmailNotificationInterval.Daily, await GetIntervalAsync(owner, workspaceId));
+    }
+
+    private const string Url = "/api/workspaceaccess/me/email-notifications";
 
     private static Task<HttpResponseMessage> PatchAsync(HttpClient client, Guid workspaceId, object? interval) =>
-        client.PatchAsJsonAsync(Url(workspaceId), new { interval }, Ct);
+        client.PatchAsJsonAsync($"{Url}?workspaceId={workspaceId}", new { interval }, Ct);
+
+    private static async Task<List<WorkspaceEmailNotificationsDto>> GetListAsync(HttpClient client) =>
+        (await client.GetFromJsonAsync<List<WorkspaceEmailNotificationsDto>>(Url, Ct))!;
 
     private static async Task<EmailNotificationInterval> GetIntervalAsync(HttpClient client, Guid workspaceId) =>
-        (await client.GetFromJsonAsync<EmailNotificationsDto>(Url(workspaceId), Ct))!.Interval;
+        Assert.Single(await GetListAsync(client), w => w.WorkspaceId == workspaceId).Interval;
 
-    private static async Task<Guid> CreateWorkspaceAsync(HttpClient owner, WorkspacePublicity publicity)
+    private static async Task<Guid> CreateWorkspaceAsync(
+        HttpClient owner, WorkspacePublicity publicity, string? name = null)
     {
         var created = await owner.PostAsJsonAsync(
-            "/api/workspace", new CreateWorkspaceRequest { Name = $"Email {publicity}", Publicity = publicity }, Ct);
+            "/api/workspace",
+            new CreateWorkspaceRequest { Name = name ?? $"Email {publicity}", Publicity = publicity }, Ct);
         created.EnsureSuccessStatusCode();
         return (await created.Content.ReadFromJsonAsync<WorkspaceDto>(Ct))!.Id;
     }

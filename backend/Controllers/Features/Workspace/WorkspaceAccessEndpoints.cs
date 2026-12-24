@@ -242,25 +242,19 @@ public class WorkspaceAccessEndpoints : WorkspaceScopedController
         return NoContent();
     }
 
-    /// <summary>How often the caller is emailed about new notifications in this workspace.</summary>
+    /// <summary>
+    /// How often the caller is emailed about new notifications, for each shared workspace they are in. Private
+    /// workspaces have no notification emails, so they are not listed.
+    /// </summary>
     [HttpGet("me/email-notifications")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<EmailNotificationsDto>> GetMyEmailNotifications(
-        [FromQuery] Guid workspaceId,
+    public async Task<ActionResult<List<WorkspaceEmailNotificationsDto>>> GetMyEmailNotifications(
         CancellationToken ct = default)
     {
-        var auth = await AuthorizeAsync(workspaceId, WorkspaceCapability.View, ct);
-        if (!auth.Succeeded) return Reject(auth);
+        if (CurrentUserId is not Guid userId) return Unauthorized();
 
-        // Off when there is no row: a private workspace has none.
-        var interval = await _context.WorkspaceAccesses
-            .Where(wa => wa.WorkspaceId == workspaceId && wa.UserId == auth.Member.UserId)
-            .Select(wa => wa.EmailInterval)
-            .FirstOrDefaultAsync(ct);
-
-        return Ok(new EmailNotificationsDto(interval));
+        return Ok(await _workspaceQuery.GetEmailNotificationsAsync(userId, ct));
     }
 
     /// <summary>
@@ -332,6 +326,12 @@ public class WorkspaceAccessEndpoints : WorkspaceScopedController
 }
 
 public sealed record EmailNotificationsDto(EmailNotificationInterval Interval);
+
+/// <summary>The caller's own email setting in one shared workspace.</summary>
+public sealed record WorkspaceEmailNotificationsDto(
+    Guid WorkspaceId,
+    string WorkspaceName,
+    EmailNotificationInterval Interval);
 
 public class PatchEmailNotificationsRequest
 {

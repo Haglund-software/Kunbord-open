@@ -311,6 +311,27 @@ export const en: ITranslations = {
 				light: "Light",
 				dark: "Dark",
 			},
+			emailNotifications: {
+				title: "Email notifications",
+				description:
+					"How often you get an email about new notifications in each shared workspace. Only you see this choice.",
+				loading: "Loading email notifications…",
+				loadFailed: "Could not load email notifications.",
+				empty:
+					"You are not in any shared workspaces. Private workspaces have no notifications to email.",
+				sentTo: "Emails go to",
+				selectAriaLabel: (workspaceName: string) =>
+					`Email notifications for ${workspaceName}`,
+				intervals: {
+					off: "Off",
+					hourly: "Every hour",
+					sixHours: "Every 6 hours",
+					daily: "Daily",
+					threeDays: "Every 3 days",
+					weekly: "Weekly",
+					monthly: "Every 30 days",
+				},
+			},
 		},
 		board: {
 			pageTitle: "Boards",

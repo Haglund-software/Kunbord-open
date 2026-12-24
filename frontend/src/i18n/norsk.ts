@@ -311,6 +311,27 @@ export const no: ITranslations = {
 				light: "Lys",
 				dark: "Mørk",
 			},
+			emailNotifications: {
+				title: "E-postvarsler",
+				description:
+					"Hvor ofte du får e-post om nye varsler i hvert delte arbeidsområde. Bare du ser dette valget.",
+				loading: "Laster e-postvarsler…",
+				loadFailed: "Kunne ikke laste e-postvarsler.",
+				empty:
+					"Du er ikke med i noen delte arbeidsområder. Private arbeidsområder har ingen varsler å sende på e-post.",
+				sentTo: "E-post sendes til",
+				selectAriaLabel: (workspaceName: string) =>
+					`E-postvarsler for ${workspaceName}`,
+				intervals: {
+					off: "Av",
+					hourly: "Hver time",
+					sixHours: "Hver 6. time",
+					daily: "Daglig",
+					threeDays: "Hver 3. dag",
+					weekly: "Ukentlig",
+					monthly: "Hver 30. dag",
+				},
+			},
 		},
 		board: {
 			pageTitle: "Tavler",

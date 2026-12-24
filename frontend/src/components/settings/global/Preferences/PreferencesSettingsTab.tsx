@@ -29,6 +29,7 @@ import {
 	PrivacyChoicesAtom,
 	useSavePrivacyChoices,
 } from "@/utils/jotai/PrivacyChoices";
+import { EmailNotificationsCard } from "./EmailNotificationsCard";
 
 /**
  * The same choices as the privacy dialog, saved on each change. Settings is
@@ -59,8 +60,9 @@ function PrivacyCard() {
 }
 
 /**
- * The signed-in user's own preferences, which apply in every workspace. Language, appearance, display and
- * accessibility were four tabs of one or two controls each; one page is easier to find and scan.
+ * The signed-in user's own preferences. All but the email notifications apply in every workspace. Language,
+ * appearance, display and accessibility were four tabs of one or two controls each; one page is easier to find
+ * and scan.
  */
 export function PreferencesSettingsTab() {
 	const locale = useAtomValue(LocaleAtom);
@@ -199,6 +201,9 @@ export function PreferencesSettingsTab() {
 						</PreferenceCard>
 					</>
 				)}
+
+				{/* Has its own query, so it is not behind the load either. */}
+				<EmailNotificationsCard />
 
 				{/* Saved in this browser, not the account: not behind the load. Without Umami there is nothing to choose. */}
 				{UMAMI_CONFIG !== null && <PrivacyCard />}

@@ -172,6 +172,8 @@ export function SettingTabs({ initialTab }: { initialTab?: SettingsTabId }) {
 			if (!isValidSettingsTabId(tab)) return;
 			setValue(tab);
 			setShowPage(true);
+			// The link may be far down a long page, and the new page would open at the same scroll position.
+			topRef.current?.scrollIntoView({ block: "start" });
 		};
 		window.addEventListener(SETTINGS_TAB_NAV_EVENT, handler);
 		return () => window.removeEventListener(SETTINGS_TAB_NAV_EVENT, handler);

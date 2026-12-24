@@ -1,4 +1,5 @@
 import type { InstanceRole } from "@/api/auth";
+import type { EmailInterval } from "@/lib/types/workspaceAccess";
 import type { WorkspaceLogAction } from "@/lib/types/workspaceLogs";
 
 export type Locale = "en" | "no";
@@ -388,6 +389,21 @@ export interface ISettingsUserPreferences {
 		light: string;
 		dark: string;
 	};
+	emailNotifications: ISettingsEmailNotifications;
+}
+
+/** How often the user is emailed about new notifications, chosen per shared workspace. */
+export interface ISettingsEmailNotifications {
+	title: string;
+	description: string;
+	loading: string;
+	loadFailed: string;
+	/** The user is in no shared workspace. */
+	empty: string;
+	/** Followed by the user's email address. */
+	sentTo: string;
+	selectAriaLabel: (workspaceName: string) => string;
+	intervals: Record<EmailInterval, string>;
 }
 
 export interface ISettingsBoard {

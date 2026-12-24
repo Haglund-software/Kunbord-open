@@ -48,17 +48,15 @@ public sealed class TestAuthHandler(
             return;
 
         var crypto = Context.RequestServices.GetRequiredService<ICryptoService>();
-        var profile = new User();
-        UserProfileCrypto.InitializeProfile(profile, name, crypto);
+        var profile = new User { Id = userId };
+        UserProfileCrypto.InitializeProfile(profile, name, $"{name}@test.invalid", crypto);
 
-        var normalized = name.ToUpperInvariant();
-        var email = $"{name}@test.invalid";
         await context.Database.ExecuteSqlAsync($"""
             INSERT INTO "AspNetUsers" ("Id", "UserName", "NormalizedUserName", "Email", "NormalizedEmail",
                                        "EmailConfirmed", "SecurityStamp", "ConcurrencyStamp", "PhoneNumberConfirmed",
                                        "TwoFactorEnabled", "LockoutEnabled", "AccessFailedCount",
                                        "DataKey", "DisplayName", "DisplayNameHash")
-            VALUES ({userId}, {name}, {normalized}, {email}, {email.ToUpperInvariant()},
+            VALUES ({userId}, {profile.UserName}, {profile.UserName!.ToUpperInvariant()}, {profile.Email}, {profile.NormalizedEmail},
                     TRUE, {Guid.NewGuid().ToString()}, {Guid.NewGuid().ToString()}, FALSE, FALSE, FALSE, 0,
                     {profile.DataKey}, {profile.DisplayName}, {profile.DisplayNameHash})
             ON CONFLICT ("Id") DO NOTHING

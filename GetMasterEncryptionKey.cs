@@ -14,7 +14,7 @@ Console.WriteLine($"ENCRYPTION_BLIND_INDEX_KEY={blindIndexKey}");
 Console.WriteLine();
 Console.WriteLine("ENCRYPTION_MASTER_KEY_1: 32-byte master key for CryptoService (must decode to exactly 32 bytes).");
 Console.WriteLine("When rotating, set the new key as the next version instead (ENCRYPTION_MASTER_KEY_2, ...); see Docs/backend.md.");
-Console.WriteLine("ENCRYPTION_BLIND_INDEX_KEY: 32-byte key for the username hashes. Set it once and keep it; see Docs/backend.md.");
+Console.WriteLine("ENCRYPTION_BLIND_INDEX_KEY: 32-byte key for the username and email hashes. Set it once and keep it; see Docs/backend.md.");
 Console.WriteLine();
 Console.WriteLine("Already have an ENCRYPTION_MASTER_KEY_1? Keep it and copy only what you are missing: replacing it makes existing data unreadable.");
 Console.WriteLine();

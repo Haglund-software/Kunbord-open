@@ -53,9 +53,7 @@ export function isPasswordTooShort(error: AuthError): boolean {
 
 export function isEmailTaken(error: AuthError): boolean {
 	return (
-		error.code === "email_taken" ||
-		error.errors.includes("DuplicateEmail") ||
-		error.errors.includes("DuplicateUserName")
+		error.code === "email_taken" || error.errors.includes("DuplicateEmail")
 	);
 }
 

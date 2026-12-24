@@ -1,4 +1,5 @@
 using backend.Data;
+using backend.Services;
 using backend.Startup;
 using backend.Tests.Integration.Fixtures;
 using Microsoft.EntityFrameworkCore;
@@ -65,6 +66,7 @@ public class MigrateCommandTests(PostgresIntegrationFixture fixture)
         var ct = TestContext.Current.CancellationToken;
         var connectionString = await CreateEmptyDatabaseAsync(ct);
         await using var services = new ServiceCollection()
+            .AddSingleton(fixture.Factory.Services.GetRequiredService<ICryptoService>())
             .AddDbContextPool<DataContext>(options =>
                 options.UseNpgsql(connectionString, npgsql => npgsql.SetPostgresVersion(17, 0)))
             .BuildServiceProvider();
@@ -119,7 +121,8 @@ public class MigrateCommandTests(PostgresIntegrationFixture fixture)
         await command.ExecuteNonQueryAsync(ct);
     }
 
-    private static ServiceProvider CreateServices(string connectionString) => new ServiceCollection()
+    private ServiceProvider CreateServices(string connectionString) => new ServiceCollection()
+        .AddSingleton(fixture.Factory.Services.GetRequiredService<ICryptoService>())
         .AddDbContext<DataContext>(options =>
             options.UseNpgsql(connectionString, npgsql => npgsql.SetPostgresVersion(17, 0)))
         .BuildServiceProvider();

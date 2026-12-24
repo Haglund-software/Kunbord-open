@@ -5,6 +5,7 @@ using backend.Authorization;
 using backend.Data;
 using backend.Features;
 using backend.Models;
+using backend.Services;
 using backend.Tests.Integration.Fixtures;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -172,8 +173,9 @@ public class AuthEndpointsTests(PostgresIntegrationFixture fixture)
             await PostRegisterAsync(client, takenEmail, username: taken), HttpStatusCode.BadRequest, "username_taken");
 
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
-        var context = scope.ServiceProvider.GetRequiredService<DataContext>();
-        Assert.False(await context.Users.AnyAsync(u => u.Email == blankEmail || u.Email == takenEmail, Ct));
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
+        Assert.Null(await users.FindByEmailAsync(blankEmail));
+        Assert.Null(await users.FindByEmailAsync(takenEmail));
         Assert.False((await SessionAsync(client)).SignedIn);
     }
 
@@ -349,6 +351,30 @@ public class AuthEndpointsTests(PostgresIntegrationFixture fixture)
             "invalid_link");
         await AssertErrorAsync(await PostLoginAsync(client, oldEmail, Password), HttpStatusCode.BadRequest, "invalid_credentials");
         Assert.Equal(HttpStatusCode.OK, (await PostLoginAsync(client, newEmail, Password)).StatusCode);
+    }
+
+    [Fact]
+    public async Task StoredEmails_AreEncrypted_AlsoWhileAChangeWaitsForItsLink()
+    {
+        var email = NewEmail();
+        var newEmail = NewEmail();
+        using var client = fixture.Factory.CreateClient();
+        var userId = (await RegisterAsync(client, email)).UserId;
+        Assert.Equal(HttpStatusCode.OK, (await PostChangeEmailAsync(client, newEmail, Password)).StatusCode);
+
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<DataContext>();
+        var crypto = scope.ServiceProvider.GetRequiredService<ICryptoService>();
+        var row = await context.Users.AsNoTracking().SingleAsync(u => u.Id == userId, Ct);
+        var pending = await context.UserTokens.AsNoTracking().SingleAsync(t => t.UserId == userId, Ct);
+
+        Assert.Equal(email, crypto.Decrypt(row.Email!, row.DataKey));
+        Assert.Equal(crypto.HashEmail(email.ToUpperInvariant()), row.NormalizedEmail);
+        Assert.Equal(userId.ToString(), row.UserName);
+        Assert.Equal(newEmail, crypto.Decrypt(pending.Value!, row.DataKey));
+
+        using var other = fixture.Factory.CreateClient();
+        Assert.Equal(HttpStatusCode.OK, (await PostLoginAsync(other, email.ToUpperInvariant(), Password)).StatusCode);
     }
 
     [Fact]

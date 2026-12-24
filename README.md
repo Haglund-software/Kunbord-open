@@ -23,8 +23,8 @@
 
 ## Features
 
-- **Encrypted at rest:** workspace content and usernames are encrypted before they reach the database. See
-  [what that protects, and what it doesn't](SECURITY.md#what-kunbord-protects-and-what-it-doesnt).
+- **Encrypted at rest:** workspace content, usernames and email addresses are encrypted before they reach the database.
+  See [what that protects, and what it doesn't](SECURITY.md#what-kunbord-protects-and-what-it-doesnt).
 - **Shared workspaces:** invite people with single-use links and choose what each of them can do.
 - **Live updates:** changes show up for everyone right away.
 - **Organised work:** drag and drop, priorities, categories, assignees and an archive.

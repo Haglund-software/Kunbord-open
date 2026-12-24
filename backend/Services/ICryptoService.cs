@@ -8,6 +8,12 @@ public interface ICryptoService
     /// <summary>A keyed hash of a username, stored so the database can enforce unique usernames. Exact match: case counts.</summary>
     byte[] HashUsername(string username);
 
+    /// <summary>
+    /// A keyed hash of an email address, base64, stored so sign-in can find the account and the database can enforce
+    /// unique addresses. Pass the address as Identity normalizes it, so that case does not count.
+    /// </summary>
+    string HashEmail(string normalizedEmail);
+
     /// <summary>A new random data key, wrapped with the current master key. Store it in the owning row's <c>DataKey</c>.</summary>
     byte[] CreateDataKey();
 

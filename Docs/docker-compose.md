@@ -150,8 +150,10 @@ Kunbord's Caddy image (`caddy/Dockerfile`) has that file and the `caddy-ratelimi
 
 The backend caches in its own memory. See [Redis](#redis-optional) for a shared cache.
 
-The `migrate` container uses the backend image to apply new database migrations (`dotnet backend.dll migrate`). It runs on
-every `docker compose up`, does nothing when the database is up to date, and retries a few times if it can't reach it. Only
+The `migrate` container uses the backend image to apply new database migrations (`dotnet backend.dll migrate`). It also
+encrypts the emails of accounts from version 0.0.3 and earlier, and recomputes the username and email hashes if
+`ENCRYPTION_BLIND_INDEX_KEY` has changed, so it needs the same encryption keys as the backend. It runs on every
+`docker compose up`, does nothing when the database is up to date, and retries a few times if it can't reach it. Only
 Compose runs it for you: if you start the backend image another way, run that command first, and never two at once, or
 set `MIGRATE_ON_START=true` on a single backend.
 
@@ -215,6 +217,12 @@ exists, so add it to the `caddy` service there.
 - **`service "migrate" didn't complete successfully`** — run `docker compose logs migrate` to see why. If it can't connect,
   check `DATABASE_URL` and its `sslmode`. If a migration failed, the ones before it are kept and the failed one is undone,
   so after fixing the cause, run `docker compose up -d` again, or restore your backup to go back.
+- **`No ENCRYPTION_MASTER_KEY_{n} is configured` or `ENCRYPTION_BLIND_INDEX_KEY is not configured` from `migrate`** — if both
+  are set in `.env`, your `docker-compose.yml` is from version 0.0.3 or earlier, which didn't pass them to `migrate`.
+  [Download the new one](#3-update) and run `docker compose up -d` again. Nothing in the database has changed yet.
+- **`An account can't be decrypted` from `migrate`** — the master key the message names is missing or is not the one the
+  data was encrypted with. Put the right one back in `.env`; nothing in the database has changed yet. If you added `ENCRYPTION_MASTER_KEY_2` to the `backend`
+  service in a Compose file of your own, add it to `migrate` too.
 - **`set DATABASE_URL in .env`** — `DATABASE_URL` replaced the `DOTNET_DEV_DB_*` variables in `.env`.
 - **Unprivileged port 80** — if Caddy fails to bind, either run with elevated privileges or [change the port](#change-a-port).
 

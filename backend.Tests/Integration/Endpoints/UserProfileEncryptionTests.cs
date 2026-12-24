@@ -138,18 +138,18 @@ public class UserProfileEncryptionTests(PostgresIntegrationFixture fixture)
     }
 
     [Theory]
-    [InlineData(32, CryptoService.UsernameHashSize, "x", "CK_AspNetUsers_DataKey_WrappedLength")]
-    [InlineData(CryptoService.WrappedKeySize, 0, "x", "CK_AspNetUsers_DisplayNameHash_Length")]
-    [InlineData(CryptoService.WrappedKeySize, CryptoService.UsernameHashSize, "", "CK_AspNetUsers_DisplayName_NotEmpty")]
-    public async Task Database_RejectsAMalformedProfile(int keyLength, int hashLength, string displayName, string constraint)
+    [InlineData(32, CryptoService.UsernameHashSize, "x", "x", "CK_AspNetUsers_DataKey_WrappedLength")]
+    [InlineData(CryptoService.WrappedKeySize, 0, "x", "x", "CK_AspNetUsers_DisplayNameHash_Length")]
+    [InlineData(CryptoService.WrappedKeySize, CryptoService.UsernameHashSize, "", "x", "CK_AspNetUsers_DisplayName_NotEmpty")]
+    [InlineData(CryptoService.WrappedKeySize, CryptoService.UsernameHashSize, "x", "readable@test.invalid", DataContext.EmailEncryptedConstraint)]
+    public async Task Database_RejectsAMalformedProfile(
+        int keyLength, int hashLength, string displayName, string email, string constraint)
     {
         var ct = TestContext.Current.CancellationToken;
         using var scope = fixture.Factory.Services.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<DataContext>();
-        var email = $"malformed_{Guid.NewGuid():N}@test.invalid";
         context.Users.Add(new User
         {
-            UserName = email,
             Email = email,
             DataKey = new byte[keyLength],
             DisplayName = displayName,

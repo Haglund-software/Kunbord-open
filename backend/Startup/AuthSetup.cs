@@ -1,6 +1,7 @@
 using backend.Data;
 using backend.Features;
 using backend.Models;
+using backend.Services;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
@@ -46,14 +47,13 @@ public static class AuthSetup
                 options.Password.RequireNonAlphanumeric = false;
 
                 options.User.RequireUniqueEmail = true;
-                // The user name is the email, which Identity validates as an email; any character it allows is fine.
-                options.User.AllowedUserNameCharacters = string.Empty;
-
                 // Five wrong passwords lock the account for Identity's default five minutes.
                 options.Lockout.MaxFailedAccessAttempts = 5;
                 options.Lockout.AllowedForNewUsers = true;
             })
             .AddEntityFrameworkStores<DataContext>()
+            // Encrypts emails and tokens on their way to the database, and looks accounts up by the email's hash.
+            .AddUserStore<EncryptedUserStore>()
             .AddDefaultTokenProviders();
 
         // Confirming the email needs a way to send it. Without SMTP or Resend, accounts work unconfirmed. Not read from

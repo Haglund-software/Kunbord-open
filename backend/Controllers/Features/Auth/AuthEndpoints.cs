@@ -89,8 +89,8 @@ public class AuthEndpoints(
             return BadRequest(new { error = "Username is required.", code = "invalid_username" });
 
         var email = request.Email.Trim();
-        var user = new User { UserName = email, Email = email };
-        UserProfileCrypto.InitializeProfile(user, username, crypto);
+        var user = new User();
+        UserProfileCrypto.InitializeProfile(user, username, email, crypto);
         string role;
 
         await using (var transaction = await context.Database.BeginTransactionAsync(ct))
@@ -203,8 +203,8 @@ public class AuthEndpoints(
     public async Task<IActionResult> ResendConfirmation([FromBody] EmailLinkRequest request)
     {
         var user = await users.FindByEmailAsync(request.Email.Trim());
-        if (user?.Email is not null && !user.EmailConfirmed)
-            await QueueConfirmationAsync(user, user.Email, request.Language);
+        if (user is not null && !user.EmailConfirmed && await users.GetEmailAsync(user) is string email)
+            await QueueConfirmationAsync(user, email, request.Language);
 
         return NoContent();
     }
@@ -220,12 +220,13 @@ public class AuthEndpoints(
         var user = await users.FindByEmailAsync(request.Email.Trim());
         // An unconfirmed address may not belong to the account's owner, so it gets no reset link while confirming is
         // required.
-        if (user?.Email is not null
+        if (user is not null
             && outbox.IsEnabled
-            && (user.EmailConfirmed || !identityOptions.Value.SignIn.RequireConfirmedEmail))
+            && (user.EmailConfirmed || !identityOptions.Value.SignIn.RequireConfirmedEmail)
+            && await users.GetEmailAsync(user) is string email)
         {
             var token = await users.GeneratePasswordResetTokenAsync(user);
-            outbox.Enqueue(emails.ResetPassword(user.Email, user.Id, token, request.Language));
+            outbox.Enqueue(emails.ResetPassword(email, user.Id, token, request.Language));
         }
 
         return NoContent();
@@ -300,7 +301,7 @@ public class AuthEndpoints(
             return refused;
 
         var newEmail = request.NewEmail.Trim();
-        if (users.NormalizeEmail(newEmail) == user.NormalizedEmail)
+        if (users.NormalizeEmail(newEmail) == users.NormalizeEmail(await users.GetEmailAsync(user)))
             return BadRequest(new { error = "That is already your email address.", code = "email_unchanged" });
         if (await users.FindByEmailAsync(newEmail) is not null)
             return EmailTaken();
@@ -317,7 +318,7 @@ public class AuthEndpoints(
             return Ok(new ChangeEmailResponse(ConfirmationSent: true));
         }
 
-        var changed = await SetEmailAndUserNameAsync(user, newEmail, emailToken: null, ct);
+        var changed = await SetEmailAsync(user, newEmail, emailToken: null, ct);
         if (changed.Failure is not null)
             return changed.Failure;
 
@@ -340,7 +341,7 @@ public class AuthEndpoints(
         if (newEmail is null)
             return InvalidLink();
 
-        var changed = await SetEmailAndUserNameAsync(user, newEmail, token, ct);
+        var changed = await SetEmailAsync(user, newEmail, token, ct);
         if (changed.Failure is not null)
             return changed.Failure;
 
@@ -351,16 +352,15 @@ public class AuthEndpoints(
     }
 
     /// <summary>
-    /// Sets the email and the user name (which is the email) together, in one Serializable transaction, and clears the
-    /// pending change. With a token, it must be the change-email token for <paramref name="newEmail"/>, and the email
-    /// then counts as confirmed.
+    /// Sets the email and clears the pending change, in one Serializable transaction. With a token, it must be the
+    /// change-email token for <paramref name="newEmail"/>, and the email then counts as confirmed.
     /// </summary>
     /// <returns>
     /// The account as saved, or the error to answer with. Use the returned account from then on, not
     /// <paramref name="user"/>: a retry reloads the account, so <paramref name="user"/> may hold the values of an
     /// attempt that was rolled back.
     /// </returns>
-    private async Task<TxOutcome<User>> SetEmailAndUserNameAsync(
+    private async Task<TxOutcome<User>> SetEmailAsync(
         User user, string newEmail, string? emailToken, CancellationToken ct)
     {
         var outcome = await SerializableTransaction.RunAsync(context, logger, "Change email", async () =>
@@ -378,14 +378,11 @@ public class AuthEndpoints(
                 ? await users.SetEmailAsync(account, newEmail)
                 : await users.ChangeEmailAsync(account, newEmail, emailToken);
             if (result.Succeeded)
-                result = await users.SetUserNameAsync(account, newEmail);
-            if (result.Succeeded)
                 result = await users.RemoveAuthenticationTokenAsync(account, PendingEmailProvider, PendingEmailName);
 
             if (HasError(result, nameof(IdentityErrorDescriber.InvalidToken)))
                 return TxOutcome<User>.Fail(InvalidLink());
-            if (HasError(result, nameof(IdentityErrorDescriber.DuplicateEmail))
-                || HasError(result, nameof(IdentityErrorDescriber.DuplicateUserName)))
+            if (HasError(result, nameof(IdentityErrorDescriber.DuplicateEmail)))
                 return TxOutcome<User>.Fail(EmailTaken());
             if (!result.Succeeded)
                 return TxOutcome<User>.Fail(IdentityErrors(result, "email_change_failed"));
@@ -511,7 +508,7 @@ public class AuthEndpoints(
         new(
             SignedIn: true,
             UserId: user.Id,
-            Email: user.Email,
+            Email: await users.GetEmailAsync(user),
             EmailConfirmed: user.EmailConfirmed,
             Role: (await users.GetRolesAsync(user)).FirstOrDefault());
 

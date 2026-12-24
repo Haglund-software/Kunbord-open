@@ -8,7 +8,7 @@ import {
 	Stack,
 	Text,
 } from "@chakra-ui/react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
 import { LogOut } from "lucide-react";
 import type { ReactNode } from "react";
@@ -27,7 +27,7 @@ import {
 	readAuthError,
 } from "@/lib/auth/authErrors";
 import { sessionQuery, useAuth, useSignOut } from "@/lib/auth/session";
-import { authConfigQuery } from "@/queries";
+import { authConfigAtom, emailEnabledAtom } from "@/utils/jotai/AuthConfig";
 import { LocaleAtom } from "@/utils/jotai/Locale";
 
 /** The email and password the user signs in with, sign out, and deleting the account. */
@@ -87,7 +87,7 @@ function EmailSection() {
 	const t = translations[locale].settings.account;
 	const queryClient = useQueryClient();
 	const { session } = useAuth();
-	const { data: config } = useQuery(authConfigQuery);
+	const emailEnabled = useAtomValue(emailEnabledAtom);
 	const [newEmail, setNewEmail] = useState("");
 	const [password, setPassword] = useState("");
 	const [errorCode, setErrorCode] = useState<string | null>(null);
@@ -137,7 +137,7 @@ function EmailSection() {
 						<Badge colorPalette="orange">{t.email.unconfirmed}</Badge>
 					) : null}
 				</HStack>
-				{unconfirmed && config?.emailEnabled ? (
+				{unconfirmed && emailEnabled ? (
 					resend.isSuccess ? (
 						<Text fontSize="sm" color="fg.muted" mt="1">
 							{t.email.confirmationResent}
@@ -228,7 +228,7 @@ function PasswordSection() {
 	const t = translations[locale].settings.account;
 	const tPages = translations[locale].authPages;
 	const { session } = useAuth();
-	const { data: config } = useQuery(authConfigQuery);
+	const config = useAtomValue(authConfigAtom);
 	const [current, setCurrent] = useState("");
 	const [next, setNext] = useState("");
 	const [error, setError] = useState<AuthError | null>(null);

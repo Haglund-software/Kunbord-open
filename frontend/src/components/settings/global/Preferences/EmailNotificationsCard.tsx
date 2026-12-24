@@ -19,8 +19,9 @@ import type {
 	WorkspaceEmailNotifications,
 } from "@/lib/types/workspaceAccess";
 import { EMAIL_INTERVALS } from "@/lib/types/workspaceAccess";
-import { authConfigQuery, emailNotificationsQuery } from "@/queries";
+import { emailNotificationsQuery } from "@/queries";
 import { useEmailNotificationsMutation } from "@/utils/hooks/useEmailNotificationsMutation";
+import { emailEnabledAtom } from "@/utils/jotai/AuthConfig";
 import { LocaleAtom } from "@/utils/jotai/Locale";
 
 /** Where the emails go. The address is changed, and its confirmation link sent again, in the Account tab. */
@@ -127,8 +128,7 @@ function EmailIntervalRow({
 export function EmailNotificationsCard() {
 	const locale = useAtomValue(LocaleAtom);
 	const t = translations[locale].settings.userPreferences.emailNotifications;
-	const { data: config } = useQuery(authConfigQuery);
-	const emailEnabled = config?.emailEnabled === true;
+	const emailEnabled = useAtomValue(emailEnabledAtom);
 	const { data: workspaces, isError } = useQuery(
 		emailNotificationsQuery(emailEnabled),
 	);

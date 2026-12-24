@@ -10,9 +10,9 @@ import {
 	waitFor,
 	within,
 } from "@testing-library/react";
+import { createStore, Provider as JotaiProvider } from "jotai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthConfig, Session } from "@/api/auth";
-import { getAuthConfig } from "@/api/auth";
 import {
 	getEmailNotifications,
 	updateEmailNotifications,
@@ -26,12 +26,8 @@ import type {
 } from "@/lib/types/workspaceAccess";
 import { EMAIL_INTERVALS } from "@/lib/types/workspaceAccess";
 import { queryKeys } from "@/queries/keys";
+import { authConfigAtom } from "@/utils/jotai/AuthConfig";
 import { EmailNotificationsCard } from "./EmailNotificationsCard";
-
-vi.mock("@/api/auth", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@/api/auth")>()),
-	getAuthConfig: vi.fn(),
-}));
 
 vi.mock("@/api/workspaces", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/api/workspaces")>()),
@@ -69,7 +65,8 @@ function saveOnServer(workspaceId: string, interval: EmailInterval) {
 }
 
 function renderCard({ emailEnabled = true, emailConfirmed = true } = {}) {
-	vi.mocked(getAuthConfig).mockResolvedValue({ emailEnabled } as AuthConfig);
+	const store = createStore();
+	store.set(authConfigAtom, { emailEnabled } as AuthConfig);
 	queryClient.setQueryData<Session>(queryKeys.session, {
 		signedIn: true,
 		userId: "user-ada",
@@ -79,9 +76,11 @@ function renderCard({ emailEnabled = true, emailConfirmed = true } = {}) {
 	});
 	return render(
 		<QueryClientProvider client={queryClient}>
-			<ChakraProvider value={defaultSystem}>
-				<EmailNotificationsCard />
-			</ChakraProvider>
+			<JotaiProvider store={store}>
+				<ChakraProvider value={defaultSystem}>
+					<EmailNotificationsCard />
+				</ChakraProvider>
+			</JotaiProvider>
 		</QueryClientProvider>,
 	);
 }
@@ -269,12 +268,9 @@ describe("EmailNotificationsCard", () => {
 		expect(await screen.findByText(t.loadFailed)).toBeTruthy();
 	});
 
-	it("is hidden, and loads nothing, when this Kunbord cannot send email", async () => {
+	it("is hidden, and loads nothing, when this Kunbord cannot send email", () => {
 		renderCard({ emailEnabled: false });
 
-		await waitFor(() =>
-			expect(queryClient.getQueryState(["authConfig"])?.status).toBe("success"),
-		);
 		expect(screen.queryByText(t.title)).toBeNull();
 		expect(getEmailNotifications).not.toHaveBeenCalled();
 	});

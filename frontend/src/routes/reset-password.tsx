@@ -1,5 +1,5 @@
 import { Button, Field, Stack } from "@chakra-ui/react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useAtomValue } from "jotai";
 import { useState } from "react";
@@ -18,7 +18,7 @@ import {
 	readAuthError,
 } from "@/lib/auth/authErrors";
 import { validateEmailLinkSearch } from "@/lib/auth/authSearch";
-import { authConfigQuery } from "@/queries";
+import { authConfigAtom } from "@/utils/jotai/AuthConfig";
 import { LocaleAtom } from "@/utils/jotai/Locale";
 import { authPageMeta } from "@/utils/siteSeo";
 
@@ -42,7 +42,7 @@ function ResetPasswordPage() {
 	const t = translations[locale].authPages;
 	const { userId, code } = Route.useSearch();
 	// Only for the length hint; the API checks the password either way.
-	const { data: config } = useQuery(authConfigQuery);
+	const config = useAtomValue(authConfigAtom);
 	const [password, setPassword] = useState("");
 	const [error, setError] = useState<AuthError | null>(null);
 

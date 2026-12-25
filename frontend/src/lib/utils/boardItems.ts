@@ -1,10 +1,11 @@
 import type { Board } from "@/lib/types/board";
 import type { Item } from "@/lib/types/item";
 
-/** A slot on a board, as a drag and drop reports it. */
-export interface BoardPosition {
+/** A card's new place: on `boardId`, below `afterItemId` or on top when it is null. */
+export interface ItemMove {
+	itemId: string;
 	boardId: string;
-	index: number;
+	afterItemId: string | null;
 }
 
 /** Item fields an edit can change. Position and identity stay with the move functions. */
@@ -95,24 +96,35 @@ export function removeItems(
 	});
 }
 
-/** Moves the item at `from` to `to`. Returns `boards` as they were when either slot doesn't exist. */
+/** The item with `itemId`, whichever board it is on. */
+export function findItem(
+	boards: ReadonlyArray<Board>,
+	itemId: string,
+): Item | undefined {
+	return boards
+		.flatMap((board) => board.items)
+		.find((item) => item.id === itemId);
+}
+
+/**
+ * Moves an item, from whichever board it is on. Returns `boards` as they were
+ * when the item or the target board doesn't exist, and puts the item on top
+ * when `afterItemId` isn't on the target board.
+ */
 export function moveItem(
 	boards: ReadonlyArray<Board>,
-	from: BoardPosition,
-	to: BoardPosition,
+	{ itemId, boardId, afterItemId }: ItemMove,
 ): Array<Board> {
-	const item = boards.find((board) => board.id === from.boardId)?.items[
-		from.index
-	] as Item | undefined;
-	if (!item || !boards.some((board) => board.id === to.boardId)) {
+	const item = findItem(boards, itemId);
+	if (!item || !boards.some((board) => board.id === boardId)) {
 		return [...boards];
 	}
-	return insertItemAt(
-		removeItem(boards, from.boardId, item.id),
-		to.boardId,
-		to.index,
-		item,
-	);
+
+	const others = removeItems(boards, new Set([itemId]));
+	const target = others.find((board) => board.id === boardId);
+	const above =
+		target?.items.findIndex((other) => other.id === afterItemId) ?? -1;
+	return insertItemAt(others, boardId, above + 1, item);
 }
 
 /** Applies `fields` to every item in `itemIds`. Boards without one of them are returned as they were. */

@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 
-import type { DragStart, DropResult } from "@hello-pangea/dnd";
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook } from "@testing-library/react";
 import { createStore, Provider as JotaiProvider } from "jotai";
 import type { ReactNode } from "react";
 import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { moveItem } from "@/api/items";
 import { mirrorBoardsCache } from "@/lib/hooks/boardsStore";
+import type { Board } from "@/lib/types/board";
 import { SelectedWorkspaceIdAtom } from "@/lib/workspace/selectedWorkspace";
 import { queryKeys } from "@/queries";
 import { multiselectModeAtom } from "@/utils/jotai/Multiselect";
@@ -21,17 +22,15 @@ import {
 } from "./itemDrag";
 import { makeBoard } from "./testBoards";
 
-const moveItem = vi.fn();
+const access = vi.hoisted(() => ({ canEditItems: true }));
 
-vi.mock("@/lib/hooks/useBoardActions", () => ({
-	useBoardActions: () => ({ moveItem }),
-}));
+vi.mock("@/api/items", () => ({ moveItem: vi.fn(async () => {}) }));
 
 vi.mock("../BoardSettings", async () => {
 	const { useAtomValue } = await import("jotai");
 	const { multiselectModeAtom } = await import("@/utils/jotai/Multiselect");
 	return {
-		useBoardSettings: () => ({ canEditItems: true }),
+		useBoardSettings: () => access,
 		useBoardMultiselect: () => useAtomValue(multiselectModeAtom),
 	};
 });
@@ -42,9 +41,15 @@ let queryClient: QueryClient;
 let store: ReturnType<typeof createStore>;
 let stop: () => void;
 
+function wrapper({ children }: { children: ReactNode }) {
+	return createElement(
+		QueryClientProvider,
+		{ client: queryClient },
+		createElement(JotaiProvider, { store }, children),
+	);
+}
+
 function renderDrag() {
-	const wrapper = ({ children }: { children: ReactNode }) =>
-		createElement(JotaiProvider, { store }, children);
 	return renderHook(
 		() => ({
 			handlers: useItemDragHandlers(),
@@ -56,16 +61,30 @@ function renderDrag() {
 	);
 }
 
-const start = (boardId: string) =>
-	({ source: { droppableId: boardId, index: 0 } }) as DragStart;
-const end = (from: string, to: string) =>
-	({
-		source: { droppableId: from, index: 0 },
-		destination: { droppableId: to, index: 0 },
-	}) as DropResult;
+/** Drops a board's first card at `index` on another. */
+const end = (from: string, to: string, index = 0) => ({
+	draggableId: `${from}-0`,
+	source: { droppableId: from, index: 0 },
+	destination: { droppableId: to, index },
+});
+
+const cachedBoards = () =>
+	queryClient.getQueryData<Array<Board>>(queryKeys.boards(WORKSPACE)) ?? [];
+
+const itemIds = (boardId: string) =>
+	cachedBoards()
+		.find((board) => board.id === boardId)
+		?.items.map((item) => item.id);
+
+/** What a teammate's change does to the cached boards. */
+const setBoards = (...boards: Array<Board>) =>
+	act(() => {
+		queryClient.setQueryData(queryKeys.boards(WORKSPACE), boards);
+	});
 
 beforeEach(() => {
-	moveItem.mockClear();
+	vi.mocked(moveItem).mockClear();
+	access.canEditItems = true;
 	queryClient = new QueryClient();
 	store = createStore();
 	store.set(SelectedWorkspaceIdAtom, WORKSPACE);
@@ -86,7 +105,7 @@ describe("item drag", () => {
 		const { result } = renderDrag();
 		expect(result.current.other.isDragActive).toBe(false);
 
-		act(() => result.current.handlers.onDragStart(start("open")));
+		act(() => result.current.handlers.onDragStart());
 
 		expect(result.current.active).toBe(true);
 		expect(result.current.open.isDragActive).toBe(true);
@@ -103,31 +122,99 @@ describe("item drag", () => {
 		expect(result.current.other.paused).toBe(true);
 	});
 
-	it("moves the card on drop and ends the drag", () => {
+	it("moves the card on drop and ends the drag", async () => {
 		const { result } = renderDrag();
-		act(() => result.current.handlers.onDragStart(start("open")));
-		act(() => result.current.handlers.onDragEnd(end("open", "other")));
+		act(() => result.current.handlers.onDragStart());
+		act(() => result.current.handlers.onDragEnd(end("open", "other", 1)));
 
 		expect(result.current.active).toBe(false);
-		expect(moveItem).toHaveBeenCalledWith(
-			{ boardId: "open", index: 0 },
-			{ boardId: "other", index: 0 },
+		expect(itemIds("open")).toEqual([]);
+		expect(itemIds("other")).toEqual(["other-0", "open-0", "other-1"]);
+		await vi.waitFor(() =>
+			expect(moveItem).toHaveBeenCalledWith({
+				id: "open-0",
+				workspaceId: WORKSPACE,
+				targetBoardId: "other",
+				afterItemId: "other-0",
+			}),
 		);
+	});
+
+	it("moves nothing for a user who can't move cards right now", () => {
+		const { result, rerender } = renderDrag();
+		act(() => result.current.handlers.onDragStart());
+		act(() => store.set(multiselectModeAtom, true));
+		act(() => result.current.handlers.onDragEnd(end("open", "other")));
+		expect(itemIds("open")).toEqual(["open-0"]);
+
+		act(() => store.set(multiselectModeAtom, false));
+		access.canEditItems = false;
+		rerender();
+		act(() => result.current.handlers.onDragStart());
+		act(() => result.current.handlers.onDragEnd(end("open", "other")));
+		expect(itemIds("open")).toEqual(["open-0"]);
+	});
+
+	describe("when a teammate changes the boards during it", () => {
+		const newOnTop = (board: Board): Board => ({
+			...board,
+			items: [
+				...makeBoard(`new-on-${board.id}`, ["New"]).items,
+				...board.items,
+			],
+		});
+
+		it("moves the dragged card, to where it was dropped", () => {
+			const { result } = renderDrag();
+			act(() => result.current.handlers.onDragStart());
+			const [open, other] = cachedBoards();
+			setBoards(newOnTop(open), newOnTop(other));
+			act(() => result.current.handlers.onDragEnd(end("open", "other", 1)));
+
+			expect(itemIds("open")).toEqual(["new-on-open-0"]);
+			expect(itemIds("other")).toEqual([
+				"new-on-other-0",
+				"other-0",
+				"open-0",
+				"other-1",
+			]);
+		});
+
+		it("drops below the next card up when the one above is gone", () => {
+			const { result } = renderDrag();
+			act(() => result.current.handlers.onDragStart());
+			const [open, other] = cachedBoards();
+			setBoards(open, { ...other, items: other.items.slice(0, 1) });
+			act(() => result.current.handlers.onDragEnd(end("open", "other", 2)));
+
+			expect(itemIds("other")).toEqual(["other-0", "open-0"]);
+		});
+
+		it("moves nothing when the dragged card is gone", async () => {
+			const { result } = renderDrag();
+			act(() => result.current.handlers.onDragStart());
+			const [open, other] = cachedBoards();
+			setBoards(open, { ...other, items: other.items.slice(1) });
+			await act(async () =>
+				result.current.handlers.onDragEnd(end("other", "open")),
+			);
+
+			expect(itemIds("open")).toEqual(["open-0"]);
+			expect(itemIds("other")).toEqual(["other-1"]);
+			expect(moveItem).not.toHaveBeenCalled();
+		});
 	});
 
 	it("ends the drag when the board unmounts during it", () => {
 		const { result, unmount } = renderDrag();
-		act(() => result.current.handlers.onDragStart(start("open")));
+		act(() => result.current.handlers.onDragStart());
 		unmount();
 
 		expect(renderDrag().result.current.active).toBe(false);
 	});
 
 	it("drags the card itself, not a preview, when a finger or pen grabs it", () => {
-		const { result } = renderHook(useIsTouchGrab, {
-			wrapper: ({ children }: { children: ReactNode }) =>
-				createElement(JotaiProvider, { store }, children),
-		});
+		const { result } = renderHook(useIsTouchGrab, { wrapper });
 		expect(result.current).toBe(false);
 
 		act(() => store.set(noteGrabPointerAtom, "touch"));
@@ -141,12 +228,9 @@ describe("item drag", () => {
 	it("keeps the drag's kind when another pointer goes down mid-drag", () => {
 		const { result } = renderHook(
 			() => ({ handlers: useItemDragHandlers(), touchGrab: useIsTouchGrab() }),
-			{
-				wrapper: ({ children }: { children: ReactNode }) =>
-					createElement(JotaiProvider, { store }, children),
-			},
+			{ wrapper },
 		);
-		act(() => result.current.handlers.onDragStart(start("open")));
+		act(() => result.current.handlers.onDragStart());
 		act(() => store.set(noteGrabPointerAtom, "touch"));
 		expect(result.current.touchGrab).toBe(false);
 

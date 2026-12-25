@@ -8,8 +8,9 @@ import { errorToast, successToast } from "@/components/ui/common/toaster";
 import { translations } from "@/i18n/translations";
 import type { Board } from "@/lib/types/board";
 import type { Item, Priorities } from "@/lib/types/item";
-import type { BoardPosition, ItemFields } from "@/lib/utils/boardItems";
+import type { ItemFields, ItemMove } from "@/lib/utils/boardItems";
 import {
+	findItem,
 	insertItemAtHead,
 	moveItem as moveBoardItem,
 	removeItem,
@@ -153,25 +154,21 @@ export function useBoardActions() {
 		}
 	};
 
-	/** Moves the item at `from` to `to`, as a drag and drop reports them. */
-	const moveItem = async (from: BoardPosition, to: BoardPosition) => {
+	/** Moves a card to where it was dropped. */
+	const moveItem = async (move: ItemMove) => {
 		const boards = queryClient.getQueryData<Array<Board>>(boardsKey) ?? [];
-		const source = boards.find((board) => board.id === from.boardId);
-		const itemId = (source?.items[from.index] as Item | undefined)?.id;
-		const afterItemId = moveBoardItem(boards, from, to)
-			.find((board) => board.id === to.boardId)
-			?.items.find((item) => item.id === itemId)?.previousItem;
-		if (!itemId || afterItemId === undefined) return;
+		const targetExists = boards.some((board) => board.id === move.boardId);
+		if (!targetExists || !findItem(boards, move.itemId)) return;
 
 		try {
 			await run(
-				(current) => moveBoardItem(current, from, to),
+				(current) => moveBoardItem(current, move),
 				() =>
 					itemsApi.moveItem({
-						id: itemId,
+						id: move.itemId,
 						workspaceId,
-						targetBoardId: to.boardId,
-						afterItemId,
+						targetBoardId: move.boardId,
+						afterItemId: move.afterItemId,
 					}),
 			);
 		} catch (error) {
@@ -210,15 +207,11 @@ export function useBoardActions() {
 		const update = (current: Array<Board>) => {
 			const edited = updateItems(current, new Set([itemId]), fields);
 			if (!destination) return edited;
-			const index =
-				edited
-					.find((board) => board.id === boardId)
-					?.items.findIndex((item) => item.id === itemId) ?? -1;
-			return moveBoardItem(
-				edited,
-				{ boardId, index },
-				{ boardId: destination, index: 0 },
-			);
+			return moveBoardItem(edited, {
+				itemId,
+				boardId: destination,
+				afterItemId: null,
+			});
 		};
 
 		try {

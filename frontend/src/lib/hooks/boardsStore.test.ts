@@ -43,7 +43,7 @@ function makeBoard(id: string, itemIds: Array<string>): Board {
 const WORKSPACE = "ws-1";
 const key = queryKeys.boards(WORKSPACE);
 const moveFirstDown = (boards: Array<Board>) =>
-	moveItem(boards, { boardId: "a", index: 0 }, { boardId: "a", index: 1 });
+	moveItem(boards, { itemId: "a1", boardId: "a", afterItemId: "a2" });
 
 let queryClient: QueryClient;
 let store: ReturnType<typeof createStore>;

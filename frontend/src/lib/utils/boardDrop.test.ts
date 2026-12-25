@@ -1,37 +1,59 @@
 import { describe, expect, it } from "vitest";
+import { makeBoard } from "@/components/board/state/testBoards";
 import { cardInteraction, toItemMove } from "./boardDrop";
 
-const editor = { canEditItems: true, multiselect: false };
-const drop = (from: [string, number], to: [string, number] | null) => ({
-	source: { droppableId: from[0], index: from[1] },
-	destination: to && { droppableId: to[0], index: to[1] },
-});
-
 describe("toItemMove", () => {
-	it("moves within a board and across boards", () => {
-		expect(toItemMove(drop(["a", 0], ["a", 2]), editor)).toEqual({
-			from: { boardId: "a", index: 0 },
-			to: { boardId: "a", index: 2 },
+	const shown = {
+		a: makeBoard("a", ["One", "Two", "Three"]).items,
+		b: makeBoard("b", ["Four", "Five"]).items,
+	};
+	type BoardId = keyof typeof shown;
+
+	/** Drops a card where the boards haven't changed since the drag started. */
+	function drop(from: [BoardId, number], to: [BoardId, number] | null) {
+		return toItemMove(
+			{
+				draggableId: `${from[0]}-${from[1]}`,
+				source: { droppableId: from[0], index: from[1] },
+				destination: to && { droppableId: to[0], index: to[1] },
+			},
+			() => {
+				const cards = to ? shown[to[0]] : [];
+				return { shownAtStart: cards, current: cards };
+			},
+		);
+	}
+
+	it("lands below the card above it, within a board", () => {
+		expect(drop(["a", 0], ["a", 2])).toEqual({
+			itemId: "a-0",
+			boardId: "a",
+			afterItemId: "a-2",
 		});
-		expect(toItemMove(drop(["a", 1], ["b", 0]), editor)).toEqual({
-			from: { boardId: "a", index: 1 },
-			to: { boardId: "b", index: 0 },
+		expect(drop(["a", 2], ["a", 1])).toEqual({
+			itemId: "a-2",
+			boardId: "a",
+			afterItemId: "a-0",
 		});
+	});
+
+	it("lands below the card above it, on another board", () => {
+		expect(drop(["a", 1], ["b", 1])).toEqual({
+			itemId: "a-1",
+			boardId: "b",
+			afterItemId: "b-0",
+		});
+		expect(drop(["a", 1], ["b", 2])?.afterItemId).toBe("b-1");
+	});
+
+	it("lands on top with no card above it", () => {
+		expect(drop(["a", 1], ["a", 0])?.afterItemId).toBeNull();
+		expect(drop(["a", 1], ["b", 0])?.afterItemId).toBeNull();
 	});
 
 	it("does nothing when dropped outside a board or on its own spot", () => {
-		expect(toItemMove(drop(["a", 0], null), editor)).toBeNull();
-		expect(toItemMove(drop(["a", 1], ["a", 1]), editor)).toBeNull();
-	});
-
-	it("does nothing for a user who can't move cards right now", () => {
-		const move = drop(["a", 0], ["b", 0]);
-		expect(
-			toItemMove(move, { canEditItems: false, multiselect: false }),
-		).toBeNull();
-		expect(
-			toItemMove(move, { canEditItems: true, multiselect: true }),
-		).toBeNull();
+		expect(drop(["a", 0], null)).toBeNull();
+		expect(drop(["a", 1], ["a", 1])).toBeNull();
 	});
 });
 

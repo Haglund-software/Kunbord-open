@@ -28,9 +28,9 @@ import { useEffect, useRef } from "react";
 import { translations } from "@/i18n/translations";
 import { useOpenNewItem } from "@/utils/hooks/useOpenNewItem";
 import { LocaleAtom } from "@/utils/jotai/Locale";
-import ItemContainer from "../../item/ItemContainer";
 import { useBoardSettings } from "../BoardSettings";
 import type { BoardFocusControl } from "../useBoardFocus";
+import { ColumnItems } from "./ColumnItems";
 import { useBoardColumn } from "./useBoardColumn";
 
 interface KanbanColumnProps {
@@ -267,11 +267,7 @@ export function KanbanColumn({
 				</Box>
 			</Presence>
 
-			<ItemContainer
-				snapshot={snapshot}
-				provided={provided}
-				boardId={boardId}
-			/>
+			<ColumnItems boardId={boardId} provided={provided} snapshot={snapshot} />
 		</Box>
 	);
 }

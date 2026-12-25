@@ -161,6 +161,47 @@ describe("KanbanBoard", () => {
 		expect(screen.getByRole("heading", { name: "done" })).toBeTruthy();
 	});
 
+	it("selects a card by its check box, and deselects it again", async () => {
+		const { todo } = renderBoard();
+		act(() => store.set(multiselectModeAtom, true));
+
+		const checkbox = within(todo).getAllByRole("checkbox")[1];
+		// What a mouse clicks: the label around the hidden input.
+		const label = checkbox.closest("label");
+		if (!label) throw new Error("The check box has no label");
+
+		for (const target of [checkbox, label]) {
+			await act(async () => {
+				fireEvent.click(target);
+			});
+			expect(store.get(selectedItemIdsAtom)).toEqual(new Set(["todo-1"]));
+			await act(async () => {
+				fireEvent.click(target);
+			});
+			expect(store.get(selectedItemIdsAtom)).toEqual(new Set());
+		}
+	});
+
+	it("tells an empty board from one whose search has no matches", async () => {
+		queryClient.setQueryData(queryKeys.boards(WORKSPACE), [
+			makeBoard("todo", ["Apples"]),
+			makeBoard("done", []),
+		]);
+		const { todo, done } = renderBoard();
+		expect(within(done).getByText(t.emptyHeading)).toBeTruthy();
+		expect(within(todo).queryByText(t.searchNoMatchesHeading)).toBeNull();
+
+		fireEvent.click(
+			within(todo).getByRole("button", { name: t.searchItemsEnterAria }),
+		);
+		fireEvent.change(
+			await within(todo).findByPlaceholderText(t.itemSearchPlaceholder),
+			{ target: { value: "zzz" } },
+		);
+		expect(within(todo).getByText(t.searchNoMatchesHeading)).toBeTruthy();
+		expect(within(done).queryByText(t.searchNoMatchesHeading)).toBeNull();
+	});
+
 	it("selects a card on click, and a board's cards with select all", () => {
 		const { todo } = renderBoard();
 		act(() => store.set(multiselectModeAtom, true));

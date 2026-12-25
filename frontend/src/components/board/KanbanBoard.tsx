@@ -1,11 +1,11 @@
 import { Box, Stack, useBreakpointValue } from "@chakra-ui/react";
 import { DragDropContext, Droppable } from "@hello-pangea/dnd";
 import type { ReactNode } from "react";
-import { KanbanItemClone } from "@/components/item/ItemContainer";
 import { useBoardIds } from "@/lib/hooks/boardsStore";
 import { useBoardSettings } from "./BoardSettings";
 import { BoardSplitterRow } from "./BoardSplitterRow";
 import { AUTO_MAX_BOARDS_PER_ROW, arrangeBoards } from "./boardLayout";
+import { KanbanCardPreview } from "./card/KanbanCardPreview";
 import { KanbanColumn } from "./column/KanbanColumn";
 import {
 	useBoardDropState,
@@ -122,7 +122,7 @@ function BoardDroppable({
 				touchGrab
 					? undefined
 					: (provided, snapshot, rubric) => (
-							<KanbanItemClone
+							<KanbanCardPreview
 								provided={provided}
 								snapshot={snapshot}
 								boardId={boardId}

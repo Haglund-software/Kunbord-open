@@ -8,7 +8,7 @@ import {
 	getDragMorphStyle,
 	rememberLandingHeight,
 	takeLandingHeight,
-} from "@/components/item/useDragMorph";
+} from "./useDragMorph";
 
 const dragging: DraggingStyle = {
 	position: "fixed",

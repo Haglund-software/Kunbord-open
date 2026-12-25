@@ -20,7 +20,7 @@
 	}
 }
 
-/* A dragged card lifting off its board (KanbanItemBox). From-only: it animates
+/* A dragged card lifting off its board (KanbanCardFrame). From-only: it animates
    from the resting look into the lifted props the card already has. */
 @keyframes card-lift {
 	from {

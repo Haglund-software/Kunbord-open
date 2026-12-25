@@ -13,7 +13,7 @@ import { BoardSettingsProvider } from "./BoardSettings";
 import { BoardToolbar } from "./BoardToolbar";
 import type { BoardPaneState } from "./boardPaneState";
 import { KanbanBoard } from "./KanbanBoard";
-import { MultiselectActionHost } from "./multiselect/MultiselectActions";
+import { MultiselectActionHost } from "./multiselect/MultiselectActionHost";
 import type { BoardTemplateChoice } from "./SelectBoardTemplates";
 import { OnboardingPane } from "./templates/OnboardingPane";
 

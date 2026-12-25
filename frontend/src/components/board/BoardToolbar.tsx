@@ -3,7 +3,7 @@ import { BoardViewSwitch } from "@/components/board-table/components/BoardViewSw
 import { useBoardTableViewEnabled } from "@/components/board-table/hooks/useBoardViewMode";
 import type { BoardViewMode } from "@/utils/jotai/PrivateBoards";
 import { useBoardSettings } from "./BoardSettings";
-import { MultiselectToolbar } from "./multiselect/MultiselectActions";
+import { MultiselectToolbar } from "./multiselect/MultiselectToolbar";
 
 interface BoardToolbarProps {
 	view: BoardViewMode;

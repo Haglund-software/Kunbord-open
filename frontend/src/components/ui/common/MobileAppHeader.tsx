@@ -18,7 +18,7 @@ import {
 	X,
 } from "lucide-react";
 import type { ReactNode } from "react";
-import { useMultiselectActionButtons } from "@/components/board/multiselect/MultiselectActions";
+import { useMultiselectActionButtons } from "@/components/board/multiselect/useMultiselectActionButtons";
 import { openSettingsMenu } from "@/components/settings/SettingsMenuOverlayViewport";
 import { translations } from "@/i18n/translations";
 import { Show } from "@/lib/auth/session";

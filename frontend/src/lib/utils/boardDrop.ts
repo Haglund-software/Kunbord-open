@@ -47,27 +47,3 @@ export function toItemMove(
 		afterItemId: above.at(-1)?.id ?? null,
 	};
 }
-
-/**
- * What a card does under the pointer:
- * - `select`: multiselect is on, so a click selects it.
- * - `paused`: its board's search is open, so drags wait until it closes.
- * - `drag`: it can be dragged.
- * - `static`: read-only, for a user who can't edit items.
- */
-export type CardInteraction = "select" | "paused" | "drag" | "static";
-
-/** The same for every card on a board, so work it out once per board. */
-export function cardInteraction({
-	multiselect,
-	searchOpen,
-	canEditItems,
-}: {
-	multiselect: boolean;
-	searchOpen: boolean;
-	canEditItems: boolean;
-}): CardInteraction {
-	if (multiselect) return "select";
-	if (searchOpen) return "paused";
-	return canEditItems ? "drag" : "static";
-}

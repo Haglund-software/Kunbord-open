@@ -6,8 +6,7 @@ import type { Item } from "@/lib/types/item";
 import type { ItemDrop } from "@/lib/utils/boardDrop";
 import { toItemMove } from "@/lib/utils/boardDrop";
 import { multiselectModeAtom } from "@/utils/jotai/Multiselect";
-import { useBoardMultiselect, useBoardSettings } from "../BoardSettings";
-import { useIsBoardSearchOpen } from "./boardSearch";
+import { useBoardSettings } from "../BoardSettings";
 import { visibleItemsAtom } from "./visibleItems";
 
 // The card being dragged between boards. The handlers write it without
@@ -88,23 +87,5 @@ export function useItemDragHandlers() {
 			// @hello-pangea/dnd needs, and reports its own failures.
 			if (move !== null) void moveItem(move);
 		},
-	};
-}
-
-export interface BoardDropState {
-	isDragActive: boolean;
-	/** No drops for now: the board's search is open, or multiselect is on. */
-	paused: boolean;
-}
-
-/** Whether a board takes the card being dragged now. */
-export function useBoardDropState(boardId: string): BoardDropState {
-	const isDragActive = useAtomValue(dragActiveAtom);
-	const searchOpen = useIsBoardSearchOpen(boardId);
-	const multiselect = useBoardMultiselect();
-
-	return {
-		isDragActive,
-		paused: searchOpen || multiselect,
 	};
 }

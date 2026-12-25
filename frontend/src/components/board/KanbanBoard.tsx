@@ -7,8 +7,8 @@ import { BoardSplitterRow } from "./BoardSplitterRow";
 import { AUTO_MAX_BOARDS_PER_ROW, arrangeBoards } from "./boardLayout";
 import { KanbanCardPreview } from "./card/KanbanCardPreview";
 import { KanbanColumn } from "./column/KanbanColumn";
+import { useCardInteraction } from "./state/cardInteraction";
 import {
-	useBoardDropState,
 	useIsItemDragActive,
 	useIsTouchGrab,
 	useItemDragHandlers,
@@ -108,13 +108,13 @@ function BoardDroppable({
 	boardId: string;
 	focus: BoardFocusControl | undefined;
 }) {
-	const { paused } = useBoardDropState(boardId);
+	const interaction = useCardInteraction(boardId);
 	const touchGrab = useIsTouchGrab();
 
 	return (
 		<Droppable
 			droppableId={boardId}
-			isDropDisabled={paused}
+			isDropDisabled={interaction !== "drag"}
 			// The dragged card is a separate preview, so it can take the size of
 			// the board under the pointer (see useDragMorph). Not for touch: see
 			// useIsTouchGrab.

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { makeBoard } from "@/components/board/state/testBoards";
-import { cardInteraction, toItemMove } from "./boardDrop";
+import { toItemMove } from "./boardDrop";
 
 describe("toItemMove", () => {
 	const shown = {
@@ -54,33 +54,5 @@ describe("toItemMove", () => {
 	it("does nothing when dropped outside a board or on its own spot", () => {
 		expect(drop(["a", 0], null)).toBeNull();
 		expect(drop(["a", 1], ["a", 1])).toBeNull();
-	});
-});
-
-describe("cardInteraction", () => {
-	const editable = {
-		multiselect: false,
-		searchOpen: false,
-		canEditItems: true,
-	};
-
-	it("drags cards a user can edit", () => {
-		expect(cardInteraction(editable)).toBe("drag");
-	});
-
-	it("selects in multiselect, before anything else", () => {
-		expect(
-			cardInteraction({ ...editable, multiselect: true, searchOpen: true }),
-		).toBe("select");
-	});
-
-	it("pauses drags while the board's search is open", () => {
-		expect(cardInteraction({ ...editable, searchOpen: true })).toBe("paused");
-	});
-
-	it("is read-only without edit access", () => {
-		expect(cardInteraction({ ...editable, canEditItems: false })).toBe(
-			"static",
-		);
 	});
 });

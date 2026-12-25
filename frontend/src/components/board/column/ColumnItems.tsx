@@ -7,11 +7,10 @@ import { useAtomValue } from "jotai";
 import { translations } from "@/i18n/translations";
 import { useBoard } from "@/lib/hooks/boardsStore";
 import { CardDensity } from "@/lib/types/workspaceSettings";
-import { cardInteraction } from "@/lib/utils/boardDrop";
 import { LocaleAtom } from "@/utils/jotai/Locale";
-import { useBoardMultiselect, useBoardSettings } from "../BoardSettings";
+import { useBoardSettings } from "../BoardSettings";
 import { KanbanCard } from "../card/KanbanCard";
-import { useIsBoardSearchOpen } from "../state/boardSearch";
+import { useCardInteraction } from "../state/cardInteraction";
 import { useVisibleItems } from "../state/visibleItems";
 import { ColumnMessage } from "./ColumnMessage";
 
@@ -34,14 +33,8 @@ export function ColumnItems({ boardId, provided, snapshot }: ColumnItemsProps) {
 
 	const board = useBoard(boardId);
 	const visibleItems = useVisibleItems(boardId);
-	const { canEditItems, cardDensity, stripedBoards } = useBoardSettings();
-	const multiselect = useBoardMultiselect();
-	const searchOpen = useIsBoardSearchOpen(boardId);
-	const interaction = cardInteraction({
-		multiselect,
-		searchOpen,
-		canEditItems,
-	});
+	const { cardDensity, stripedBoards } = useBoardSettings();
+	const interaction = useCardInteraction(boardId);
 	const boardColor = board?.boardColor.hexCode ?? "";
 
 	const itemCount = board?.items.length ?? 0;

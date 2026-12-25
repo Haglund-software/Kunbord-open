@@ -12,10 +12,8 @@ import type { Board } from "@/lib/types/board";
 import { SelectedWorkspaceIdAtom } from "@/lib/workspace/selectedWorkspace";
 import { queryKeys } from "@/queries";
 import { multiselectModeAtom } from "@/utils/jotai/Multiselect";
-import { openSearchAtom } from "./boardSearch";
 import {
 	noteGrabPointerAtom,
-	useBoardDropState,
 	useIsItemDragActive,
 	useIsTouchGrab,
 	useItemDragHandlers,
@@ -26,14 +24,7 @@ const access = vi.hoisted(() => ({ canEditItems: true }));
 
 vi.mock("@/api/items", () => ({ moveItem: vi.fn(async () => {}) }));
 
-vi.mock("../BoardSettings", async () => {
-	const { useAtomValue } = await import("jotai");
-	const { multiselectModeAtom } = await import("@/utils/jotai/Multiselect");
-	return {
-		useBoardSettings: () => access,
-		useBoardMultiselect: () => useAtomValue(multiselectModeAtom),
-	};
-});
+vi.mock("../BoardSettings", () => ({ useBoardSettings: () => access }));
 
 const WORKSPACE = "ws-1";
 
@@ -54,8 +45,6 @@ function renderDrag() {
 		() => ({
 			handlers: useItemDragHandlers(),
 			active: useIsItemDragActive(),
-			open: useBoardDropState("open"),
-			other: useBoardDropState("other"),
 		}),
 		{ wrapper },
 	);
@@ -101,25 +90,12 @@ afterEach(() => {
 });
 
 describe("item drag", () => {
-	it("marks the drag active on every board while a card is dragged", () => {
+	it("is active while a card is dragged", () => {
 		const { result } = renderDrag();
-		expect(result.current.other.isDragActive).toBe(false);
+		expect(result.current.active).toBe(false);
 
 		act(() => result.current.handlers.onDragStart());
-
 		expect(result.current.active).toBe(true);
-		expect(result.current.open.isDragActive).toBe(true);
-		expect(result.current.other.isDragActive).toBe(true);
-	});
-
-	it("pauses drops while a board's search is open or multiselect is on", () => {
-		const { result } = renderDrag();
-		act(() => store.set(openSearchAtom, "open"));
-		expect(result.current.open.paused).toBe(true);
-		expect(result.current.other.paused).toBe(false);
-
-		act(() => store.set(multiselectModeAtom, true));
-		expect(result.current.other.paused).toBe(true);
 	});
 
 	it("moves the card on drop and ends the drag", async () => {

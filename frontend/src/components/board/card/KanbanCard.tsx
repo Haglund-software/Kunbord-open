@@ -5,12 +5,12 @@ import type {
 import { Draggable } from "@hello-pangea/dnd";
 import { useSetAtom } from "jotai";
 import type { Item } from "@/lib/types/item";
-import type { CardInteraction } from "@/lib/utils/boardDrop";
 import {
 	toggleItemSelectionAtom,
 	useIsItemSelected,
 } from "@/utils/jotai/Multiselect";
 import { useBoardSettings } from "../BoardSettings";
+import type { CardInteraction } from "../state/cardInteraction";
 import { noteGrabPointerAtom } from "../state/itemDrag";
 import { KanbanCardContent } from "./KanbanCardContent";
 import { KanbanCardFrame } from "./KanbanCardFrame";
@@ -28,7 +28,7 @@ interface KanbanCardProps {
 	item: Item;
 	index: number;
 	color: string;
-	/** The same for every card on the board (see cardInteraction). */
+	/** The same for every card on the board (see useCardInteraction). */
 	interaction: CardInteraction;
 	striped: boolean;
 }

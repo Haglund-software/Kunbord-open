@@ -16,11 +16,9 @@ import {
 	useBoardMultiselect,
 	useBoardSettings,
 } from "@/components/board/BoardSettings";
-import {
-	useIsBoardSearchOpen,
-	useVisibleItems,
-} from "@/components/board/state/boardSearch";
+import { useIsBoardSearchOpen } from "@/components/board/state/boardSearch";
 import { noteGrabPointerAtom } from "@/components/board/state/itemDrag";
+import { useVisibleItems } from "@/components/board/state/visibleItems";
 import { ItemAssigneeChip } from "@/components/ui/board/AssigneePicker";
 import { STATIC_BOARD_COLORS } from "@/data/staticColors";
 import { translations } from "@/i18n/translations";

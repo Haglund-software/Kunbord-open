@@ -12,9 +12,9 @@ import {
 	closeSearchAtom,
 	openSearchAtom,
 	setSearchQueryAtom,
-	visibleItemsAtom,
 } from "./boardSearch";
 import { makeBoard } from "./testBoards";
+import { visibleItemsAtom } from "./visibleItems";
 
 const WORKSPACE = "ws-1";
 const key = queryKeys.boards(WORKSPACE);

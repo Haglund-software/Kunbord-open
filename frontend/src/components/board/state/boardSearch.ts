@@ -1,9 +1,8 @@
 import { atom, useAtomValue, useSetAtom } from "jotai";
 import { selectAtom } from "jotai/utils";
-import { boardAtom } from "@/lib/hooks/boardsStore";
 import { atomPerKey } from "@/lib/jotai/atomPerKey";
 import type { Item } from "@/lib/types/item";
-import { filterBoardItems } from "@/lib/utils/boardItemFilters";
+import { textMatcher } from "@/lib/utils/textMatcher";
 import { LocaleAtom } from "@/utils/jotai/Locale";
 
 // Each board's item search. Only the hooks and actions below read or change
@@ -52,22 +51,12 @@ export const clearSearchesAtom = atom(null, (get, set) => {
 	if (get(searchesAtom).size > 0) set(searchesAtom, new Map());
 });
 
-const NO_ITEMS: Array<Item> = [];
-
-/**
- * The board's items that match its search, or all of them while it has none.
- * Worked out once per change and shared by everything that shows the board.
- */
-export const visibleItemsAtom = atomPerKey((boardId) =>
+/** Tests an item against the board's search. Null while there is no query. */
+export const searchMatcherAtom = atomPerKey((boardId) =>
 	atom((get) => {
-		const items = get(boardAtom(boardId))?.items;
-		if (items === undefined) return NO_ITEMS;
-		const locale = get(LocaleAtom);
 		const query = get(queryAtom(boardId)) ?? "";
-		return filterBoardItems(items, {
-			normalizedSearch: query.trim().toLocaleLowerCase(locale),
-			locale,
-		});
+		const matches = textMatcher(query, get(LocaleAtom));
+		return matches && ((item: Item) => matches([item.name, item.description]));
 	}),
 );
 
@@ -99,9 +88,4 @@ export function useBoardSearch(boardId: string): BoardSearch {
 /** Whether the board's search box is open. Drags wait while it is. */
 export function useIsBoardSearchOpen(boardId: string): boolean {
 	return useAtomValue(searchOpenAtom(boardId));
-}
-
-/** See {@link visibleItemsAtom}. */
-export function useVisibleItems(boardId: string): Array<Item> {
-	return useAtomValue(visibleItemsAtom(boardId));
 }

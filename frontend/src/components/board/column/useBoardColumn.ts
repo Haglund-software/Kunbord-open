@@ -5,8 +5,9 @@ import {
 	useBoardSelection,
 } from "@/utils/jotai/Multiselect";
 import { useBoardMultiselect, useBoardSettings } from "../BoardSettings";
-import { useBoardSearch, useVisibleItems } from "../state/boardSearch";
+import { useBoardSearch } from "../state/boardSearch";
 import { useBoardDropState } from "../state/itemDrag";
+import { useVisibleItems } from "../state/visibleItems";
 
 /** What a board's column shows, worked out from the board and its state. */
 export function useBoardColumn(boardId: string) {

@@ -7,7 +7,8 @@ import type { ItemDrop } from "@/lib/utils/boardDrop";
 import { toItemMove } from "@/lib/utils/boardDrop";
 import { multiselectModeAtom } from "@/utils/jotai/Multiselect";
 import { useBoardMultiselect, useBoardSettings } from "../BoardSettings";
-import { useIsBoardSearchOpen, visibleItemsAtom } from "./boardSearch";
+import { useIsBoardSearchOpen } from "./boardSearch";
+import { visibleItemsAtom } from "./visibleItems";
 
 // The card being dragged between boards. The handlers write it without
 // subscribing the board grid, so starting or ending a drag re-renders the

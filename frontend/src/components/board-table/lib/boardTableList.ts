@@ -3,6 +3,7 @@ import type { Locale } from "@/i18n/ITranslations";
 import type { Board } from "@/lib/types/board";
 import type { Category } from "@/lib/types/category";
 import type { Item } from "@/lib/types/item";
+import { textMatcher } from "@/lib/utils/textMatcher";
 
 export type BoardTableSort = "board" | "name" | "priority";
 
@@ -69,16 +70,16 @@ export function filterBoardTableRows(
 	{ query, boardId }: { query: string; boardId: string },
 	locale: Locale,
 ): Array<BoardTableRow> {
-	const needle = query.trim().toLocaleLowerCase(locale);
+	const matches = textMatcher(query, locale);
 	return rows.filter((row) => {
 		if (boardId !== ALL_BOARDS && row.board.id !== boardId) return false;
-		if (!needle) return true;
-		return [
+		if (!matches) return true;
+		return matches([
 			row.item.name,
 			row.item.description,
 			row.board.name,
 			row.category?.name ?? "",
-		].some((value) => value.toLocaleLowerCase(locale).includes(needle));
+		]);
 	});
 }
 

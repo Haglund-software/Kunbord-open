@@ -10,6 +10,9 @@ namespace backend.Data;
 
 public class DataContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>, IDataProtectionKeyContext
 {
+    /// <summary>Rejects a readable email on an account.</summary>
+    public const string EmailEncryptedConstraint = "CK_AspNetUsers_Email_Encrypted";
+
     public DataContext(DbContextOptions options) : base(options)
     {
     }
@@ -54,6 +57,17 @@ public class DataContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>, ID
             .HasIndex(u => u.DisplayNameHash)
             .IsUnique();
 
+        // Ciphertext is longer than the address it holds, so Identity's 256 characters are not enough.
+        modelBuilder.Entity<User>()
+            .Property(u => u.Email)
+            .HasMaxLength(-1);
+
+        // Holds a hash of the email (EncryptedUserStore). Identity's own index is not unique.
+        modelBuilder.Entity<User>()
+            .HasIndex(u => u.NormalizedEmail)
+            .HasDatabaseName("EmailIndex")
+            .IsUnique();
+
         // Also rejects an account saved without a profile: an unset key or hash is empty, and an unset name is "".
         modelBuilder.Entity<User>()
             .ToTable(t =>
@@ -67,6 +81,11 @@ public class DataContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>, ID
                 t.HasCheckConstraint(
                     "CK_AspNetUsers_DisplayName_NotEmpty",
                     "\"DisplayName\" <> ''");
+                // Every email has an @, and neither base64 nor an id does: no address is ever stored readable.
+                t.HasCheckConstraint(
+                    EmailEncryptedConstraint,
+                    "strpos(\"Email\", '@') = 0 AND strpos(\"NormalizedEmail\", '@') = 0 "
+                    + "AND strpos(\"UserName\", '@') = 0 AND strpos(\"NormalizedUserName\", '@') = 0");
             });
 
         modelBuilder.Entity<User>()

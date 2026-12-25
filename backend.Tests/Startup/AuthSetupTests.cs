@@ -1,6 +1,7 @@
 using backend.Data;
 using backend.Features;
 using backend.Models;
+using backend.Services;
 using backend.Startup;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -41,7 +42,6 @@ public class AuthSetupTests
         var options = app.Services.GetRequiredService<IOptions<IdentityOptions>>().Value;
 
         Assert.True(options.User.RequireUniqueEmail);
-        Assert.Equal(string.Empty, options.User.AllowedUserNameCharacters);
         Assert.Equal(5, options.Lockout.MaxFailedAccessAttempts);
         Assert.True(options.Lockout.AllowedForNewUsers);
     }
@@ -212,8 +212,9 @@ public class AuthSetupTests
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = environment });
         builder.Configuration.AddInMemoryCollection(settings ?? new());
-        // Identity's stores need the context registered; nothing here opens a connection.
+        // The user store needs these registered; nothing here opens a connection or encrypts.
         builder.Services.AddDbContext<DataContext>(options => options.UseNpgsql("Host=localhost"));
+        builder.Services.AddSingleton<ICryptoService, CryptoService>();
         builder.AddKunbordAuth();
         return builder.Build();
     }

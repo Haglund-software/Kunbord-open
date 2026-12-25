@@ -76,6 +76,9 @@ jobs:
           curl -fsS --retry 10 --retry-delay 2 --retry-all-errors http://localhost/sign-in -o page.html
           # The frontend read its settings at startup.
           grep -q 'http://kunbord.test/og-image.png' page.html
+          # Both images know which release they are; without the build argument they would say "dev".
+          curl -fsS http://localhost/api/auth/config | jq -e --arg version "$KUNBORD_VERSION" '.version == $version'
+          docker compose exec -T frontend grep -rqF -e "\"$KUNBORD_VERSION\"" -e "\`$KUNBORD_VERSION\`" .output/public/assets
 
       - name: Show the logs
         if: failure()

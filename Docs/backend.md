@@ -43,7 +43,7 @@ Environment variables and user secrets use the same configuration keys; env vars
 | `Database:SslMode`        | `VerifyFull` for Neon; `Disable` for local Postgres |
 | `Database:ChannelBinding` | `Require` for Neon; `Disable` for local Postgres    |
 | `ENCRYPTION_MASTER_KEY_1` | 32-byte AES master key (base64) for `CryptoService` |
-| `ENCRYPTION_BLIND_INDEX_KEY` | 32-byte key (base64) for the username hashes |
+| `ENCRYPTION_BLIND_INDEX_KEY` | 32-byte key (base64) for the username and email hashes |
 
 Instead of the six `Database:*` connection keys, you can set `DATABASE_URL`
 (`postgresql://user:password@host:5432/database?sslmode=verify-full&channel_binding=require`). It wins when both are set.
@@ -95,12 +95,20 @@ Workspace content (names, descriptions, log payloads, notification names) is AES
 The first byte of `DataKey` is the version of the master key that wrapped it, so `DataKey` alone is useless without
 the matching `ENCRYPTION_MASTER_KEY_{n}`. New data keys are wrapped with the highest configured version.
 
-User profiles work the same way. The profile is on the account row: `AspNetUsers.DataKey` encrypts the username
-(`AspNetUsers.DisplayName`; Identity's own `UserName` column holds the email), always through `UserProfileCrypto`. Sign-up
-sets both, so every account has a username. An encrypted username never looks the same twice, so the unique index is on
-`AspNetUsers.DisplayNameHash`,
-an HMAC-SHA256 of the exact username keyed with `ENCRYPTION_BLIND_INDEX_KEY`. Usernames differing only in case stay
-different usernames.
+Accounts work the same way: `AspNetUsers.DataKey` encrypts the username (`DisplayName`), the email (`Email`) and
+Identity's tokens (`AspNetUserTokens.Value`, such as the new address while an email change waits for its confirmation).
+Identity's own `UserName` column holds the account's id.
+
+An encrypted value never looks the same twice, so uniqueness and lookups use a keyed hash next to it:
+
+- `DisplayNameHash` is an HMAC-SHA256 of the exact username, keyed with `ENCRYPTION_BLIND_INDEX_KEY`. Usernames
+  differing only in case stay different usernames.
+- `NormalizedEmail` is an HMAC-SHA256 of the uppercased email, so case doesn't matter when signing in. Its key is derived
+  from `ENCRYPTION_BLIND_INDEX_KEY`, so an email and a username with the same text get different hashes.
+
+Identity reads and writes emails and tokens through `EncryptedUserStore`, so `UserManager` takes and returns plain ones.
+`User.Email` itself is ciphertext: use `UserManager.GetEmailAsync`, or `UserProfileCrypto.DecryptEmail` in a query that
+selects only the columns it needs. A database constraint refuses an email that isn't encrypted.
 
 Decrypted content may be cached, but only in the process's memory: entries that hold it use `KeepInMemoryOnly()` so it
 never reaches Redis. A database constraint accepts nothing in a `DataKey` column but a wrapped key, and a replica that
@@ -110,16 +118,22 @@ lacks a master key some stored data key needs never becomes ready at `/api/healt
 
 1. Generate a new key and set it as the next version (e.g. `ENCRYPTION_MASTER_KEY_2`) next to the old one, then
    deploy. New workspaces and profiles now use version 2; existing ones keep working with version 1. Every running
-   instance needs the new key before any of them uses it, or the others cannot read data created in between.
+   instance needs the new key before any of them uses it, or the others cannot read data created in between. In
+   Compose, give it to both the `backend` and the `migrate` service.
 2. Re-wrap every data key once: `row.DataKey = crypto.RewrapDataKey(row.DataKey)` for every row in `Workspaces` and
    `AspNetUsers`, then save. Content is not re-encrypted.
 3. Wait at least an hour (data keys are cached for one hour), then remove the old key.
 
-### Changing the username hash key
+### Changing the hash key
 
-`ENCRYPTION_BLIND_INDEX_KEY` has no versions: set it once and keep it. Changing or losing it loses no data, but every
-`AspNetUsers.DisplayNameHash` must be recomputed from the decrypted username in one step, because a hash made with another
-key never matches, so duplicate usernames would slip through.
+`ENCRYPTION_BLIND_INDEX_KEY` has no versions: set it once and keep it. Losing it loses no data, because the hashes can be
+made again from the encrypted values. With another key no hash matches, so nobody can sign in and duplicate usernames
+slip through until they are.
+
+`migrate` does that: it compares every account's hashes with the configured key and recomputes the ones that differ. So
+stop the backend, set the new key, and run `migrate` before starting it again. Compose does this on `docker compose up -d`,
+and a host with `MIGRATE_ON_START=true` when it restarts. Nobody is signed out. If two accounts ended up with the same
+username or email in the meantime, one of them keeps its old hash and the log names it.
 
 ## Set secrets
 
@@ -153,14 +167,16 @@ Never commit `secrets.json` or paste real secrets into the repository.
 
 ## Run migrations
 
-From `backend/` (user secrets must include `DATABASE_URL` or the `Database:*` keys):
+From `backend/` (user secrets must include `DATABASE_URL` or the `Database:*` keys, and both encryption keys):
 
 ```bash
-dotnet ef database update
+dotnet run -- migrate
 ```
 
-Self-hosted installations have no EF tools, so the backend can do the same itself: `dotnet run -- migrate`, or
-`dotnet backend.dll migrate` in the Docker image. It applies the pending migrations and exits with 0, or 1 if one failed.
+It applies the pending migrations, does what SQL can't (encrypt data from before it was encrypted, and recompute hashes
+after a key change), and exits with 0, or 1 if something failed. `dotnet ef database update` applies only the
+migrations, which leaves accounts from version 0.0.3 and earlier unable to sign in until `migrate` has run. In the
+Docker image the command is `dotnet backend.dll migrate`.
 Compose runs it before every start, with nobody reading the migration first, so a released migration must be safe to run on
 a database with real data in it. Don't edit or squash migrations after they are released.
 
@@ -206,6 +222,9 @@ Accounts are ASP.NET Core Identity users in `AspNetUsers`. Every other table and
 - The first account to sign up becomes the instance's Owner, and everyone after it a Member
   (`Authorization/InstanceRoles.cs`). What someone may do in a workspace is separate, in `WorkspaceAccesses`.
 - The client gets its own id from `GET /api/auth/session` (`useCurrentUserId()`).
+- The session shows the account's email masked (`EmailMask`, such as `v****@example.com`). Only
+  `POST /api/auth/reveal-email`, behind the "Show full email" button in the Account settings, returns the whole address,
+  and only the caller's own. No response holds another user's email, masked or not.
 
 ## Code layout
 

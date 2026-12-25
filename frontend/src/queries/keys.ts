@@ -21,6 +21,8 @@ export const queryKeys = {
 	workspaceInvites: (workspaceId: Id) =>
 		["workspaceInvites", workspaceId] as const,
 	workspaceLogs: (workspaceId: Id) => ["workspaceLogs", workspaceId] as const,
+	/** The signed-in user's email setting in every shared workspace. */
+	emailNotifications: ["emailNotifications"] as const,
 
 	/** The browser's sign-in state; see lib/auth/session. */
 	session: ["session"] as const,

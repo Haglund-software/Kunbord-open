@@ -84,7 +84,7 @@ public class IdentityDatabaseTests(PostgresIntegrationFixture fixture)
         var users = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
         var existing = await CreateUserAsync(users);
 
-        var duplicate = NewUser(email: existing.Email);
+        var duplicate = NewUser(email: (await users.GetEmailAsync(existing))!.ToUpperInvariant());
         var result = await users.CreateAsync(duplicate, Password);
 
         Assert.False(result.Succeeded);
@@ -95,11 +95,11 @@ public class IdentityDatabaseTests(PostgresIntegrationFixture fixture)
     public async Task AnAccount_CannotBeSavedWithoutAProfile()
     {
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
-        var users = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
-        var email = $"identity_{Guid.NewGuid():N}@test.invalid";
+        var context = scope.ServiceProvider.GetRequiredService<DataContext>();
+        context.Users.Add(new User());
 
         var error = await Assert.ThrowsAsync<DbUpdateException>(
-            () => users.CreateAsync(new User { UserName = email, Email = email }, Password));
+            () => context.SaveChangesAsync(TestContext.Current.CancellationToken));
 
         var postgres = Assert.IsType<PostgresException>(error.InnerException);
         Assert.Equal(PostgresErrorCodes.CheckViolation, postgres.SqlState);
@@ -108,10 +108,12 @@ public class IdentityDatabaseTests(PostgresIntegrationFixture fixture)
     /// <summary>An account with a profile, as sign-up makes it.</summary>
     private User NewUser(string? email = null)
     {
-        email ??= $"identity_{Guid.NewGuid():N}@test.invalid";
-        var user = new User { UserName = $"identity_{Guid.NewGuid():N}@test.invalid", Email = email };
+        var user = new User();
         UserProfileCrypto.InitializeProfile(
-            user, $"identity_{Guid.NewGuid():N}", fixture.Factory.Services.GetRequiredService<ICryptoService>());
+            user,
+            $"identity_{Guid.NewGuid():N}",
+            email ?? $"identity_{Guid.NewGuid():N}@test.invalid",
+            fixture.Factory.Services.GetRequiredService<ICryptoService>());
         return user;
     }
 

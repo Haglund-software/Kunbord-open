@@ -33,14 +33,20 @@ Not in scope:
 
 ## What Kunbord protects, and what it doesn't
 
-- **Encryption at rest.** Workspace content (names, descriptions, activity log entries, notification text) and
-  usernames are encrypted with AES-256-GCM before they reach the database, with a separate key for each workspace and
-  user. Those keys are encrypted with `ENCRYPTION_MASTER_KEY_1`. A database dump or backup on its own is unreadable.
+- **Encryption at rest.** Workspace content (names, descriptions, activity log entries, notification text), usernames
+  and email addresses are encrypted with AES-256-GCM before they reach the database, with a separate key for each
+  workspace and user. Those keys are encrypted with `ENCRYPTION_MASTER_KEY_1`. Next to each username and email address is
+  a hash keyed with `ENCRYPTION_BLIND_INDEX_KEY`, which keeps them unique and lets sign-in find the account. A database
+  dump or backup on its own doesn't reveal any of it. Ids, dates, roles, priorities and settings are not encrypted.
+- **Older copies.** Version 0.0.3 and earlier stored email addresses unencrypted, so backups from then still hold them.
 - **Not end-to-end.** The server holds the master key, so whoever runs the installation, or anyone who gets into the
-  server, can read everything. Email addresses are stored unencrypted, because sign-in looks them up.
+  server, can read everything.
 - **Sign-in.** Passwords are hashed by ASP.NET Core Identity and must be at least 12 characters. Five wrong passwords
   lock an account for five minutes, and sign-in attempts are rate limited per IP address. The session cookie is
   HttpOnly and `SameSite=Strict`, and every write needs a header that another site can't send.
+- **Email addresses on screen.** The app shows people their own address masked until they press "Show full email", and
+  never shows anyone else's. This protects against someone seeing the screen, not against someone who has taken over
+  the session: they can ask for the address the same way.
 - **The proxy.** Caddy sends a strict Content-Security-Policy and rate limits each IP address. It only believes a
   forwarded client address from a proxy listed in `TRUSTED_PROXIES`.
 

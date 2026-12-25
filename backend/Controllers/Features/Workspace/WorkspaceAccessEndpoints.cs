@@ -243,6 +243,62 @@ public class WorkspaceAccessEndpoints : WorkspaceScopedController
     }
 
     /// <summary>
+    /// How often the caller is emailed about new notifications, for each shared workspace they are in. Private
+    /// workspaces have no notification emails, so they are not listed.
+    /// </summary>
+    [HttpGet("me/email-notifications")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<List<WorkspaceEmailNotificationsDto>>> GetMyEmailNotifications(
+        CancellationToken ct = default)
+    {
+        if (CurrentUserId is not Guid userId) return Unauthorized();
+
+        return Ok(await _workspaceQuery.GetEmailNotificationsAsync(userId, ct));
+    }
+
+    /// <summary>
+    /// Change how often the caller is emailed about new notifications in this workspace. Any member may, for themselves.
+    /// </summary>
+    [HttpPatch("me/email-notifications")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<EmailNotificationsDto>> PatchMyEmailNotifications(
+        [FromQuery] Guid workspaceId,
+        [FromBody] PatchEmailNotificationsRequest request,
+        CancellationToken ct = default)
+    {
+        if (request.Interval is not EmailNotificationInterval interval)
+            return BadRequest(new { error = "Interval is required." });
+
+        var auth = await AuthorizeAsync(workspaceId, WorkspaceCapability.View, ct);
+        if (!auth.Succeeded) return Reject(auth);
+        var member = auth.Member;
+
+        if (!member.IsShared)
+            return BadRequest(new { error = "Only shared workspaces have notification emails." });
+
+        await _workspaceQuery.EnsureWorkspaceOwnerAccessAsync(member, ct);
+
+        var mine = _context.WorkspaceAccesses.Where(wa => wa.WorkspaceId == workspaceId && wa.UserId == member.UserId);
+        var now = DateTime.UtcNow;
+        var updated = interval == EmailNotificationInterval.Off
+            ? await mine.ExecuteUpdateAsync(s => s
+                .SetProperty(wa => wa.EmailInterval, interval)
+                .SetProperty(wa => wa.LastNotificationEmailAt, (DateTime?)null), ct)
+            // Turning emails on starts the clock; changing the interval keeps it.
+            : await mine.ExecuteUpdateAsync(s => s
+                .SetProperty(wa => wa.EmailInterval, interval)
+                .SetProperty(wa => wa.LastNotificationEmailAt, wa => wa.LastNotificationEmailAt ?? now), ct);
+
+        return updated == 0
+            ? NotFound(new { error = "Workspace access not found." })
+            : Ok(new EmailNotificationsDto(interval));
+    }
+
+    /// <summary>
     /// A collaborator who leaves or is removed takes their unused invite links with them, so nobody joins on
     /// the word of someone no longer in the workspace. Redeemed ones stay as history. Tracked, so the caller's
     /// SaveChangesAsync deletes them with the access row.
@@ -267,6 +323,21 @@ public class WorkspaceAccessEndpoints : WorkspaceScopedController
         await _realtime.NotifyAsync(workspace.WorkspaceId, WorkspaceRealtimeTopic.Invites, SignalRConnectionIdToExclude);
         await _realtime.RemoveUserFromWorkspaceAsync(userId, workspace.WorkspaceId);
     }
+}
+
+public sealed record EmailNotificationsDto(EmailNotificationInterval Interval);
+
+/// <summary>The caller's own email setting in one shared workspace.</summary>
+public sealed record WorkspaceEmailNotificationsDto(
+    Guid WorkspaceId,
+    string WorkspaceName,
+    EmailNotificationInterval Interval);
+
+public class PatchEmailNotificationsRequest
+{
+    [Required]
+    [EnumDataType(typeof(EmailNotificationInterval))]
+    public EmailNotificationInterval? Interval { get; set; }
 }
 
 public class PatchWorkspaceAccessRequest

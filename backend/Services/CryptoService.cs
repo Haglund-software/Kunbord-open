@@ -33,6 +33,12 @@ public class CryptoService : ICryptoService
     /// <summary>Keys <see cref="HashUsername"/>. Not a master key: those change on rotation, and hashes must not.</summary>
     private readonly byte[] _blindIndexKey;
 
+    /// <summary>
+    /// Keys <see cref="HashEmail"/>. Derived from the blind index key: with that key itself, a username that is
+    /// somebody's email address would get the same hash as the email, and show who it belongs to.
+    /// </summary>
+    private readonly byte[] _emailIndexKey;
+
     public CryptoService(IConfiguration configuration)
     {
         // A wrapped key stores its version in one byte, so versions run from 1 to 255. Gaps are fine: after a
@@ -64,6 +70,9 @@ public class CryptoService : ICryptoService
         _blindIndexKey = Convert.FromBase64String(blindIndexKey);
         if (_blindIndexKey.Length != KeySize)
             throw new InvalidOperationException("ENCRYPTION_BLIND_INDEX_KEY must decode to exactly 32 bytes.");
+
+        _emailIndexKey = HKDF.DeriveKey(
+            HashAlgorithmName.SHA256, _blindIndexKey, KeySize, info: "Kunbord email index"u8.ToArray());
     }
 
     public bool HasMasterKey(byte version) => _masterKeys.ContainsKey(version);
@@ -72,6 +81,9 @@ public class CryptoService : ICryptoService
     // that someone holding only the database cannot test guesses against it.
     public byte[] HashUsername(string username) =>
         HMACSHA256.HashData(_blindIndexKey, Encoding.UTF8.GetBytes(username));
+
+    public string HashEmail(string normalizedEmail) =>
+        Convert.ToBase64String(HMACSHA256.HashData(_emailIndexKey, Encoding.UTF8.GetBytes(normalizedEmail)));
 
     public byte[] CreateDataKey() => Wrap(RandomNumberGenerator.GetBytes(KeySize));
 

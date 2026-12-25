@@ -32,6 +32,7 @@ public class AuthEndpoints(
     IOptions<IdentityOptions> identityOptions,
     ICryptoService crypto,
     UserQuery userQuery,
+    IConfiguration configuration,
     ILogger<AuthEndpoints> logger) : KunbordController
 {
     public const string SignInRateLimitPolicy = "auth-sign-in";
@@ -58,7 +59,9 @@ public class AuthEndpoints(
             NeedsOwner: !await HasOwnerAsync(ct),
             EmailEnabled: outbox.IsEnabled,
             EmailConfirmationRequired: identityOptions.Value.SignIn.RequireConfirmedEmail,
-            MinPasswordLength: AuthSetup.MinPasswordLength));
+            MinPasswordLength: AuthSetup.MinPasswordLength,
+            // Set in the image when it is built (Dockerfile).
+            Version: configuration["KUNBORD_VERSION"] is { Length: > 0 } version ? version : "dev"));
 
     [HttpGet("session")]
     [AllowAnonymous]
@@ -86,8 +89,8 @@ public class AuthEndpoints(
             return BadRequest(new { error = "Username is required.", code = "invalid_username" });
 
         var email = request.Email.Trim();
-        var user = new User { UserName = email, Email = email };
-        UserProfileCrypto.InitializeProfile(user, username, crypto);
+        var user = new User();
+        UserProfileCrypto.InitializeProfile(user, username, email, crypto);
         string role;
 
         await using (var transaction = await context.Database.BeginTransactionAsync(ct))
@@ -121,17 +124,14 @@ public class AuthEndpoints(
             if (!added.Succeeded)
                 throw new InvalidOperationException($"Could not give the new account the {role} role: {Describe(added)}");
 
-            await transaction.CommitAsync(ct);
+            // Never cancel a commit: the client going away must not leave its outcome unknown.
+            await transaction.CommitAsync(CancellationToken.None);
         }
 
         // The account exists from here on, so a client that disconnects must not leave it out of the cached list.
         await userQuery.InvalidateAllUsersAsync(CancellationToken.None);
 
-        if (outbox.IsEnabled)
-        {
-            var token = await users.GenerateEmailConfirmationTokenAsync(user);
-            outbox.Enqueue(emails.ConfirmEmail(email, user.Id, token, request.Language));
-        }
+        await QueueConfirmationAsync(user, email, request.Language);
 
         var confirmationRequired = identityOptions.Value.SignIn.RequireConfirmedEmail;
         if (!confirmationRequired)
@@ -159,13 +159,9 @@ public class AuthEndpoints(
             return InvalidCredentials();
         }
 
-        switch (await CheckPasswordAsync(user, request.Password))
-        {
-            case PasswordCheck.LockedOut:
-                return LockedOut();
-            case PasswordCheck.Wrong:
-                return InvalidCredentials();
-        }
+        var refused = await RefuseWrongPasswordAsync(user, request.Password, InvalidCredentials());
+        if (refused is not null)
+            return refused;
 
         // Checked only after the right password, so it does not tell strangers which accounts are unconfirmed.
         if (!await signIn.CanSignInAsync(user))
@@ -191,9 +187,7 @@ public class AuthEndpoints(
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> ConfirmEmail([FromBody] EmailTokenRequest request)
     {
-        var user = await users.FindByIdAsync(request.UserId.ToString());
-        var token = AuthEmails.DecodeToken(request.Code);
-        if (user is null || token is null)
+        if (await ReadLinkAsync(request) is not (User user, string token))
             return InvalidLink();
 
         var result = await users.ConfirmEmailAsync(user, token);
@@ -209,13 +203,47 @@ public class AuthEndpoints(
     public async Task<IActionResult> ResendConfirmation([FromBody] EmailLinkRequest request)
     {
         var user = await users.FindByEmailAsync(request.Email.Trim());
-        if (user?.Email is not null && !user.EmailConfirmed && outbox.IsEnabled)
-        {
-            var token = await users.GenerateEmailConfirmationTokenAsync(user);
-            outbox.Enqueue(emails.ConfirmEmail(user.Email, user.Id, token, request.Language));
-        }
+        if (user is not null && !user.EmailConfirmed && await users.GetEmailAsync(user) is string email)
+            await QueueConfirmationAsync(user, email, request.Language);
 
         return NoContent();
+    }
+
+    /// <summary>
+    /// Sends the signed-in account's confirmation link again. Takes no address, because the session only shows it masked.
+    /// </summary>
+    [HttpPost("resend-own-confirmation")]
+    [EnableRateLimiting(EmailRateLimitPolicy)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
+    public async Task<IActionResult> ResendOwnConfirmation([FromBody] OwnConfirmationRequest request)
+    {
+        var user = await CurrentAccountAsync();
+        if (user is null)
+            return Unauthorized();
+
+        if (!user.EmailConfirmed && await users.GetEmailAsync(user) is string email)
+            await QueueConfirmationAsync(user, email, request.Language);
+
+        return NoContent();
+    }
+
+    /// <summary>
+    /// The signed-in account's whole email address, for the "show" button in the settings. A POST, so that it is never
+    /// cached and needs the header every write does.
+    /// </summary>
+    [HttpPost("reveal-email")]
+    [EnableRateLimiting(SignInRateLimitPolicy)]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
+    public async Task<ActionResult<RevealedEmailDto>> RevealEmail()
+    {
+        var user = await CurrentAccountAsync();
+        return user is not null && await users.GetEmailAsync(user) is string email
+            ? Ok(new RevealedEmailDto(email))
+            : Unauthorized();
     }
 
     /// <summary>Emails a password reset link. Always 204, so it does not tell whether the email has an account.</summary>
@@ -229,12 +257,13 @@ public class AuthEndpoints(
         var user = await users.FindByEmailAsync(request.Email.Trim());
         // An unconfirmed address may not belong to the account's owner, so it gets no reset link while confirming is
         // required.
-        if (user?.Email is not null
+        if (user is not null
             && outbox.IsEnabled
-            && (user.EmailConfirmed || !identityOptions.Value.SignIn.RequireConfirmedEmail))
+            && (user.EmailConfirmed || !identityOptions.Value.SignIn.RequireConfirmedEmail)
+            && await users.GetEmailAsync(user) is string email)
         {
             var token = await users.GeneratePasswordResetTokenAsync(user);
-            outbox.Enqueue(emails.ResetPassword(user.Email, user.Id, token, request.Language));
+            outbox.Enqueue(emails.ResetPassword(email, user.Id, token, request.Language));
         }
 
         return NoContent();
@@ -247,9 +276,7 @@ public class AuthEndpoints(
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordRequest request)
     {
-        var user = await users.FindByIdAsync(request.UserId.ToString());
-        var token = AuthEmails.DecodeToken(request.Code);
-        if (user is null || token is null)
+        if (await ReadLinkAsync(request) is not (User user, string token))
             return InvalidLink();
 
         var result = await users.ResetPasswordAsync(user, token, request.NewPassword);
@@ -277,7 +304,7 @@ public class AuthEndpoints(
         if (user is null)
             return Unauthorized();
 
-        var refused = await RefuseWrongPasswordAsync(user, request.CurrentPassword);
+        var refused = await RefuseWrongPasswordAsync(user, request.CurrentPassword, WrongPassword());
         if (refused is not null)
             return refused;
 
@@ -306,12 +333,12 @@ public class AuthEndpoints(
         if (user is null)
             return Unauthorized();
 
-        var refused = await RefuseWrongPasswordAsync(user, request.Password);
+        var refused = await RefuseWrongPasswordAsync(user, request.Password, WrongPassword());
         if (refused is not null)
             return refused;
 
         var newEmail = request.NewEmail.Trim();
-        if (users.NormalizeEmail(newEmail) == user.NormalizedEmail)
+        if (users.NormalizeEmail(newEmail) == users.NormalizeEmail(await users.GetEmailAsync(user)))
             return BadRequest(new { error = "That is already your email address.", code = "email_unchanged" });
         if (await users.FindByEmailAsync(newEmail) is not null)
             return EmailTaken();
@@ -328,7 +355,7 @@ public class AuthEndpoints(
             return Ok(new ChangeEmailResponse(ConfirmationSent: true));
         }
 
-        var changed = await SetEmailAndUserNameAsync(user, newEmail, emailToken: null, ct);
+        var changed = await SetEmailAsync(user, newEmail, emailToken: null, ct);
         if (changed.Failure is not null)
             return changed.Failure;
 
@@ -344,16 +371,14 @@ public class AuthEndpoints(
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> ConfirmEmailChange([FromBody] EmailTokenRequest request, CancellationToken ct = default)
     {
-        var user = await users.FindByIdAsync(request.UserId.ToString());
-        var token = AuthEmails.DecodeToken(request.Code);
-        if (user is null || token is null)
+        if (await ReadLinkAsync(request) is not (User user, string token))
             return InvalidLink();
 
         var newEmail = await users.GetAuthenticationTokenAsync(user, PendingEmailProvider, PendingEmailName);
         if (newEmail is null)
             return InvalidLink();
 
-        var changed = await SetEmailAndUserNameAsync(user, newEmail, token, ct);
+        var changed = await SetEmailAsync(user, newEmail, token, ct);
         if (changed.Failure is not null)
             return changed.Failure;
 
@@ -364,16 +389,15 @@ public class AuthEndpoints(
     }
 
     /// <summary>
-    /// Sets the email and the user name (which is the email) together, in one Serializable transaction, and clears the
-    /// pending change. With a token, it must be the change-email token for <paramref name="newEmail"/>, and the email
-    /// then counts as confirmed.
+    /// Sets the email and clears the pending change, in one Serializable transaction. With a token, it must be the
+    /// change-email token for <paramref name="newEmail"/>, and the email then counts as confirmed.
     /// </summary>
     /// <returns>
     /// The account as saved, or the error to answer with. Use the returned account from then on, not
     /// <paramref name="user"/>: a retry reloads the account, so <paramref name="user"/> may hold the values of an
     /// attempt that was rolled back.
     /// </returns>
-    private async Task<TxOutcome<User>> SetEmailAndUserNameAsync(
+    private async Task<TxOutcome<User>> SetEmailAsync(
         User user, string newEmail, string? emailToken, CancellationToken ct)
     {
         var outcome = await SerializableTransaction.RunAsync(context, logger, "Change email", async () =>
@@ -391,14 +415,11 @@ public class AuthEndpoints(
                 ? await users.SetEmailAsync(account, newEmail)
                 : await users.ChangeEmailAsync(account, newEmail, emailToken);
             if (result.Succeeded)
-                result = await users.SetUserNameAsync(account, newEmail);
-            if (result.Succeeded)
                 result = await users.RemoveAuthenticationTokenAsync(account, PendingEmailProvider, PendingEmailName);
 
             if (HasError(result, nameof(IdentityErrorDescriber.InvalidToken)))
                 return TxOutcome<User>.Fail(InvalidLink());
-            if (HasError(result, nameof(IdentityErrorDescriber.DuplicateEmail))
-                || HasError(result, nameof(IdentityErrorDescriber.DuplicateUserName)))
+            if (HasError(result, nameof(IdentityErrorDescriber.DuplicateEmail)))
                 return TxOutcome<User>.Fail(EmailTaken());
             if (!result.Succeeded)
                 return TxOutcome<User>.Fail(IdentityErrors(result, "email_change_failed"));
@@ -436,18 +457,47 @@ public class AuthEndpoints(
             return PasswordCheck.Right;
         }
 
-        await users.AccessFailedAsync(user);
+        // Counting fails when another request changed the account first: reload it and count again.
+        for (var attempt = 0; attempt < 5 && !await users.IsLockedOutAsync(user); attempt++)
+        {
+            var counted = await users.AccessFailedAsync(user);
+            if (counted.Succeeded)
+                break;
+            await context.Entry(user).ReloadAsync();
+        }
+
         return await users.IsLockedOutAsync(user) ? PasswordCheck.LockedOut : PasswordCheck.Wrong;
     }
 
-    /// <summary>For a signed-in account confirming a change with its password: null when it is right.</summary>
-    private async Task<ActionResult?> RefuseWrongPasswordAsync(User user, string password) =>
+    /// <summary>
+    /// Null when the password is right; otherwise <paramref name="wrong"/>, or the lockout answer when the account is
+    /// locked.
+    /// </summary>
+    private async Task<ActionResult?> RefuseWrongPasswordAsync(User user, string password, ActionResult wrong) =>
         await CheckPasswordAsync(user, password) switch
         {
             PasswordCheck.Right => null,
             PasswordCheck.LockedOut => LockedOut(),
-            _ => BadRequest(new { error = "Wrong password.", code = "wrong_password" }),
+            _ => wrong,
         };
+
+    /// <summary>The account and the decoded token from an email link; null when either is missing or malformed.</summary>
+    private async Task<(User User, string Token)?> ReadLinkAsync(EmailTokenRequest request)
+    {
+        var user = await users.FindByIdAsync(request.UserId.ToString());
+        var token = AuthEmails.DecodeToken(request.Code);
+        return user is null || token is null ? null : (user, token);
+    }
+
+    /// <summary>Queues the link that confirms <paramref name="email"/>. Does nothing when email is off.</summary>
+    private async Task QueueConfirmationAsync(User user, string email, WorkspaceLocale language)
+    {
+        if (!outbox.IsEnabled)
+            return;
+
+        var token = await users.GenerateEmailConfirmationTokenAsync(user);
+        outbox.Enqueue(emails.ConfirmEmail(email, user.Id, token, language));
+    }
 
     /// <summary>Null when sign-up is allowed for an instance that already has its Owner.</summary>
     private async Task<ActionResult?> RefuseRegistrationAsync(RegisterRequest request, CancellationToken ct) =>
@@ -495,7 +545,7 @@ public class AuthEndpoints(
         new(
             SignedIn: true,
             UserId: user.Id,
-            Email: user.Email,
+            MaskedEmail: await users.GetEmailAsync(user) is string email ? EmailMask.Mask(email) : null,
             EmailConfirmed: user.EmailConfirmed,
             Role: (await users.GetRolesAsync(user)).FirstOrDefault());
 
@@ -508,6 +558,9 @@ public class AuthEndpoints(
 
     private BadRequestObjectResult InvalidCredentials() =>
         BadRequest(new { error = "Wrong email or password.", code = "invalid_credentials" });
+
+    private BadRequestObjectResult WrongPassword() =>
+        BadRequest(new { error = "Wrong password.", code = "wrong_password" });
 
     private BadRequestObjectResult InvalidLink() =>
         BadRequest(new { error = "This link is invalid or has expired.", code = "invalid_link" });

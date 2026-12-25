@@ -10,9 +10,11 @@ import { Provider as JotaiProvider } from "jotai";
 import { useTheme } from "next-themes";
 import type { ReactNode } from "react";
 import { lazy, Suspense, useEffect, useLayoutEffect } from "react";
+import { AppUpdateNotice } from "@/components/ui/common/AppUpdateNotice";
 import { Provider } from "@/components/ui/common/provider";
 import { Toaster } from "@/components/ui/common/toaster";
 import { RUNTIME_CONFIG, RUNTIME_CONFIG_META_NAME } from "@/config/runtime";
+import { AuthConfigSync } from "@/lib/auth/AuthConfigSync";
 import { SignOutCleanup } from "@/lib/auth/signOutCleanup";
 import appCss from "@/styles/global.css?url";
 import {
@@ -139,10 +141,12 @@ function RootComponent() {
 			<JotaiProvider store={store}>
 				<ThemeColorMetaSync />
 				<SignOutCleanup />
+				<AuthConfigSync />
 				<Outlet />
 
 				{/* Here, not in _app, so the public pages get it too. */}
 				<Toaster />
+				<AppUpdateNotice />
 				{import.meta.env.DEV && (
 					<Suspense fallback={null}>
 						<DevTools />

@@ -34,4 +34,9 @@ EXPOSE 4475
 
 COPY --from=build /app/publish .
 
+# The release this image is, from its tag. The app returns it from /api/auth/config. Last, so that a new version reuses
+# the layers above.
+ARG KUNBORD_VERSION=dev
+ENV KUNBORD_VERSION=${KUNBORD_VERSION}
+
 ENTRYPOINT ["dotnet", "backend.dll"]

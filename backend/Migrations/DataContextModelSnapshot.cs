@@ -16,7 +16,7 @@ partial class DataContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261216111531_InitialCreate";
+    public override string LastMigrationId => "20261224220121_EncryptEmails";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -590,8 +590,8 @@ partial class DataContextModelSnapshot : ModelSnapshot
                     .HasColumnType("bytea");
 
                 b.Property<string>("Email")
-                    .HasMaxLength(256)
-                    .HasColumnType("character varying(256)");
+                    .HasMaxLength(-1)
+                    .HasColumnType("text");
 
                 b.Property<bool>("EmailConfirmed")
                     .HasColumnType("boolean");
@@ -637,6 +637,7 @@ partial class DataContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.HasIndex("NormalizedEmail")
+                    .IsUnique()
                     .HasDatabaseName("EmailIndex");
 
                 b.HasIndex("NormalizedUserName")
@@ -650,6 +651,8 @@ partial class DataContextModelSnapshot : ModelSnapshot
                         t.HasCheckConstraint("CK_AspNetUsers_DisplayNameHash_Length", "octet_length(\"DisplayNameHash\") = 32");
 
                         t.HasCheckConstraint("CK_AspNetUsers_DisplayName_NotEmpty", "\"DisplayName\" <> ''");
+
+                        t.HasCheckConstraint("CK_AspNetUsers_Email_Encrypted", "strpos(\"Email\", '@') = 0 AND strpos(\"NormalizedEmail\", '@') = 0 AND strpos(\"UserName\", '@') = 0 AND strpos(\"NormalizedUserName\", '@') = 0");
                     });
             });
 
@@ -755,10 +758,16 @@ partial class DataContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("WorkspaceId")
                     .HasColumnType("uuid");
 
+                b.Property<short>("EmailInterval")
+                    .HasColumnType("smallint");
+
                 b.Property<DateTime>("JoinedAt")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("timestamp with time zone")
                     .HasDefaultValueSql("now()");
+
+                b.Property<DateTime?>("LastNotificationEmailAt")
+                    .HasColumnType("timestamp with time zone");
 
                 b.Property<int>("Permission")
                     .HasColumnType("integer");

@@ -124,6 +124,17 @@ public class CryptoServiceTests
         Assert.Equal(Create(("1", Key1)).HashUsername("alice"), Create(("2", Key2)).HashUsername("alice"));
     }
 
+    [Fact]
+    public void HashEmail_IsNotTheHashOfTheSameUsername()
+    {
+        // Someone's username can be somebody's email address. Equal hashes would show whose it is.
+        var crypto = Create(("1", Key1));
+
+        Assert.Equal(crypto.HashEmail("ALICE@EXAMPLE.COM"), crypto.HashEmail("ALICE@EXAMPLE.COM"));
+        Assert.NotEqual(
+            Convert.ToBase64String(crypto.HashUsername("ALICE@EXAMPLE.COM")), crypto.HashEmail("ALICE@EXAMPLE.COM"));
+    }
+
     private static CryptoService Create(params (string Version, string Key)[] keys) =>
         new(new ConfigurationBuilder()
             .AddInMemoryCollection(keys.ToDictionary(k => $"ENCRYPTION_MASTER_KEY_{k.Version}", k => (string?)k.Key))

@@ -140,6 +140,12 @@ export const no: ITranslations = {
 		toasts: {
 			errorRollbackDescription: "Den siste endringen din ble angret.",
 		},
+		appUpdate: {
+			title: "Kunbord er oppdatert",
+			description: (version: string) =>
+				`Last inn siden på nytt for å bruke versjon ${version}.`,
+			reload: "Last inn på nytt",
+		},
 	},
 	settings: {
 		layout: {
@@ -204,6 +210,8 @@ export const no: ITranslations = {
 			email: {
 				title: "E-post",
 				current: "Du logger inn med",
+				reveal: "Vis hele e-posten",
+				hide: "Skjul e-posten",
 				unconfirmed: "Ikke bekreftet",
 				resendConfirmation: "Send bekreftelseslenken på nytt",
 				confirmationResent: "Sendt. Sjekk innboksen din.",
@@ -310,6 +318,27 @@ export const no: ITranslations = {
 				system: "System",
 				light: "Lys",
 				dark: "Mørk",
+			},
+			emailNotifications: {
+				title: "E-postvarsler",
+				description:
+					"Hvor ofte du får e-post om nye varsler i hvert delte arbeidsområde. Bare du ser dette valget.",
+				loading: "Laster e-postvarsler…",
+				loadFailed: "Kunne ikke laste e-postvarsler.",
+				empty:
+					"Du er ikke med i noen delte arbeidsområder. Private arbeidsområder har ingen varsler å sende på e-post.",
+				sentTo: "E-post sendes til",
+				selectAriaLabel: (workspaceName: string) =>
+					`E-postvarsler for ${workspaceName}`,
+				intervals: {
+					off: "Av",
+					hourly: "Hver time",
+					sixHours: "Hver 6. time",
+					daily: "Daglig",
+					threeDays: "Hver 3. dag",
+					weekly: "Ukentlig",
+					monthly: "Hver 30. dag",
+				},
 			},
 		},
 		board: {

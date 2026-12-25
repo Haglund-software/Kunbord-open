@@ -23,8 +23,8 @@
 
 ## Features
 
-- **Encrypted at rest:** workspace content and usernames are encrypted before they reach the database. See
-  [what that protects, and what it doesn't](SECURITY.md#what-kunbord-protects-and-what-it-doesnt).
+- **Encrypted at rest:** workspace content, usernames and email addresses are encrypted before they reach the database.
+  See [what that protects, and what it doesn't](SECURITY.md#what-kunbord-protects-and-what-it-doesnt).
 - **Shared workspaces:** invite people with single-use links and choose what each of them can do.
 - **Live updates:** changes show up for everyone right away.
 - **Organised work:** drag and drop, priorities, categories, assignees and an archive.
@@ -51,6 +51,13 @@ docker compose up -d
 
 Open http://localhost and create the first account, which becomes the owner. The
 [setup guide](Docs/docker-compose.md) covers the database, email, HTTPS and updates.
+
+## Deploy on Railway
+
+[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/kunbord)
+
+The template sets up Kunbord and its database. See the
+[Railway guide](https://www.kunbord.com/en/docs/self-hosting/railway) for the details.
 
 ## Development
 

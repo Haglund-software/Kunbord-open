@@ -70,6 +70,29 @@ public sealed class WorkspaceQuery(
             .Select(userId => InvalidateWorkspacesAsync(userId, ct)));
     }
 
+    /// <summary>
+    /// How often this user is emailed, for each shared workspace they are in. The names and the order come from the
+    /// cached workspace list. The intervals are not cached, so changing one needs no invalidation.
+    /// </summary>
+    public async Task<List<WorkspaceEmailNotificationsDto>> GetEmailNotificationsAsync(
+        Guid userId,
+        CancellationToken ct = default)
+    {
+        var workspaces = await GetWorkspacesAsync(userId, ct);
+        var intervals = await _db.FetchEmailIntervalsFromDbAsync(userId, ct);
+
+        return
+        [
+            .. workspaces
+                .Where(w => w.Publicity == WorkspacePublicity.Shared)
+                .Select(w => new WorkspaceEmailNotificationsDto(
+                    w.Id,
+                    w.Name,
+                    // An owner can lack an access row until something creates it. Emails are off until then.
+                    intervals.GetValueOrDefault(w.Id, EmailNotificationInterval.Off)))
+        ];
+    }
+
     // ---- Access list and membership, per workspace ----
 
     public async Task<List<WorkspaceAccessDto>> GetWorkspaceAccessListAsync(
@@ -251,6 +274,15 @@ public sealed class WorkspaceQuery(
                 })
             ];
         }
+
+        public async Task<Dictionary<Guid, EmailNotificationInterval>> FetchEmailIntervalsFromDbAsync(
+            Guid userId,
+            CancellationToken ct) =>
+            await context.WorkspaceAccesses
+                .AsNoTracking()
+                .Where(wa => wa.UserId == userId)
+                .Select(wa => new { wa.WorkspaceId, wa.EmailInterval })
+                .ToDictionaryAsync(wa => wa.WorkspaceId, wa => wa.EmailInterval, ct);
 
         public async Task<List<Guid>> GetWorkspaceMemberUserIdsAsync(Guid workspaceId, CancellationToken ct) =>
             await context.WorkspaceAccesses

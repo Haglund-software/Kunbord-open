@@ -28,6 +28,10 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
       DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in .env, see Docs/docker-compose.md}
+      # The same keys as the backend: this also encrypts data from before it was encrypted, and recomputes the username
+      # and email hashes when ENCRYPTION_BLIND_INDEX_KEY has changed.
+      ENCRYPTION_MASTER_KEY_1: ${ENCRYPTION_MASTER_KEY_1}
+      ENCRYPTION_BLIND_INDEX_KEY: ${ENCRYPTION_BLIND_INDEX_KEY}
       # Not used here, but the app won't start without it outside Development.
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-${PUBLIC_URL:-http://localhost}}
     extra_hosts:

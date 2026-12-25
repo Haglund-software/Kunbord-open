@@ -1,14 +1,15 @@
 using backend.Data;
+using backend.Services;
 using Microsoft.EntityFrameworkCore;
 
 namespace backend.Startup;
 
 /// <summary>
-/// <c>dotnet backend.dll migrate</c>: applies the pending EF migrations and exits without serving requests. Compose
-/// runs it as its own container before the backend starts, so one process migrates however many replicas there are.
-/// A host without such a step, such as Railway, sets <see cref="OnStartSettingName"/> on its one backend instead.
-/// A later step that needs the app's own code, such as filling an encrypted column, belongs here too: SQL in a
-/// migration can't encrypt.
+/// <c>dotnet backend.dll migrate</c>: applies the pending EF migrations, brings the encrypted columns up to date
+/// (<see cref="AccountEncryption"/>) and exits without serving requests. Compose runs it as its own container before
+/// the backend starts, so one process migrates however many replicas there are. A host without such a step, such as
+/// Railway, sets <see cref="OnStartSettingName"/> on its one backend instead. A later step that needs the app's own
+/// code, such as filling an encrypted column, belongs here too: SQL in a migration can't encrypt.
 /// </summary>
 public static class MigrateCommand
 {
@@ -32,8 +33,16 @@ public static class MigrateCommand
         try
         {
             await using var scope = services.CreateAsyncScope();
-            var database = scope.ServiceProvider.GetRequiredService<DataContext>().Database;
+            // The keys come first: this throws when one is not set, and the check below when one is wrong. Nothing has
+            // changed then, so the old version still works.
+            var crypto = scope.ServiceProvider.GetRequiredService<ICryptoService>();
+            var context = scope.ServiceProvider.GetRequiredService<DataContext>();
+            var database = context.Database;
             database.SetCommandTimeout(CommandTimeout);
+
+            // A new database has no accounts yet, nor the table for them.
+            if ((await database.GetAppliedMigrationsAsync(ct)).Any())
+                await AccountEncryption.CheckMasterKeysAsync(context, crypto, logger, ct);
 
             var pending = (await database.GetPendingMigrationsAsync(ct)).ToList();
             if (pending.Count > 0)
@@ -41,6 +50,7 @@ public static class MigrateCommand
 
             // Also when none are pending: it fails if the model has changes that no migration covers.
             await database.MigrateAsync(ct);
+            await AccountEncryption.RunAsync(context, crypto, logger, ct);
             logger.LogInformation("The database is up to date");
             return 0;
         }

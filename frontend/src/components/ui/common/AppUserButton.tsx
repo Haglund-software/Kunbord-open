@@ -24,7 +24,7 @@ export function AppUserButton() {
 	const { isSignedIn, session } = useAuth();
 	const { data: userInfo } = useQuery(userInfoQuery(isSignedIn === true));
 	const signOut = useSignOut();
-	const email = session?.email ?? "";
+	const maskedEmail = session?.maskedEmail ?? "";
 	const username = userInfo?.username.trim() ?? "";
 
 	// The menu items open settings at once, so warm its chunk up front.
@@ -52,7 +52,7 @@ export function AppUserButton() {
 					aria-label={tAccount.userMenuLabel}
 				>
 					<CollaboratorAvatar
-						name={username || email}
+						name={username || maskedEmail}
 						avatarUrl={undefined}
 						hexCode={userInfo?.avatarColor?.hexCode}
 						size="sm"
@@ -69,7 +69,7 @@ export function AppUserButton() {
 								</Text>
 							) : null}
 							<Text fontSize="sm" color="fg.muted" lineClamp={1}>
-								{email}
+								{maskedEmail}
 							</Text>
 						</Box>
 						<Menu.Separator />

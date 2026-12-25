@@ -36,7 +36,7 @@ Migrations that add a job function grant it to `kunbord_jobs` themselves when th
 
 ## Run locally
 
-After `dotnet ef database update` in `backend/`. Locally the migration user can call the functions directly:
+After `dotnet run -- migrate` in `backend/`. Locally the migration user can call the functions directly:
 
 ```bash
 JOBS_DATABASE_URL="Host=localhost;Port=5432;Database=kunbord;Username=admin;Password=..." dotnet run --project jobs -- purge-logs

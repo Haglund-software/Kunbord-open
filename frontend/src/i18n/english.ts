@@ -140,6 +140,11 @@ export const en: ITranslations = {
 		toasts: {
 			errorRollbackDescription: "Your last change was undone.",
 		},
+		appUpdate: {
+			title: "Kunbord was updated",
+			description: (version: string) => `Reload to use version ${version}.`,
+			reload: "Reload",
+		},
 	},
 	settings: {
 		layout: {
@@ -204,6 +209,8 @@ export const en: ITranslations = {
 			email: {
 				title: "Email",
 				current: "You sign in with",
+				reveal: "Show full email",
+				hide: "Hide email",
 				unconfirmed: "Not confirmed",
 				resendConfirmation: "Send the confirmation link again",
 				confirmationResent: "Sent. Check your inbox.",
@@ -310,6 +317,27 @@ export const en: ITranslations = {
 				system: "System",
 				light: "Light",
 				dark: "Dark",
+			},
+			emailNotifications: {
+				title: "Email notifications",
+				description:
+					"How often you get an email about new notifications in each shared workspace. Only you see this choice.",
+				loading: "Loading email notifications…",
+				loadFailed: "Could not load email notifications.",
+				empty:
+					"You are not in any shared workspaces. Private workspaces have no notifications to email.",
+				sentTo: "Emails go to",
+				selectAriaLabel: (workspaceName: string) =>
+					`Email notifications for ${workspaceName}`,
+				intervals: {
+					off: "Off",
+					hourly: "Every hour",
+					sixHours: "Every 6 hours",
+					daily: "Daily",
+					threeDays: "Every 3 days",
+					weekly: "Weekly",
+					monthly: "Every 30 days",
+				},
 			},
 		},
 		board: {

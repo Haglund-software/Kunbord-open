@@ -7,7 +7,7 @@ import {
 	Stack,
 	Text,
 } from "@chakra-ui/react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useAtomValue } from "jotai";
 import { useState } from "react";
@@ -26,7 +26,7 @@ import { authErrorMessage, readAuthError } from "@/lib/auth/authErrors";
 import { safeRedirectPath } from "@/lib/auth/authPaths";
 import { validateRedirectSearch } from "@/lib/auth/authSearch";
 import { sessionQuery, useAuth } from "@/lib/auth/session";
-import { authConfigQuery } from "@/queries";
+import { authConfigAtom, emailEnabledAtom } from "@/utils/jotai/AuthConfig";
 import { LocaleAtom } from "@/utils/jotai/Locale";
 import { authPageMeta } from "@/utils/siteSeo";
 
@@ -46,7 +46,8 @@ function SignInPage() {
 	const { redirect_url } = Route.useSearch();
 	const { isLoaded, isSignedIn } = useAuth();
 	const queryClient = useQueryClient();
-	const { data: config } = useQuery(authConfigQuery);
+	const config = useAtomValue(authConfigAtom);
+	const emailEnabled = useAtomValue(emailEnabledAtom);
 	const [email, setEmail] = useState("");
 	const [password, setPassword] = useState("");
 	const [errorCode, setErrorCode] = useState<string | null>(null);
@@ -105,7 +106,7 @@ function SignInPage() {
 					{errorCode ? (
 						<AuthAlert status="error">
 							<Text>{signInErrorMessage(errorCode, t)}</Text>
-							{errorCode === "email_not_confirmed" && config?.emailEnabled ? (
+							{errorCode === "email_not_confirmed" && emailEnabled ? (
 								resend.isSuccess ? (
 									<Text mt="1">{t.signIn.confirmationResent}</Text>
 								) : (
@@ -137,7 +138,7 @@ function SignInPage() {
 					<Field.Root required>
 						<HStack justify="space-between" w="full">
 							<Field.Label>{t.password}</Field.Label>
-							{config?.emailEnabled ? (
+							{emailEnabled ? (
 								<ChakraLink asChild fontSize="sm" color="fg.muted">
 									<Link to="/forgot-password">{t.signIn.forgotPassword}</Link>
 								</ChakraLink>

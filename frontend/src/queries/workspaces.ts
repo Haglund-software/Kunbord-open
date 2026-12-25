@@ -2,7 +2,11 @@ import type { QueryClient } from "@tanstack/react-query";
 import { mutationOptions, queryOptions } from "@tanstack/react-query";
 import { getWorkspaceInvites, joinWorkspaceInvite } from "@/api/invites";
 import { getWorkspaceSettings } from "@/api/workspaceSettings";
-import { getUserWorkspaces, getWorkspaceAccessList } from "@/api/workspaces";
+import {
+	getEmailNotifications,
+	getUserWorkspaces,
+	getWorkspaceAccessList,
+} from "@/api/workspaces";
 import type { Workspace } from "@/lib/types/workspace";
 import type { JoinWorkspaceInviteRequest } from "@/lib/types/workspaceInvite";
 import { queryKeys } from "./keys";
@@ -52,6 +56,17 @@ export const workspaceInvitesQuery = (
 		enabled: enabled && !!workspaceId,
 		staleTime: ACCESS_LIST_STALE_MS,
 		retry: 3,
+	});
+
+/**
+ * Always stale, so opening the settings lists workspaces that were just shared, joined or renamed: those changes
+ * only refresh the workspace list.
+ */
+export const emailNotificationsQuery = (enabled: boolean) =>
+	queryOptions({
+		queryKey: queryKeys.emailNotifications,
+		queryFn: getEmailNotifications,
+		enabled,
 	});
 
 export const joinWorkspaceInviteMutation = () =>

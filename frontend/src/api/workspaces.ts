@@ -1,6 +1,8 @@
 import type { Workspace, WorkspacePublicity } from "@/lib/types/workspace";
 import type {
+	EmailInterval,
 	WorkspaceAccess,
+	WorkspaceEmailNotifications,
 	WorkspacePermission,
 } from "@/lib/types/workspaceAccess";
 import { api, ignoringNotFound } from "./client";
@@ -73,3 +75,20 @@ export const updateWorkspaceAccess = (
 			json: { permission },
 		})
 		.json<WorkspaceAccess>();
+
+/** The signed-in user's own email setting in each shared workspace they are in. */
+export const getEmailNotifications = () =>
+	api
+		.get("api/workspaceaccess/me/email-notifications")
+		.json<Array<WorkspaceEmailNotifications>>();
+
+export const updateEmailNotifications = (
+	workspaceId: string,
+	interval: EmailInterval,
+) =>
+	api
+		.patch("api/workspaceaccess/me/email-notifications", {
+			searchParams: { workspaceId },
+			json: { interval },
+		})
+		.json<Pick<WorkspaceEmailNotifications, "interval">>();

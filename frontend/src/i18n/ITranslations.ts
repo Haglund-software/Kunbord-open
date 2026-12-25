@@ -1,4 +1,5 @@
 import type { InstanceRole } from "@/api/auth";
+import type { EmailInterval } from "@/lib/types/workspaceAccess";
 import type { WorkspaceLogAction } from "@/lib/types/workspaceLogs";
 
 export type Locale = "en" | "no";
@@ -208,6 +209,13 @@ export interface ICommonToasts {
 	errorRollbackDescription: string;
 }
 
+/** Shown when Kunbord was updated while the tab was open. */
+export interface ICommonAppUpdate {
+	title: string;
+	description: (version: string) => string;
+	reload: string;
+}
+
 export interface ICommonError {
 	title: string;
 	retry: string;
@@ -228,6 +236,7 @@ export interface ICommon {
 	/** Badge on the selected swatch in a color picker. */
 	activeColorBadge: string;
 	toasts: ICommonToasts;
+	appUpdate: ICommonAppUpdate;
 }
 
 // ── Settings ──────────────────────────────────────────────────────────────────
@@ -297,6 +306,9 @@ export interface ISettingsAccount {
 	email: {
 		title: string;
 		current: string;
+		/** Shows the whole address instead of the masked one, and back. */
+		reveal: string;
+		hide: string;
 		unconfirmed: string;
 		resendConfirmation: string;
 		confirmationResent: string;
@@ -388,6 +400,21 @@ export interface ISettingsUserPreferences {
 		light: string;
 		dark: string;
 	};
+	emailNotifications: ISettingsEmailNotifications;
+}
+
+/** How often the user is emailed about new notifications, chosen per shared workspace. */
+export interface ISettingsEmailNotifications {
+	title: string;
+	description: string;
+	loading: string;
+	loadFailed: string;
+	/** The user is in no shared workspace. */
+	empty: string;
+	/** Followed by the user's email address. */
+	sentTo: string;
+	selectAriaLabel: (workspaceName: string) => string;
+	intervals: Record<EmailInterval, string>;
 }
 
 export interface ISettingsBoard {

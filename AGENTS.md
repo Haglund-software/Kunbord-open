@@ -41,7 +41,8 @@ development the backend listens on `:5282` and the frontend on `:3000` with `VIT
   in `Startup/ServiceSetup.cs` under the feature's comment. Details in `Docs/backend.md`.
 - Every endpoint needs a signed-in user unless it is marked `[AllowAnonymous]`. Every write needs the
   `X-Kunbord-Request` header, which the frontend's API client sends.
-- Workspace content and usernames are encrypted in the database (`CryptoService`). A cache entry that holds decrypted
+- Workspace content, usernames and emails are encrypted in the database (`CryptoService`). `User.Email` is ciphertext:
+  read it with `UserManager.GetEmailAsync` or `UserProfileCrypto.DecryptEmail`. A cache entry that holds decrypted
   content must use `KeepInMemoryOnly()`, so it never reaches Redis.
 
 ## Frontend

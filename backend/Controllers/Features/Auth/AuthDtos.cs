@@ -18,8 +18,10 @@ public sealed record AuthConfigDto(
     string Version);
 
 /// <summary>The caller's sign-in state. Always returned with 200, signed in or not.</summary>
+/// <param name="MaskedEmail">The address as <see cref="EmailMask"/> shows it. The whole one is only sent by
+/// <c>reveal-email</c>.</param>
 /// <param name="Role">The instance role (<c>Owner</c> or <c>Member</c>); null for an account without one.</param>
-public sealed record SessionDto(bool SignedIn, Guid? UserId, string? Email, bool EmailConfirmed, string? Role)
+public sealed record SessionDto(bool SignedIn, Guid? UserId, string? MaskedEmail, bool EmailConfirmed, string? Role)
 {
     public static readonly SessionDto SignedOut = new(false, null, null, false, null);
 }
@@ -27,6 +29,8 @@ public sealed record SessionDto(bool SignedIn, Guid? UserId, string? Email, bool
 /// <param name="EmailConfirmationRequired">True when the account cannot sign in until its email is confirmed; the
 /// caller is then not signed in yet.</param>
 public sealed record RegisterResponse(Guid UserId, string Role, bool EmailConfirmationRequired);
+
+public sealed record RevealedEmailDto(string Email);
 
 /// <param name="ConfirmationSent">True when the change waits for the link sent to the new address; false when it is
 /// already done (no email is configured).</param>
@@ -76,6 +80,12 @@ public class EmailLinkRequest
     [MaxLength(256)]
     public string Email { get; set; } = string.Empty;
 
+    public WorkspaceLocale Language { get; set; } = WorkspaceLocale.En;
+}
+
+/// <summary>For sending the signed-in account's own confirmation again: the caller only knows the masked address.</summary>
+public class OwnConfirmationRequest
+{
     public WorkspaceLocale Language { get; set; } = WorkspaceLocale.En;
 }
 

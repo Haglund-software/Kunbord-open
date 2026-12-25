@@ -44,6 +44,9 @@ Not in scope:
 - **Sign-in.** Passwords are hashed by ASP.NET Core Identity and must be at least 12 characters. Five wrong passwords
   lock an account for five minutes, and sign-in attempts are rate limited per IP address. The session cookie is
   HttpOnly and `SameSite=Strict`, and every write needs a header that another site can't send.
+- **Email addresses on screen.** The app shows people their own address masked until they press "Show full email", and
+  never shows anyone else's. This protects against someone seeing the screen, not against someone who has taken over
+  the session: they can ask for the address the same way.
 - **The proxy.** Caddy sends a strict Content-Security-Policy and rate limits each IP address. It only believes a
   forwarded client address from a proxy listed in `TRUSTED_PROXIES`.
 

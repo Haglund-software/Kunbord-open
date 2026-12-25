@@ -222,6 +222,9 @@ Accounts are ASP.NET Core Identity users in `AspNetUsers`. Every other table and
 - The first account to sign up becomes the instance's Owner, and everyone after it a Member
   (`Authorization/InstanceRoles.cs`). What someone may do in a workspace is separate, in `WorkspaceAccesses`.
 - The client gets its own id from `GET /api/auth/session` (`useCurrentUserId()`).
+- The session shows the account's email masked (`EmailMask`, such as `v****@example.com`). Only
+  `POST /api/auth/reveal-email`, behind the "Show full email" button in the Account settings, returns the whole address,
+  and only the caller's own. No response holds another user's email, masked or not.
 
 ## Code layout
 

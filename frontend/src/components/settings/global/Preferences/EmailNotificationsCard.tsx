@@ -37,7 +37,7 @@ function EmailAddressLine() {
 			<Text>
 				{t.userPreferences.emailNotifications.sentTo}{" "}
 				<Text as="span" fontWeight="medium" wordBreak="break-all">
-					{session.email}
+					{session.maskedEmail}
 				</Text>
 			</Text>
 			{session.emailConfirmed ? null : (

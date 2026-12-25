@@ -70,7 +70,7 @@ function renderCard({ emailEnabled = true, emailConfirmed = true } = {}) {
 	queryClient.setQueryData<Session>(queryKeys.session, {
 		signedIn: true,
 		userId: "user-ada",
-		email: "ada@example.com",
+		maskedEmail: "a****@example.com",
 		emailConfirmed,
 		role: "Member",
 	});
@@ -240,7 +240,7 @@ describe("EmailNotificationsCard", () => {
 	it("shows where the emails go, and opens Account to change it", async () => {
 		renderCard();
 
-		expect(await screen.findByText("ada@example.com")).toBeTruthy();
+		expect(await screen.findByText("a****@example.com")).toBeTruthy();
 		expect(screen.queryByText(tEmail.unconfirmed)).toBeNull();
 
 		fireEvent.click(screen.getByRole("button", { name: tEmail.submit }));
@@ -258,7 +258,7 @@ describe("EmailNotificationsCard", () => {
 		renderCard();
 
 		expect(await screen.findByText(t.empty)).toBeTruthy();
-		expect(screen.queryByText("ada@example.com")).toBeNull();
+		expect(screen.queryByText("a****@example.com")).toBeNull();
 	});
 
 	it("says so when the list cannot be loaded", async () => {

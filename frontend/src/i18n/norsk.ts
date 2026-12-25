@@ -210,6 +210,8 @@ export const no: ITranslations = {
 			email: {
 				title: "E-post",
 				current: "Du logger inn med",
+				reveal: "Vis hele e-posten",
+				hide: "Skjul e-posten",
 				unconfirmed: "Ikke bekreftet",
 				resendConfirmation: "Send bekreftelseslenken på nytt",
 				confirmationResent: "Sendt. Sjekk innboksen din.",

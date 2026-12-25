@@ -24,14 +24,15 @@ export type Session =
 	| {
 			signedIn: true;
 			userId: string;
-			email: string;
+			/** Such as `v****@example.com`. Only `revealEmail` gets the whole address. */
+			maskedEmail: string;
 			emailConfirmed: boolean;
 			role: InstanceRole | null;
 	  }
 	| {
 			signedIn: false;
 			userId: null;
-			email: null;
+			maskedEmail: null;
 			emailConfirmed: false;
 			role: null;
 	  };
@@ -39,7 +40,7 @@ export type Session =
 export const SIGNED_OUT: Session = {
 	signedIn: false,
 	userId: null,
-	email: null,
+	maskedEmail: null,
 	emailConfirmed: false,
 	role: null,
 };
@@ -94,6 +95,22 @@ export const resendConfirmation = async (email: string, language: Locale) => {
 		json: { email, language },
 		retry: 0,
 	});
+};
+
+/** Signed in only: sends the account's own confirmation link again. */
+export const resendOwnConfirmation = async (language: Locale) => {
+	await api.post("api/auth/resend-own-confirmation", {
+		json: { language },
+		retry: 0,
+	});
+};
+
+/** Signed in only: the account's whole email address, which the session only has masked. */
+export const revealEmail = async () => {
+	const { email } = await api
+		.post("api/auth/reveal-email", { retry: 0 })
+		.json<{ email: string }>();
+	return email;
 };
 
 /** Answers the same whether or not the email has an account. */

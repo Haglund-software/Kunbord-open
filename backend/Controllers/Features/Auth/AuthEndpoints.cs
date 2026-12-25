@@ -209,6 +209,43 @@ public class AuthEndpoints(
         return NoContent();
     }
 
+    /// <summary>
+    /// Sends the signed-in account's confirmation link again. Takes no address, because the session only shows it masked.
+    /// </summary>
+    [HttpPost("resend-own-confirmation")]
+    [EnableRateLimiting(EmailRateLimitPolicy)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
+    public async Task<IActionResult> ResendOwnConfirmation([FromBody] OwnConfirmationRequest request)
+    {
+        var user = await CurrentAccountAsync();
+        if (user is null)
+            return Unauthorized();
+
+        if (!user.EmailConfirmed && await users.GetEmailAsync(user) is string email)
+            await QueueConfirmationAsync(user, email, request.Language);
+
+        return NoContent();
+    }
+
+    /// <summary>
+    /// The signed-in account's whole email address, for the "show" button in the settings. A POST, so that it is never
+    /// cached and needs the header every write does.
+    /// </summary>
+    [HttpPost("reveal-email")]
+    [EnableRateLimiting(SignInRateLimitPolicy)]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
+    public async Task<ActionResult<RevealedEmailDto>> RevealEmail()
+    {
+        var user = await CurrentAccountAsync();
+        return user is not null && await users.GetEmailAsync(user) is string email
+            ? Ok(new RevealedEmailDto(email))
+            : Unauthorized();
+    }
+
     /// <summary>Emails a password reset link. Always 204, so it does not tell whether the email has an account.</summary>
     [HttpPost("forgot-password")]
     [AllowAnonymous]
@@ -508,7 +545,7 @@ public class AuthEndpoints(
         new(
             SignedIn: true,
             UserId: user.Id,
-            Email: await users.GetEmailAsync(user),
+            MaskedEmail: await users.GetEmailAsync(user) is string email ? EmailMask.Mask(email) : null,
             EmailConfirmed: user.EmailConfirmed,
             Role: (await users.GetRolesAsync(user)).FirstOrDefault());
 

@@ -209,6 +209,8 @@ export const en: ITranslations = {
 			email: {
 				title: "Email",
 				current: "You sign in with",
+				reveal: "Show full email",
+				hide: "Hide email",
 				unconfirmed: "Not confirmed",
 				resendConfirmation: "Send the confirmation link again",
 				confirmationResent: "Sent. Check your inbox.",

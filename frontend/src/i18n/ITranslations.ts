@@ -306,6 +306,9 @@ export interface ISettingsAccount {
 	email: {
 		title: string;
 		current: string;
+		/** Shows the whole address instead of the masked one, and back. */
+		reveal: string;
+		hide: string;
 		unconfirmed: string;
 		resendConfirmation: string;
 		confirmationResent: string;

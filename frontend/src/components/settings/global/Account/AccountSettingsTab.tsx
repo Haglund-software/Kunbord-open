@@ -13,7 +13,12 @@ import { useAtomValue } from "jotai";
 import { LogOut } from "lucide-react";
 import type { ReactNode } from "react";
 import { useState } from "react";
-import { changeEmail, changePassword, resendConfirmation } from "@/api/auth";
+import {
+	changeEmail,
+	changePassword,
+	resendOwnConfirmation,
+	revealEmail,
+} from "@/api/auth";
 import { DeleteAccountSection } from "@/components/settings/global/Account/DeleteAccountSection";
 import { closeSettingsMenu } from "@/components/settings/SettingsMenuOverlayViewport";
 import { SettingsWorkspacePage } from "@/components/settings/SettingsWorkspacePage";
@@ -35,6 +40,7 @@ export function AccountSettingsTab() {
 	const locale = useAtomValue(LocaleAtom);
 	const t = translations[locale].settings.account;
 	const signOut = useSignOut();
+	const { userId } = useAuth();
 
 	return (
 		<SettingsWorkspacePage title={t.title} description={t.description}>
@@ -52,7 +58,8 @@ export function AccountSettingsTab() {
 						{t.signOut}
 					</Button>
 				</HStack>
-				<EmailSection />
+				{/* Per account, so a revealed address never stays on screen for the next one. */}
+				<EmailSection key={userId} />
 				<PasswordSection />
 				<DeleteAccountSection />
 			</Stack>
@@ -92,7 +99,16 @@ function EmailSection() {
 	const [password, setPassword] = useState("");
 	const [errorCode, setErrorCode] = useState<string | null>(null);
 	const [done, setDone] = useState<string | null>(null);
+	const [revealErrorCode, setRevealErrorCode] = useState<string | null>(null);
 
+	// Only this component holds the whole address: `gcTime` 0 drops it from the cache once hidden or closed.
+	const reveal = useMutation({
+		mutationFn: (_maskedEmail: string | null | undefined) => revealEmail(),
+		gcTime: 0,
+		onMutate: () => setRevealErrorCode(null),
+		onError: async (error) =>
+			setRevealErrorCode((await readAuthError(error)).code),
+	});
 	const change = useMutation({
 		mutationFn: (address: string) =>
 			changeEmail({ newEmail: address, password, language: locale }),
@@ -109,6 +125,7 @@ function EmailSection() {
 			setNewEmail("");
 			setPassword("");
 			if (!confirmationSent) {
+				reveal.reset();
 				await queryClient.invalidateQueries({
 					queryKey: sessionQuery.queryKey,
 				});
@@ -117,10 +134,13 @@ function EmailSection() {
 		onError: async (error) => setErrorCode((await readAuthError(error)).code),
 	});
 	const resend = useMutation({
-		mutationFn: (address: string) => resendConfirmation(address, locale),
+		mutationFn: () => resendOwnConfirmation(locale),
 	});
 
-	const email = session?.signedIn ? session.email : "";
+	const maskedEmail = session?.maskedEmail;
+	// Only while the mask is the one it was revealed for: a change confirmed in another tab makes it the old address.
+	const revealedEmail =
+		reveal.variables === maskedEmail ? reveal.data : undefined;
 	const unconfirmed = session?.signedIn === true && !session.emailConfirmed;
 
 	return (
@@ -130,13 +150,34 @@ function EmailSection() {
 					{t.email.current}
 				</Text>
 				<HStack gap="2" wrap="wrap">
-					<Text fontWeight="medium" wordBreak="break-all">
-						{email}
+					<Text aria-live="polite" fontWeight="medium" wordBreak="break-all">
+						{revealedEmail ?? maskedEmail}
 					</Text>
 					{unconfirmed ? (
 						<Badge colorPalette="orange">{t.email.unconfirmed}</Badge>
 					) : null}
+					{/* Not `loading`: that disables the button, which drops keyboard focus from it. */}
+					<Button
+						variant="plain"
+						size="xs"
+						h="auto"
+						px="0"
+						textDecoration="underline"
+						aria-disabled={reveal.isPending}
+						onClick={() => {
+							if (reveal.isPending) return;
+							if (revealedEmail) reveal.reset();
+							else reveal.mutate(maskedEmail);
+						}}
+					>
+						{revealedEmail ? t.email.hide : t.email.reveal}
+					</Button>
 				</HStack>
+				{revealErrorCode ? (
+					<AuthAlert status="error">
+						{authErrorMessage(revealErrorCode, translations[locale].authPages)}
+					</AuthAlert>
+				) : null}
 				{unconfirmed && emailEnabled ? (
 					resend.isSuccess ? (
 						<Text fontSize="sm" color="fg.muted" mt="1">
@@ -148,7 +189,7 @@ function EmailSection() {
 							size="xs"
 							variant="outline"
 							loading={resend.isPending}
-							onClick={() => resend.mutate(email)}
+							onClick={() => resend.mutate()}
 						>
 							{t.email.resendConfirmation}
 						</Button>
@@ -227,7 +268,6 @@ function PasswordSection() {
 	const locale = useAtomValue(LocaleAtom);
 	const t = translations[locale].settings.account;
 	const tPages = translations[locale].authPages;
-	const { session } = useAuth();
 	const config = useAtomValue(authConfigAtom);
 	const [current, setCurrent] = useState("");
 	const [next, setNext] = useState("");
@@ -259,14 +299,6 @@ function PasswordSection() {
 					change.mutate();
 				}}
 			>
-				{/* Tells password managers which account the new password is for. */}
-				<input
-					type="email"
-					autoComplete="username"
-					value={session?.email ?? ""}
-					readOnly
-					hidden
-				/>
 				{error && !tooShort ? (
 					<AuthAlert status="error">
 						{error.code === "wrong_password"

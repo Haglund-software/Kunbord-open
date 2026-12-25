@@ -43,7 +43,7 @@ public class AuthEndpointsTests(PostgresIntegrationFixture fixture)
         var owner = await RegisterAsync(first, email);
         Assert.Equal(InstanceRoles.Owner, owner.Role);
         Assert.False(owner.EmailConfirmationRequired);
-        Assert.Equal(new SessionDto(true, owner.UserId, email, false, InstanceRoles.Owner), await SessionAsync(first));
+        Assert.Equal(new SessionDto(true, owner.UserId, "a****@example.com", false, InstanceRoles.Owner), await SessionAsync(first));
 
         using var second = fixture.Factory.CreateClient();
         Assert.Equal(InstanceRoles.Member, (await RegisterAsync(second, NewEmail())).Role);
@@ -335,7 +335,7 @@ public class AuthEndpointsTests(PostgresIntegrationFixture fixture)
         var requested = await PostChangeEmailAsync(client, newEmail, Password);
         Assert.Equal(HttpStatusCode.OK, requested.StatusCode);
         Assert.True((await requested.Content.ReadFromJsonAsync<ChangeEmailResponse>(Ct))!.ConfirmationSent);
-        Assert.Equal(oldEmail, (await SessionAsync(client)).Email);
+        Assert.Equal(oldEmail, await RevealEmailAsync(client));
 
         var (userId, code) = LinkParameters(Assert.Single(await Emails(fixture.Factory).WaitForAsync(newEmail, "confirm-email-change")));
         Assert.Equal(
@@ -343,7 +343,7 @@ public class AuthEndpointsTests(PostgresIntegrationFixture fixture)
             (await client.PostAsJsonAsync("/api/auth/confirm-email-change", new { userId, code }, Ct)).StatusCode);
 
         var session = await SessionAsync(client);
-        Assert.Equal(newEmail, session.Email);
+        Assert.Equal(newEmail, await RevealEmailAsync(client));
         Assert.True(session.EmailConfirmed);
         await AssertErrorAsync(
             await client.PostAsJsonAsync("/api/auth/confirm-email-change", new { userId, code }, Ct),
@@ -351,6 +351,62 @@ public class AuthEndpointsTests(PostgresIntegrationFixture fixture)
             "invalid_link");
         await AssertErrorAsync(await PostLoginAsync(client, oldEmail, Password), HttpStatusCode.BadRequest, "invalid_credentials");
         Assert.Equal(HttpStatusCode.OK, (await PostLoginAsync(client, newEmail, Password)).StatusCode);
+    }
+
+    [Fact]
+    public async Task TheWholeEmail_IsOnlySentWhenAskedFor_AndOnlyToItsOwner()
+    {
+        var email = NewEmail();
+        var otherEmail = NewEmail();
+        using var client = fixture.Factory.CreateClient();
+        using var other = fixture.Factory.CreateClient();
+        await RegisterAsync(client, email);
+        await RegisterAsync(other, otherEmail);
+
+        var login = await PostLoginAsync(client, email, Password);
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        foreach (var body in new[]
+        {
+            await login.Content.ReadAsStringAsync(Ct),
+            await client.GetStringAsync("/api/auth/session", Ct),
+        })
+        {
+            Assert.Contains("a****@example.com", body);
+            Assert.DoesNotContain(email, body, StringComparison.OrdinalIgnoreCase);
+        }
+
+        Assert.Equal(email, await RevealEmailAsync(client));
+        Assert.Equal(otherEmail, await RevealEmailAsync(other));
+    }
+
+    [Fact]
+    public async Task SignedOut_NoEmailIsRevealed_AndNoConfirmationIsSent()
+    {
+        using var client = fixture.Factory.CreateClient();
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsync("/api/auth/reveal-email", null, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await PostResendOwnConfirmationAsync(client)).StatusCode);
+    }
+
+    [Fact]
+    public async Task TheOwnConfirmation_IsSentAgainWithoutTheAddress_UntilItIsConfirmed()
+    {
+        var email = NewEmail();
+        using var client = fixture.Factory.CreateClient();
+        await RegisterAsync(client, email);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await PostResendOwnConfirmationAsync(client)).StatusCode);
+        var sent = await Emails(fixture.Factory).WaitForAsync(email, "confirm-email", count: 2);
+
+        var (userId, code) = LinkParameters(sent[^1]);
+        Assert.Equal(
+            HttpStatusCode.NoContent,
+            (await client.PostAsJsonAsync("/api/auth/confirm-email", new { userId, code }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await PostResendOwnConfirmationAsync(client)).StatusCode);
+        // Emails go out in order, so a third confirmation would have arrived before the reset link.
+        Assert.Equal(HttpStatusCode.NoContent, (await PostForgotPasswordAsync(client, email)).StatusCode);
+        await Emails(fixture.Factory).WaitForAsync(email, "reset-password");
+        Assert.Equal(3, Emails(fixture.Factory).SentTo(email).Count);
     }
 
     [Fact]
@@ -396,7 +452,7 @@ public class AuthEndpointsTests(PostgresIntegrationFixture fixture)
 
         var session = await SessionAsync(client);
         Assert.True(session.SignedIn);
-        Assert.Equal(newEmail, session.Email);
+        Assert.Equal(newEmail, await RevealEmailAsync(client));
         Assert.False(session.EmailConfirmed);
         using var other = factory.CreateClient();
         Assert.Equal(HttpStatusCode.OK, (await PostLoginAsync(other, newEmail, Password)).StatusCode);
@@ -498,6 +554,27 @@ public class AuthEndpointsTests(PostgresIntegrationFixture fixture)
             "rate_limited");
     }
 
+    [Fact]
+    public async Task RevealingTheEmail_AndResendingTheOwnConfirmation_AreLimitedPerAddress()
+    {
+        await using var factory = fixture.Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.Configure<AuthOptions>(options =>
+            {
+                options.SignInRequestsPerMinute = 2;
+                options.EmailRequestsPerHour = 1;
+            })));
+        var email = NewEmail();
+        using var client = factory.CreateClient();
+        await RegisterAsync(client, email);
+
+        Assert.Equal(email, await RevealEmailAsync(client));
+        await AssertErrorAsync(
+            await client.PostAsync("/api/auth/reveal-email", null, Ct), HttpStatusCode.TooManyRequests, "rate_limited");
+
+        Assert.Equal(HttpStatusCode.NoContent, (await PostResendOwnConfirmationAsync(client)).StatusCode);
+        await AssertErrorAsync(await PostResendOwnConfirmationAsync(client), HttpStatusCode.TooManyRequests, "rate_limited");
+    }
+
     private WebApplicationFactory<Program> FactoryWith(RegistrationMode registration) =>
         fixture.Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
             services.Configure<AuthOptions>(options => options.Registration = registration)));
@@ -550,6 +627,16 @@ public class AuthEndpointsTests(PostgresIntegrationFixture fixture)
 
     private static Task<HttpResponseMessage> PostChangeEmailAsync(HttpClient client, string newEmail, string password) =>
         client.PostAsJsonAsync("/api/auth/change-email", new { newEmail, password }, Ct);
+
+    private static Task<HttpResponseMessage> PostResendOwnConfirmationAsync(HttpClient client) =>
+        client.PostAsJsonAsync("/api/auth/resend-own-confirmation", new { language = "en" }, Ct);
+
+    private static async Task<string> RevealEmailAsync(HttpClient client)
+    {
+        var response = await client.PostAsync("/api/auth/reveal-email", null, Ct);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<RevealedEmailDto>(Ct))!.Email;
+    }
 
     private static async Task<SessionDto> SessionAsync(HttpClient client)
     {

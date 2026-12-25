@@ -1,21 +1,17 @@
 import { Box, Button, Container, Stack } from "@chakra-ui/react";
-import { useQuery } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
 import { Archive } from "lucide-react";
 import { useState } from "react";
+import { useBoardSettings } from "@/components/board/BoardSettings";
 import { ListEmptyState } from "@/components/ui/list/ListEmptyState";
 import { ListPagination } from "@/components/ui/list/ListPagination";
 import { SelectionBar } from "@/components/ui/list/SelectionBar";
 import { translations } from "@/i18n/translations";
-import { useAuth } from "@/lib/auth/session";
 import { useBoards } from "@/lib/hooks/boardsStore";
 import { useBoardActions } from "@/lib/hooks/useBoardActions";
 import { paginate } from "@/lib/utils/paginate";
-import { SelectedWorkspaceIdAtom } from "@/lib/workspace/selectedWorkspace";
-import { categoriesQuery } from "@/queries";
 import { useListSelection } from "@/utils/hooks/useListSelection";
 import { useOpenNewItem } from "@/utils/hooks/useOpenNewItem";
-import { useSharedWorkspaceCollaborators } from "@/utils/hooks/useSharedWorkspaceCollaborators";
 import { useWorkspaceItemAccess } from "@/utils/hooks/useWorkspaceItemAccess";
 import { LocaleAtom } from "@/utils/jotai/Locale";
 import { BoardTableHeader } from "./components/BoardTableHeader";
@@ -32,25 +28,22 @@ import {
 
 /**
  * List view of every item on the workspace's boards, with search, a board
- * filter, sorting and bulk archive.
+ * filter, sorting and bulk archive. Inside a `BoardSettingsProvider`.
  */
 export function BoardTableView() {
 	const boards = useBoards() ?? [];
 	const { archiveItems } = useBoardActions();
 	const locale = useAtomValue(LocaleAtom);
 	const t = translations[locale].boardTable;
-	const workspaceId = useAtomValue(SelectedWorkspaceIdAtom);
-	const { isSignedIn } = useAuth();
-	const { canEditItems, canDeleteItems } = useWorkspaceItemAccess();
-	const openNewItem = useOpenNewItem();
+	const { canDeleteItems } = useWorkspaceItemAccess();
 	const {
-		isShared,
+		canEditItems,
+		categories,
+		isSharedWorkspace,
 		collaborators,
-		isPending: collaboratorsPending,
-	} = useSharedWorkspaceCollaborators();
-	const { data: categories = [] } = useQuery(
-		categoriesQuery(workspaceId, isSignedIn === true),
-	);
+		collaboratorsPending,
+	} = useBoardSettings();
+	const openNewItem = useOpenNewItem();
 
 	const [search, setSearch] = useState("");
 	const [boardId, setBoardId] = useState(ALL_BOARDS);
@@ -120,7 +113,7 @@ export function BoardTableView() {
 			<>
 				<BoardTableHeader
 					locale={locale}
-					isShared={isShared}
+					isShared={isSharedWorkspace}
 					hasMenu={showMenu}
 					selectable={selectable}
 					pageSelection={pageSelection}
@@ -134,7 +127,7 @@ export function BoardTableView() {
 							row={row}
 							locale={locale}
 							categories={categories}
-							isShared={isShared}
+							isShared={isSharedWorkspace}
 							collaborators={collaborators}
 							collaboratorsPending={collaboratorsPending}
 							showMenu={showMenu}

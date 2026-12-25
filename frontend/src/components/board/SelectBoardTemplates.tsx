@@ -80,6 +80,11 @@ function nameForLanguage(name: string, language: Locale) {
 		: name;
 }
 
+export interface WorkspaceSetup {
+	name: string;
+	aiEnabled: boolean;
+}
+
 export interface BoardTemplateChoice {
 	templateId: BoardTemplateId;
 	/** Language of the board names, and the account language to save. */
@@ -88,7 +93,7 @@ export interface BoardTemplateChoice {
 	 * Left out when the setup choices are hidden: the workspace keeps its name
 	 * and AI setting.
 	 */
-	setup?: { name: string; aiEnabled: boolean };
+	setup?: WorkspaceSetup;
 }
 
 interface SelectBoardTemplatesProps {

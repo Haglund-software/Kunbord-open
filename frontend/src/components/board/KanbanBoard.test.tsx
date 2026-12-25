@@ -64,7 +64,7 @@ let stop: () => void;
 
 beforeAll(() => {
 	// jsdom has no matchMedia; Chakra's breakpoints read it.
-	window.matchMedia ??= ((query: string) => ({
+	window.matchMedia ??= (query) => ({
 		matches: false,
 		media: query,
 		onchange: null,
@@ -73,7 +73,7 @@ beforeAll(() => {
 		addListener: () => {},
 		removeListener: () => {},
 		dispatchEvent: () => false,
-	})) as unknown as typeof window.matchMedia;
+	});
 });
 
 beforeEach(() => {
@@ -113,8 +113,11 @@ function renderBoard() {
 			</QueryClientProvider>
 		</ChakraProvider>,
 	);
-	const board = (name: string) =>
-		screen.getByRole("heading", { name }).closest("div") as HTMLElement;
+	const board = (name: string) => {
+		const column = screen.getByRole("heading", { name }).closest("div");
+		if (!column) throw new Error(`No column around the heading "${name}"`);
+		return column;
+	};
 	return { todo: board("todo"), done: board("done") };
 }
 

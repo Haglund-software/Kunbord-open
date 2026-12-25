@@ -96,9 +96,11 @@ export function BoardTableToolbar({
 					<NativeSelect.Field
 						aria-label={t.sortLabel}
 						value={sort}
-						onChange={(event) =>
-							onSortChange(event.currentTarget.value as BoardTableSort)
-						}
+						onChange={(event) => {
+							const { value } = event.currentTarget;
+							const next = BOARD_TABLE_SORTS.find((option) => option === value);
+							if (next) onSortChange(next);
+						}}
 					>
 						{BOARD_TABLE_SORTS.map((value) => (
 							<option key={value} value={value}>

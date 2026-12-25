@@ -14,7 +14,7 @@ import { BoardToolbar } from "./BoardToolbar";
 import type { BoardPaneState } from "./boardPaneState";
 import { KanbanBoard } from "./KanbanBoard";
 import { MultiselectActionHost } from "./multiselect/MultiselectActionHost";
-import type { BoardTemplateChoice } from "./SelectBoardTemplates";
+import type { BoardTemplateChoice } from "./templates/boardTemplateChoice";
 import { OnboardingPane } from "./templates/OnboardingPane";
 
 interface BoardPaneProps {

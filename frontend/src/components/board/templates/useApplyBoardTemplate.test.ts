@@ -23,8 +23,8 @@ import type { Workspace } from "@/lib/types/workspace";
 import type { WorkspaceSettings } from "@/lib/types/workspaceSettings";
 import { DEFAULT_WORKSPACE_PREFERENCES } from "@/lib/types/workspaceSettings";
 import { queryKeys } from "@/queries";
-import type { BoardTemplateChoice } from "../SelectBoardTemplates";
 import { makeBoard } from "../state/testBoards";
+import type { BoardTemplateChoice } from "./boardTemplateChoice";
 import { useApplyBoardTemplate } from "./useApplyBoardTemplate";
 
 vi.mock("@/lib/auth/session", () => ({

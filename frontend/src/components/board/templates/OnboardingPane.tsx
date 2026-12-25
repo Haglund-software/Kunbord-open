@@ -14,8 +14,8 @@ import {
 } from "@/lib/workspaceAccess";
 import { isSharedWorkspace } from "@/lib/workspacePublicity";
 import { LocaleAtom } from "@/utils/jotai/Locale";
-import type { BoardTemplateChoice } from "../SelectBoardTemplates";
-import { SelectBoardTemplates } from "../SelectBoardTemplates";
+import type { BoardTemplateChoice } from "./boardTemplateChoice";
+import { SelectBoardTemplates } from "./SelectBoardTemplates";
 
 interface OnboardingPaneProps {
 	settings: WorkspaceSettings | undefined;

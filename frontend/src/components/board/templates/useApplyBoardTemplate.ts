@@ -23,7 +23,7 @@ import { LocaleAtom } from "@/utils/jotai/Locale";
 import type {
 	BoardTemplateChoice,
 	WorkspaceSetup,
-} from "../SelectBoardTemplates";
+} from "./boardTemplateChoice";
 
 /** The owner already has a workspace with the chosen name (409 on rename). */
 class WorkspaceNameTakenError extends Error {}

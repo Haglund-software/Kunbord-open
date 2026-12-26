@@ -12,9 +12,9 @@ public static class JobSetup
     {
         var services = builder.Services;
 
-        // Data retention. The settings are top-level names (RETENTION_*), so they bind from the root, not a section.
+        // Data retention
         services.AddOptions<RetentionOptions>()
-            .BindConfiguration(string.Empty)
+            .Configure<IConfiguration>((retention, configuration) => retention.Read(configuration))
             .ValidateDataAnnotations()
             .ValidateOnStart();
         services.AddScoped<RetentionPurge>();

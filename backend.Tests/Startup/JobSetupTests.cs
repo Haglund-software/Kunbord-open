@@ -51,6 +51,23 @@ public class JobSetupTests
         Assert.Equal(12, retention.AiUsageMonths);
     }
 
+    /// <summary>Compose replaces a blank value with the default itself; user secrets and hosts such as Railway don't.</summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    public void ABlankRetentionPeriod_CountsAsUnset(string blank)
+    {
+        using var app = Build(new()
+        {
+            ["RETENTION_NOTIFICATION_DAYS"] = blank,
+            ["RETENTION_DISMISSED_NOTIFICATION_DAYS"] = blank,
+            ["RETENTION_INVITE_DAYS"] = blank,
+            ["RETENTION_AI_USAGE_MONTHS"] = blank,
+        });
+
+        Assert.Equivalent(new RetentionOptions(), Retention(app), strict: true);
+    }
+
     /// <summary>A negative period would delete invite links that still work, and this month's AI usage.</summary>
     [Theory]
     [InlineData("RETENTION_NOTIFICATION_DAYS", "0")]
@@ -62,7 +79,8 @@ public class JobSetupTests
     {
         using var app = Build(new() { [setting] = value });
 
-        await Assert.ThrowsAsync<OptionsValidationException>(() => ValidateAsAtStartupAsync(app));
+        var failure = await Assert.ThrowsAsync<OptionsValidationException>(() => ValidateAsAtStartupAsync(app));
+        Assert.Contains(setting, failure.Message);
     }
 
     [Theory]

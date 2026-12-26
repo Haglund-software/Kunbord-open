@@ -47,6 +47,39 @@ public class MigrateCommandTests(PostgresIntegrationFixture fixture)
         Assert.Equal(applied, await context.Database.GetAppliedMigrationsAsync(ct));
     }
 
+    /// <summary>
+    /// Up to 0.1.0, InitialCreate also created the functions that jobs/ called. It no longer does, so this creates them the
+    /// way an existing installation has them, with the role's grant.
+    /// </summary>
+    [Fact]
+    public async Task ExistingDatabase_LosesTheOldPurgeFunctions_SoTheirRoleCanBeDropped()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var connectionString = await CreateEmptyDatabaseAsync(ct);
+        await using var services = CreateServices(connectionString);
+        await using var scope = services.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<DataContext>().Database;
+        await database.MigrateAsync("20261226173854_AddJobRuns", ct);
+        var role = $"jobs_{Guid.NewGuid():N}";
+        await ExecuteAsync(connectionString, $"CREATE ROLE {role}", ct);
+        foreach (var function in (string[])
+            ["purge_workspace_logs", "purge_notifications", "purge_workspace_invites", "purge_ai_usage_counters"])
+        {
+            await ExecuteAsync(connectionString, $"""
+                CREATE FUNCTION public.{function}(p_batch int DEFAULT 5000) RETURNS bigint LANGUAGE sql AS 'SELECT 0::bigint';
+                GRANT EXECUTE ON FUNCTION public.{function}(int) TO {role};
+                """, ct);
+        }
+
+        Assert.Equal(0, await MigrateCommand.RunAsync(services, NullLogger.Instance, ct));
+
+        Assert.Empty(await database
+            .SqlQuery<string>($"SELECT proname::text AS \"Value\" FROM pg_proc WHERE proname LIKE 'purge\\_%'")
+            .ToListAsync(ct));
+        // Fails while the role still has a grant on anything.
+        await ExecuteAsync(connectionString, $"DROP ROLE {role}", ct);
+    }
+
     [Fact]
     public async Task FailedMigration_ReturnsAnErrorExitCode()
     {

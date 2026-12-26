@@ -16,7 +16,7 @@ partial class DataContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261226173854_AddJobRuns";
+    public override string LastMigrationId => "20261226201716_DropPurgeFunctions";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {

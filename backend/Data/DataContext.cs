@@ -359,7 +359,7 @@ public class DataContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>, ID
             .IsDescending(false, true, true)
             .HasDatabaseName("IX_Notifications_OwnerId_CreatedAt");
 
-        // Serve the retention purge (NotificationPurge), which runs across all owners. Hidden rows are deleted
+        // Serve the retention purge (RetentionPurge), which runs across all owners. Hidden rows are deleted
         // a week after dismissal, so the partial index stays small.
         modelBuilder.Entity<Notification>()
             .HasIndex(n => n.CreatedAt);

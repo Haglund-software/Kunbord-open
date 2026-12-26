@@ -4,8 +4,8 @@ namespace backend.Models;
 /// Tokens one person used from one payer's pool in one workspace in one calendar month (UTC). The quota check sums a
 /// payer's rows for the month; a member's rows in that pool are what an <see cref="AiTokenAllocation"/> caps. Written only by the
 /// atomic upsert in <c>AiQuotaService</c>, so concurrent calls never lose an increment. This is the only record of
-/// AI use: no per-call rows or request counts are kept, and <see cref="backend.Data.AiUsageCounterPurge"/> deletes
-/// months older than the previous one.
+/// AI use: no per-call rows or request counts are kept, and <see cref="backend.Jobs.RetentionPurge"/> deletes
+/// months past their retention period, by default those before the previous one.
 /// </summary>
 public class AiUsageCounter
 {

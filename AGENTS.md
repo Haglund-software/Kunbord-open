@@ -7,10 +7,9 @@ stack behind Caddy.
 | Path | What |
 | --- | --- |
 | `backend/` | The API, with EF migrations in `backend/Migrations` |
-| `backend/Jobs/` | The background service for timed jobs. Add a job in `backend/Startup/JobSetup.cs` |
+| `backend/Jobs/` | The background service for timed jobs, such as the data retention purges. Add a job in `backend/Startup/JobSetup.cs` |
 | `backend.Tests/` | xUnit tests; integration tests start PostgreSQL with Testcontainers |
 | `frontend/` | The web app |
-| `jobs/` | Data retention jobs run on a schedule (`jobs/README.md`) |
 | `Docs/` | Setup guides: `README.md`, `docker-compose.md`, `backend.md`, `frontend.md`, `.env.example` |
 | `docker-compose.yml` | The self-hosted stack on the published images |
 | `caddy/` | The reverse proxy in front of the app and the API (CSP, rate limits), for Compose and Railway |

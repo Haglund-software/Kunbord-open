@@ -178,6 +178,9 @@ periods can be changed in `.env`:
 - A changed period applies from the next daily run, up to 24 hours after the last one. Restarting doesn't bring it forward.
 - The backend doesn't start with a value outside the allowed range; `docker compose logs backend` names the setting.
 - Each run logs how many rows it deleted: `docker compose logs backend`, "Retention purge deleted".
+- Up to version 0.1.0, a separate app in `jobs/` did this, and only if you scheduled it. Remove that schedule: the
+  database functions it called are gone, so it fails. If you created the `kunbord_jobs` role for it, remove that too,
+  after the update, with `DROP ROLE kunbord_jobs;`.
 
 ## Redis (optional)
 

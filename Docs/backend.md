@@ -245,8 +245,28 @@ A service used by several features stays in `backend/Services/`. Shared base con
 | `Controllers/Features/**`, including each `Services/`     | `backend.Features`    |
 | `Services/**`                                             | `backend.Services`    |
 | `SignalR/**`                                              | `backend.SignalR`     |
-| `Util/`, `Models/`, `Data/`, `Authorization/`, `Startup/` | `backend.<Folder>`    |
+| `Util/`, `Models/`, `Data/`, `Authorization/`, `Startup/`, `Jobs/` | `backend.<Folder>` |
 
 Feature code uses `backend.Features` and not `backend.Controllers.Features.<Feature>`. A namespace named after a feature (`Workspace`, `Board`, `Category`, `Item`, `User`, `Color`) would shadow the model type with the same name for every file in that tree.
 
 **DI.** `Startup/ServiceSetup.cs` registers each feature's query class and services under a comment naming the feature. A new feature adds its own block there.
+
+## Timed jobs
+
+Work that repeats on a schedule runs inside the backend, in `Jobs/TimedJobService.cs`. A job is one call in
+`Startup/JobSetup.cs`:
+
+```csharp
+// Any registered service, or DataContext itself
+builder.Services.NewTimedJob<DataContext>("purge-x", JobInterval.OneDay,
+    (db, ct) => db.X.Where(...).ExecuteDeleteAsync(ct));
+
+// In a SerializableTransaction, so it may run more than once: no side effects beyond the database
+builder.Services.NewTransactionJob("do-y", JobInterval.OneHour, async (db, ct) => TxOutcome<int>.Ok(...));
+```
+
+- A new job runs right after startup, then once per interval. `JobRuns` stores when each job last started, so a restart
+  doesn't repeat a run and only one of several backends does it.
+- A job that throws is logged. It runs again at its next interval, as does one that a restart cut off. A run is cancelled
+  after 10 minutes, so pass `ct` on.
+- The name is the job's key in `JobRuns`: a renamed job counts as a new one.

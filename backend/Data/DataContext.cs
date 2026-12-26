@@ -35,6 +35,7 @@ public class DataContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>, ID
     public DbSet<Notification> Notifications { get; set; }
     public DbSet<AiUsageCounter> AiUsageCounters { get; set; }
     public DbSet<AiTokenAllocation> AiTokenAllocations { get; set; }
+    public DbSet<JobRun> JobRuns { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -411,6 +412,11 @@ public class DataContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>, ID
         modelBuilder.Entity<AiTokenAllocation>()
             .Property(a => a.UpdatedAt)
             .HasDefaultValueSql("now()");
+
+        // ---------- Timed jobs -------------
+
+        modelBuilder.Entity<JobRun>()
+            .HasKey(r => r.Name);
     }
 
 }

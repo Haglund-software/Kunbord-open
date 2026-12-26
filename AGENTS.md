@@ -7,6 +7,7 @@ stack behind Caddy.
 | Path | What |
 | --- | --- |
 | `backend/` | The API, with EF migrations in `backend/Migrations` |
+| `backend/Jobs/` | The background service for timed jobs. Add a job in `backend/Startup/JobSetup.cs` |
 | `backend.Tests/` | xUnit tests; integration tests start PostgreSQL with Testcontainers |
 | `frontend/` | The web app |
 | `jobs/` | Data retention jobs run on a schedule (`jobs/README.md`) |

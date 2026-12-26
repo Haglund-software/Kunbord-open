@@ -16,7 +16,7 @@ partial class DataContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261224220121_EncryptEmails";
+    public override string LastMigrationId => "20261226173854_AddJobRuns";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -508,6 +508,19 @@ partial class DataContextModelSnapshot : ModelSnapshot
                 NpgsqlIndexBuilderExtensions.AreNullsDistinct(index, false);
 
                 b.ToTable("Items");
+            });
+
+        modelBuilder.Entity("backend.Models.JobRun", b =>
+            {
+                b.Property<string>("Name")
+                    .HasColumnType("text");
+
+                b.Property<DateTime>("StartedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.HasKey("Name");
+
+                b.ToTable("JobRuns");
             });
 
         modelBuilder.Entity("backend.Models.Notification", b =>

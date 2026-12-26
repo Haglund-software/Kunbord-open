@@ -65,6 +65,7 @@ Instead of the six `Database:*` connection keys, you can set `DATABASE_URL`
 | `PUBLIC_URL`               | Address the links in account emails point to, e.g. `http://localhost:3000`. Required with `Smtp:Host` or `RESEND_API_KEY` |
 | `Auth:Registration`        | Who can sign up after the first account, which becomes the Owner: `InviteOnly` (default), `Open` or `Closed` |
 | `AiQuota:MonthlyTokenLimitPerOwner` | AI tokens per workspace owner per month, shared with their collaborators (unset = no limit) |
+| `RETENTION_NOTIFICATION_DAYS`, `RETENTION_DISMISSED_NOTIFICATION_DAYS`, `RETENTION_INVITE_DAYS`, `RETENTION_AI_USAGE_MONTHS` | How long data is kept: 90, 7 and 7 days and 1 month by default. The name is the same in every kind of configuration. See [Data retention](./docker-compose.md#data-retention) |
 | `NEON_AI_GATEWAY_BASE_URL` | Neon AI Gateway base URL, with or without a trailing `/v1` (unset = AI suggestions return 502) |
 | `NEON_AI_GATEWAY_TOKEN`    | Neon AI Gateway bearer token                                                            |
 | `NeonAi:Model`             | Gateway model ID for AI suggestions, e.g. `qwen35-122b-a10b`. No default, so set it first (env: `NeonAi__Model`, or `NEON_AI_MODEL`) |
@@ -270,3 +271,8 @@ builder.Services.NewTransactionJob("do-y", JobInterval.OneHour, async (db, ct) =
 - A job that throws is logged. It runs again at its next interval, as does one that a restart cut off. A run is cancelled
   after 10 minutes, so pass `ct` on.
 - The name is the job's key in `JobRuns`: a renamed job counts as a new one.
+
+The `purge-*` jobs delete data past its retention period (`Jobs/RetentionPurge.cs`), with the periods from
+`Jobs/RetentionOptions.cs`. [Data retention](./docker-compose.md#data-retention) lists the settings. The activity log
+follows each workspace's `LogRetentionDays` instead. For a new kind of data, add a method and a job, and a setting if the
+period isn't the workspace's choice.

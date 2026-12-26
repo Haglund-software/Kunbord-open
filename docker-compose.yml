@@ -83,6 +83,16 @@ services:
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-${PUBLIC_URL:-http://localhost}}
       # InviteOnly (default), Open or Closed. The first account can always sign up and becomes the Owner.
       Auth__Registration: ${AUTH_REGISTRATION:-InviteOnly}
+      # How long data is kept before the backend's daily jobs delete it. The backend doesn't start with a value outside
+      # the ranges in Docs/docker-compose.md, "Data retention".
+      # Days after a notification was created, read or not.
+      RETENTION_NOTIFICATION_DAYS: ${RETENTION_NOTIFICATION_DAYS:-90}
+      # Days after a notification was dismissed.
+      RETENTION_DISMISSED_NOTIFICATION_DAYS: ${RETENTION_DISMISSED_NOTIFICATION_DAYS:-7}
+      # Days after an invite link expired, used or not.
+      RETENTION_INVITE_DAYS: ${RETENTION_INVITE_DAYS:-7}
+      # Months of AI usage totals before the current one.
+      RETENTION_AI_USAGE_MONTHS: ${RETENTION_AI_USAGE_MONTHS:-1}
     ports:
       # Only on this machine: other devices go through Caddy, which rate limits them and sets the client IP.
       - "127.0.0.1:4475:4475"

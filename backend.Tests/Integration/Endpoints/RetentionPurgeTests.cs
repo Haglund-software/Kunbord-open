@@ -1,34 +1,41 @@
 using System.Net.Http.Json;
 using backend.Data;
+using backend.Jobs;
 using backend.Models;
 using backend.Tests.Integration.Auth;
 using backend.Tests.Integration.Fixtures;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Xunit;
 using backend.Features;
 
 namespace backend.Tests.Integration.Endpoints;
 
 /// <summary>
-/// The notification and invite retention purges (<see cref="NotificationPurge"/>, <see cref="WorkspaceInvitePurge"/>).
-/// The log purge is covered in <see cref="WorkspaceLogFlowTests"/>.
+/// The notification and invite purges of <see cref="RetentionPurge"/>, with the default periods and with others. The log
+/// purge is covered in <see cref="WorkspaceLogFlowTests"/>, the AI usage purge in <see cref="AiUsageTests"/>.
 /// </summary>
 [Collection(IntegrationTestCollection.Name)]
 [Trait("Category", "Integration")]
 public class RetentionPurgeTests(PostgresIntegrationFixture fixture)
 {
-    [Fact]
-    public async Task NotificationPurge_DeletesLongDismissedAndOldRows_KeepsTheRest()
+    [Theory]
+    [InlineData(90, 7)]
+    [InlineData(20, 3)]
+    [InlineData(20, 0)]
+    public async Task NotificationPurge_DeletesLongDismissedAndOldRows_KeepsTheRest(int days, int dismissedDays)
     {
         var ownerId = TestUsers.Id($"user_notif_purge_{Guid.NewGuid():N}");
         var now = DateTime.UtcNow;
-        var hiddenCutoff = now.AddDays(-NotificationPurge.HiddenRetentionDays);
-        var ageCutoff = now.AddDays(-NotificationPurge.RetentionDays);
+        var hiddenCutoff = now.AddDays(-dismissedDays);
+        var ageCutoff = now.AddDays(-days);
+        var hiddenCreatedAt = hiddenCutoff.AddDays(-1);
 
         var visible = NewNotification(ownerId, createdAt: ageCutoff.AddHours(1));
-        var recentlyHidden = NewNotification(ownerId, createdAt: now.AddDays(-30), hiddenAt: hiddenCutoff.AddHours(1));
-        var longHidden = NewNotification(ownerId, createdAt: now.AddDays(-30), hiddenAt: hiddenCutoff.AddHours(-1));
+        var recentlyHidden = NewNotification(ownerId, createdAt: hiddenCreatedAt, hiddenAt: hiddenCutoff.AddHours(1));
+        var longHidden = NewNotification(ownerId, createdAt: hiddenCreatedAt, hiddenAt: hiddenCutoff.AddHours(-1));
         var tooOldUnread = NewNotification(ownerId, createdAt: ageCutoff.AddHours(-1));
 
         using (var scope = fixture.Factory.Services.CreateScope())
@@ -38,8 +45,9 @@ public class RetentionPurgeTests(PostgresIntegrationFixture fixture)
             await db.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
 
-        // Batch size 1 makes the function loop. The purge is global, so other tests' rows may be counted too.
-        Assert.True(await PurgeAsync("SELECT public.purge_notifications(1) AS \"Value\"") >= 2);
+        // The purge is global, so other tests' rows may be counted too.
+        var options = new RetentionOptions { NotificationDays = days, DismissedNotificationDays = dismissedDays };
+        Assert.True(await PurgeAsync(options, (purge, ct) => purge.DeleteNotificationsAsync(ct)) >= 2);
 
         using var verify = fixture.Factory.Services.CreateScope();
         var remaining = await verify.ServiceProvider.GetRequiredService<DataContext>().Notifications
@@ -50,8 +58,11 @@ public class RetentionPurgeTests(PostgresIntegrationFixture fixture)
         Assert.Equal(new[] { visible.Id, recentlyHidden.Id }.Order(), remaining.Order());
     }
 
-    [Fact]
-    public async Task InvitePurge_DeletesLinksLongPastExpiration_UsedOrNot()
+    [Theory]
+    [InlineData(7)]
+    [InlineData(30)]
+    [InlineData(0)]
+    public async Task InvitePurge_DeletesLinksLongPastExpiration_UsedOrNot(int days)
     {
         var ownerId = TestUsers.Id($"user_invite_purge_{Guid.NewGuid():N}");
         using var client = fixture.CreateClientForUser(ownerId);
@@ -64,7 +75,7 @@ public class RetentionPurgeTests(PostgresIntegrationFixture fixture)
         Assert.NotNull(workspace);
 
         var now = DateTime.UtcNow;
-        var cutoff = now.AddDays(-WorkspaceInvitePurge.RetentionDays);
+        var cutoff = now.AddDays(-days);
 
         var active = NewInvite(ownerId, workspace.Id, expiration: now.AddMinutes(30));
         var recentlyExpired = NewInvite(ownerId, workspace.Id, expiration: cutoff.AddHours(1));
@@ -78,7 +89,8 @@ public class RetentionPurgeTests(PostgresIntegrationFixture fixture)
             await db.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
 
-        Assert.True(await PurgeAsync("SELECT public.purge_workspace_invites(1) AS \"Value\"") >= 2);
+        var options = new RetentionOptions { InviteDays = days };
+        Assert.True(await PurgeAsync(options, (purge, ct) => purge.DeleteInvitesAsync(ct)) >= 2);
 
         using var verify = fixture.Factory.Services.CreateScope();
         var remaining = await verify.ServiceProvider.GetRequiredService<DataContext>().WorkspaceInvites
@@ -110,10 +122,12 @@ public class RetentionPurgeTests(PostgresIntegrationFixture fixture)
             RedeemedAt = redeemedAt,
         };
 
-    private async Task<long> PurgeAsync(string sql)
+    private async Task<int> PurgeAsync(
+        RetentionOptions options, Func<RetentionPurge, CancellationToken, Task<int>> run)
     {
         using var scope = fixture.Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<DataContext>();
-        return await db.Database.SqlQueryRaw<long>(sql).SingleAsync();
+        var purge = new RetentionPurge(db, Options.Create(options), NullLogger<RetentionPurge>.Instance);
+        return await run(purge, TestContext.Current.CancellationToken);
     }
 }

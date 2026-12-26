@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using backend.Data;
+using backend.Jobs;
 using backend.Models;
 using backend.Tests.Integration.Auth;
 using backend.Tests.Integration.Fixtures;
@@ -486,13 +487,11 @@ public class WorkspaceLogFlowTests(PostgresIntegrationFixture fixture)
         return await db.WorkspaceLogs.AsNoTracking().Where(l => l.WorkspaceId == workspaceId).ToListAsync();
     }
 
-    private async Task<long> PurgeAsync()
+    private async Task<int> PurgeAsync()
     {
         using var scope = fixture.Factory.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<DataContext>();
-        return await db.Database
-            .SqlQueryRaw<long>("SELECT public.purge_workspace_logs() AS \"Value\"")
-            .SingleAsync();
+        return await scope.ServiceProvider.GetRequiredService<RetentionPurge>()
+            .DeleteLogsAsync(TestContext.Current.CancellationToken);
     }
 
     private sealed class LogsPage

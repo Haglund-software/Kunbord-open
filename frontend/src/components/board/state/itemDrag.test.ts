@@ -12,6 +12,7 @@ import type { Board } from "@/lib/types/board";
 import { SelectedWorkspaceIdAtom } from "@/lib/workspace/selectedWorkspace";
 import { queryKeys } from "@/queries";
 import { multiselectModeAtom } from "@/utils/jotai/Multiselect";
+import { searchQueryAtom } from "./boardSearch";
 import {
 	noteGrabPointerAtom,
 	useIsItemDragActive,
@@ -129,6 +130,39 @@ describe("item drag", () => {
 		act(() => result.current.handlers.onDragStart());
 		act(() => result.current.handlers.onDragEnd(end("open", "other")));
 		expect(itemIds("open")).toEqual(["open-0"]);
+	});
+
+	describe("while a search hides cards", () => {
+		beforeEach(() => {
+			setBoards(
+				makeBoard("open", ["Pears"]),
+				makeBoard("other", ["Apples", "Pears", "Bread", "Pears"]),
+			);
+			store.set(searchQueryAtom, "pears");
+		});
+
+		it("lands below the card shown above it", () => {
+			const { result } = renderDrag();
+			act(() => result.current.handlers.onDragStart());
+			// Between the two shown: other-1 and other-3.
+			act(() => result.current.handlers.onDragEnd(end("open", "other", 1)));
+
+			expect(itemIds("other")).toEqual([
+				"other-0",
+				"other-1",
+				"open-0",
+				"other-2",
+				"other-3",
+			]);
+		});
+
+		it("lands on top of the board with no card shown above it", () => {
+			const { result } = renderDrag();
+			act(() => result.current.handlers.onDragStart());
+			act(() => result.current.handlers.onDragEnd(end("open", "other", 0)));
+
+			expect(itemIds("other")?.[0]).toBe("open-0");
+		});
 	});
 
 	describe("when a teammate changes the boards during it", () => {

@@ -1,91 +1,44 @@
-import { atom, useAtomValue, useSetAtom } from "jotai";
-import { selectAtom } from "jotai/utils";
-import { atomPerKey } from "@/lib/jotai/atomPerKey";
+import { atom } from "jotai";
 import type { Item } from "@/lib/types/item";
 import { textMatcher } from "@/lib/utils/textMatcher";
+import { SelectedWorkspaceIdAtom } from "@/lib/workspace/selectedWorkspace";
 import { LocaleAtom } from "@/utils/jotai/Locale";
 
-// Each board's item search. Only the hooks and actions below read or change
-// it, so a board subscribes to its own search, never to the others'.
+// The search above the boards, which filters the cards on all of them.
 
-/** What each board with its search box open is searching for. */
-const searchesAtom = atom<ReadonlyMap<string, string>>(new Map());
-
-/** The board's query, or undefined while its search box is closed. */
-const queryAtom = atomPerKey((boardId) =>
-	selectAtom(searchesAtom, (searches) => searches.get(boardId)),
-);
-
-const searchOpenAtom = atomPerKey((boardId) =>
-	atom((get) => get(queryAtom(boardId)) !== undefined),
-);
-
-/** Opens the board's search box, with an empty query. */
-export const openSearchAtom = atom(null, (get, set, boardId: string) => {
-	const searches = get(searchesAtom);
-	if (searches.has(boardId)) return;
-	set(searchesAtom, new Map(searches).set(boardId, ""));
-});
-
-/** Closes the board's search box and forgets its query. */
-export const closeSearchAtom = atom(null, (get, set, boardId: string) => {
-	const searches = get(searchesAtom);
-	if (!searches.has(boardId)) return;
-	const next = new Map(searches);
-	next.delete(boardId);
-	set(searchesAtom, next);
-});
-
-export const setSearchQueryAtom = atom(
-	null,
-	(get, set, boardId: string, query: string) => {
-		const searches = get(searchesAtom);
-		// Typing into a box that is closing doesn't open it again.
-		if (!searches.has(boardId)) return;
-		set(searchesAtom, new Map(searches).set(boardId, query));
-	},
-);
-
-/** Closes every search box, for sign-out. */
-export const clearSearchesAtom = atom(null, (get, set) => {
-	if (get(searchesAtom).size > 0) set(searchesAtom, new Map());
-});
-
-/** Tests an item against the board's search. Null while there is no query. */
-export const searchMatcherAtom = atomPerKey((boardId) =>
-	atom((get) => {
-		const query = get(queryAtom(boardId)) ?? "";
-		const matches = textMatcher(query, get(LocaleAtom));
-		return matches && ((item: Item) => matches([item.name, item.description]));
-	}),
-);
-
-export interface BoardSearch {
-	isOpen: boolean;
-	/** What the user typed; empty while the box is closed. */
+interface Search {
+	workspaceId: string | null;
 	query: string;
-	open: () => void;
-	close: () => void;
-	setQuery: (query: string) => void;
 }
 
-/** One board's search box. */
-export function useBoardSearch(boardId: string): BoardSearch {
-	const query = useAtomValue(queryAtom(boardId));
-	const open = useSetAtom(openSearchAtom);
-	const close = useSetAtom(closeSearchAtom);
-	const setQuery = useSetAtom(setSearchQueryAtom);
+const searchAtom = atom<Search | null>(null);
 
-	return {
-		isOpen: query !== undefined,
-		query: query ?? "",
-		open: () => open(boardId),
-		close: () => close(boardId),
-		setQuery: (next) => setQuery(boardId, next),
-	};
-}
+/** What the user typed. Empty in any workspace but the one they typed it in. */
+export const searchQueryAtom = atom(
+	(get) => {
+		const search = get(searchAtom);
+		if (search === null) return "";
+		return search.workspaceId === get(SelectedWorkspaceIdAtom)
+			? search.query
+			: "";
+	},
+	(get, set, query: string) =>
+		set(searchAtom, { workspaceId: get(SelectedWorkspaceIdAtom), query }),
+);
 
-/** Whether the board's search box is open. Drags wait while it is. */
-export function useIsBoardSearchOpen(boardId: string): boolean {
-	return useAtomValue(searchOpenAtom(boardId));
-}
+/** Forgets a search from another workspace, so going back starts without it. */
+export const dropOldSearchAtom = atom(null, (get, set) => {
+	const search = get(searchAtom);
+	if (search && search.workspaceId !== get(SelectedWorkspaceIdAtom)) {
+		set(searchAtom, null);
+	}
+});
+
+/** Forgets the search, for sign-out. */
+export const clearSearchAtom = atom(null, (_get, set) => set(searchAtom, null));
+
+/** Tests an item against the search. Null while there is nothing to look for. */
+export const searchMatcherAtom = atom((get) => {
+	const matches = textMatcher(get(searchQueryAtom), get(LocaleAtom));
+	return matches && ((item: Item) => matches([item.name, item.description]));
+});

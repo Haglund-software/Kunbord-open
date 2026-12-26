@@ -29,6 +29,7 @@ import {
 	selectedItemIdsAtom,
 } from "@/utils/jotai/Multiselect";
 import { BoardSettingsProvider } from "./BoardSettings";
+import { BoardToolbar } from "./BoardToolbar";
 import { KanbanBoard } from "./KanbanBoard";
 import { makeBoard } from "./state/testBoards";
 
@@ -107,6 +108,7 @@ function renderBoard() {
 			<QueryClientProvider client={queryClient}>
 				<JotaiProvider store={store}>
 					<BoardSettingsProvider>
+						<BoardToolbar view="board" />
 						<KanbanBoard />
 					</BoardSettingsProvider>
 				</JotaiProvider>
@@ -121,6 +123,14 @@ function renderBoard() {
 	return { todo: board("todo"), done: board("done") };
 }
 
+const searchBox = () =>
+	screen.getByRole<HTMLInputElement>("textbox", {
+		name: t.itemSearchPlaceholder,
+	});
+
+const searchFor = (value: string) =>
+	fireEvent.change(searchBox(), { target: { value } });
+
 const cards = (board: HTMLElement) =>
 	[...board.querySelectorAll("li")].map((card) => card.textContent);
 
@@ -131,25 +141,45 @@ describe("KanbanBoard", () => {
 		expect(cards(done)).toEqual(["Bread"]);
 	});
 
-	it("filters one board by its search until it closes", async () => {
+	it("filters every board by one search until it is cleared", () => {
 		const { todo, done } = renderBoard();
-		fireEvent.click(
-			within(todo).getByRole("button", { name: t.searchItemsEnterAria }),
-		);
-		fireEvent.change(
-			await within(todo).findByPlaceholderText(t.itemSearchPlaceholder),
-			{
-				target: { value: "pea" },
-			},
-		);
-
+		searchFor("ea");
 		expect(cards(todo)).toEqual(["Pears"]);
 		expect(cards(done)).toEqual(["Bread"]);
 
-		fireEvent.click(
-			within(todo).getByRole("button", { name: t.searchItemsExitAria }),
-		);
+		searchFor("apples");
+		expect(cards(todo)).toEqual(["Apples"]);
+		expect(cards(done)).toEqual([]);
+
+		fireEvent.click(screen.getByRole("button", { name: t.clearItemSearch }));
 		expect(cards(todo)).toEqual(["Apples", "Pears"]);
+		expect(cards(done)).toEqual(["Bread"]);
+		expect(document.activeElement).toBe(searchBox());
+		expect(screen.queryByRole("button", { name: t.clearItemSearch })).toBe(
+			null,
+		);
+	});
+
+	it("clears the search on Escape before it leaves focus mode", () => {
+		const { todo } = renderBoard();
+		fireEvent.click(
+			within(todo).getByRole("button", { name: t.focusBoardAria }),
+		);
+		searchFor("apples");
+
+		fireEvent.keyDown(searchBox(), { key: "Escape" });
+		expect(searchBox().value).toBe("");
+		expect(screen.queryByRole("heading", { name: "done" })).toBeNull();
+
+		fireEvent.keyDown(searchBox(), { key: "Escape" });
+		expect(screen.getByRole("heading", { name: "done" })).toBeTruthy();
+	});
+
+	it("keeps the search on an Escape that ends an input composition", () => {
+		renderBoard();
+		searchFor("apples");
+		fireEvent.keyDown(searchBox(), { key: "Escape", isComposing: true });
+		expect(searchBox().value).toBe("apples");
 	});
 
 	it("shows one board alone in focus mode, on a small screen too", () => {
@@ -185,7 +215,7 @@ describe("KanbanBoard", () => {
 		}
 	});
 
-	it("tells an empty board from one whose search has no matches", async () => {
+	it("tells an empty board from one with no matches", () => {
 		queryClient.setQueryData(queryKeys.boards(WORKSPACE), [
 			makeBoard("todo", ["Apples"]),
 			makeBoard("done", []),
@@ -194,13 +224,7 @@ describe("KanbanBoard", () => {
 		expect(within(done).getByText(t.emptyHeading)).toBeTruthy();
 		expect(within(todo).queryByText(t.searchNoMatchesHeading)).toBeNull();
 
-		fireEvent.click(
-			within(todo).getByRole("button", { name: t.searchItemsEnterAria }),
-		);
-		fireEvent.change(
-			await within(todo).findByPlaceholderText(t.itemSearchPlaceholder),
-			{ target: { value: "zzz" } },
-		);
+		searchFor("zzz");
 		expect(within(todo).getByText(t.searchNoMatchesHeading)).toBeTruthy();
 		expect(within(done).queryByText(t.searchNoMatchesHeading)).toBeNull();
 	});

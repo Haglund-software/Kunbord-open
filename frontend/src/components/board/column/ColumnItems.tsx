@@ -28,12 +28,12 @@ export function ColumnItems({ boardId, provided, snapshot }: ColumnItemsProps) {
 	const board = useBoard(boardId);
 	const visibleItems = useVisibleItems(boardId);
 	const { cardDensity, stripedBoards } = useBoardSettings();
-	const interaction = useCardInteraction(boardId);
+	const interaction = useCardInteraction();
 	const boardColor = board?.boardColor.hexCode ?? "";
 
 	const itemCount = board?.items.length ?? 0;
 	const isEmpty = board !== undefined && itemCount === 0;
-	// The board's search hides every card.
+	// The search hides every card.
 	const isAllHidden = itemCount > 0 && visibleItems.length === 0;
 
 	return (

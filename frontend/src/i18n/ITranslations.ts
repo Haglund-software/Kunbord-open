@@ -1110,12 +1110,9 @@ export interface IItemContainer {
 	searchNoMatchesHeading: string;
 	searchNoMatchesBody: string;
 	itemSearchPlaceholder: string;
-	searchItemsEnterAria: string;
-	searchItemsExitAria: string;
+	clearItemSearch: string;
 	focusBoardAria: string;
 	exitFocusBoardAria: string;
-	searchPanelDragPausedHint: string;
-	searchBlocksDropBadge: string;
 	itemCountBadgeTitle: string;
 	addNewItemButtonAria: string;
 }

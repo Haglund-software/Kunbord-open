@@ -108,7 +108,7 @@ function BoardDroppable({
 	boardId: string;
 	focus: BoardFocusControl | undefined;
 }) {
-	const interaction = useCardInteraction(boardId);
+	const interaction = useCardInteraction();
 	const touchGrab = useIsTouchGrab();
 
 	return (

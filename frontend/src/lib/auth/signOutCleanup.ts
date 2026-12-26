@@ -4,7 +4,7 @@ import type { createStore } from "jotai";
 import { useStore } from "jotai";
 import { RESET } from "jotai/utils";
 import { useEffect, useRef } from "react";
-import { clearSearchesAtom } from "@/components/board/state/boardSearch";
+import { clearSearchAtom } from "@/components/board/state/boardSearch";
 import { clearLastSettingsTab } from "@/components/settings/lastSettingsTab";
 import { sessionQuery, useAuth } from "@/lib/auth/session";
 import { SelectedWorkspaceIdAtom } from "@/lib/workspace/selectedWorkspace";
@@ -42,7 +42,7 @@ export function clearSignedInState(
 
 	// In memory only.
 	store.set(clearSelectionAtom);
-	store.set(clearSearchesAtom);
+	store.set(clearSearchAtom);
 	store.set(multiselectModeAtom, false);
 	store.set(multiselectActionRequestAtom, null);
 	store.set(newItemRequestAtom, null);

@@ -18,7 +18,6 @@ import { rememberGrabPoint, useLandingSlide } from "./useDragMorph";
 
 const CARD_CURSOR: Record<CardInteraction, string> = {
 	select: "pointer",
-	paused: "not-allowed",
 	drag: "grab",
 	static: "default",
 };
@@ -28,7 +27,7 @@ interface KanbanCardProps {
 	item: Item;
 	index: number;
 	color: string;
-	/** The same for every card on the board (see useCardInteraction). */
+	/** The same for every card (see useCardInteraction). */
 	interaction: CardInteraction;
 	striped: boolean;
 }

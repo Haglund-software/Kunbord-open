@@ -5,7 +5,7 @@ import {
 } from "@/utils/jotai/Multiselect";
 import { useVisibleItems } from "../state/visibleItems";
 
-/** Selects or deselects every card the board shows under its search. */
+/** Selects or deselects every card the board shows under the search. */
 export function useSelectAll(boardId: string) {
 	const visibleItems = useVisibleItems(boardId);
 	const selected = useBoardSelection(boardId);

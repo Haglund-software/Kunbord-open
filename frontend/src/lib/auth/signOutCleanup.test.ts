@@ -6,6 +6,7 @@ import { createStore, Provider as JotaiProvider } from "jotai";
 import type { ReactNode } from "react";
 import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { searchQueryAtom } from "@/components/board/state/boardSearch";
 import { LAST_SETTINGS_TAB_KEY } from "@/components/settings/lastSettingsTab";
 import {
 	NO_ANALYTICS,
@@ -103,6 +104,15 @@ describe("clearSignedInState", () => {
 		const { queryClient, store } = signedInState();
 		clearSignedInState(queryClient, store);
 		expectAccountStateCleared(queryClient, store);
+	});
+
+	it("forgets the board search, also for the same workspace", () => {
+		const { queryClient, store } = signedInState();
+		store.set(searchQueryAtom, "secret");
+		clearSignedInState(queryClient, store);
+
+		store.set(SelectedWorkspaceIdAtom, "ws-a");
+		expect(store.get(searchQueryAtom)).toBe("");
 	});
 
 	it("keeps the session, so the page does not go back to loading it", () => {

@@ -8,10 +8,9 @@ import type { Board } from "@/lib/types/board";
 import { SelectedWorkspaceIdAtom } from "@/lib/workspace/selectedWorkspace";
 import { applyBoardsUpdate, queryKeys } from "@/queries";
 import {
-	clearSearchesAtom,
-	closeSearchAtom,
-	openSearchAtom,
-	setSearchQueryAtom,
+	clearSearchAtom,
+	dropOldSearchAtom,
+	searchQueryAtom,
 } from "./boardSearch";
 import { makeBoard } from "./testBoards";
 import { visibleItemsAtom } from "./visibleItems";
@@ -44,51 +43,67 @@ afterEach(() => {
 });
 
 describe("board search", () => {
-	it("shows every item until a query is typed", () => {
-		store.set(openSearchAtom, "a");
-		expect(names("a")).toEqual(["Apples", "Pears", "Plums"]);
-	});
+	it("filters every board, ignoring case and spaces", () => {
+		store.set(searchQueryAtom, "  PE ");
+		expect(names("a")).toEqual(["Pears"]);
+		expect(names("b")).toEqual([]);
 
-	it("filters only its own board, ignoring case and spaces", () => {
-		store.set(openSearchAtom, "a");
-		store.set(setSearchQueryAtom, "a", "  PE ");
+		store.set(searchQueryAtom, "EA");
 		expect(names("a")).toEqual(["Pears"]);
 		expect(names("b")).toEqual(["Bread"]);
 	});
 
-	it("forgets the query when closed, and opens empty again", () => {
-		store.set(openSearchAtom, "a");
-		store.set(setSearchQueryAtom, "a", "pears");
-		store.set(closeSearchAtom, "a");
-		expect(names("a")).toHaveLength(3);
-
-		store.set(openSearchAtom, "a");
-		expect(names("a")).toHaveLength(3);
+	it("shows every item while there is nothing to look for", () => {
+		store.set(searchQueryAtom, "   ");
+		expect(names("a")).toEqual(["Apples", "Pears", "Plums"]);
+		expect(names("b")).toEqual(["Bread"]);
 	});
 
-	it("ignores typing into a closed search box", () => {
-		store.set(setSearchQueryAtom, "a", "pears");
-		expect(names("a")).toHaveLength(3);
+	it("looks in the description too", () => {
+		const [board] = [makeBoard("a", ["Apples", "Pears"])];
+		board.items[0].description = "Green and sour";
+		queryClient.setQueryData(key, [board]);
+
+		store.set(searchQueryAtom, "sour");
+		expect(names("a")).toEqual(["Apples"]);
 	});
 
-	it("keeps a board's result when another board changes", () => {
-		store.set(openSearchAtom, "a");
-		store.set(setSearchQueryAtom, "a", "p");
+	it("keeps a board's list while the same items match", () => {
+		store.set(searchQueryAtom, "p");
 		const before = store.get(visibleItemsAtom("a"));
+
+		store.set(searchQueryAtom, "P ");
+		expect(store.get(visibleItemsAtom("a"))).toBe(before);
 
 		applyBoardsUpdate(queryClient, key, (boards: Array<Board>) =>
 			boards.map((board) =>
 				board.id === "b" ? { ...board, name: "Renamed" } : board,
 			),
 		);
-
 		expect(store.get(visibleItemsAtom("a"))).toBe(before);
 	});
 
-	it("closes every search box", () => {
-		store.set(openSearchAtom, "a");
-		store.set(setSearchQueryAtom, "a", "pears");
-		store.set(clearSearchesAtom);
+	it("doesn't follow the user to another workspace, or back", () => {
+		store.set(searchQueryAtom, "pears");
+
+		store.set(SelectedWorkspaceIdAtom, "ws-2");
+		expect(store.get(searchQueryAtom)).toBe("");
+		store.set(dropOldSearchAtom);
+
+		store.set(SelectedWorkspaceIdAtom, WORKSPACE);
+		expect(store.get(searchQueryAtom)).toBe("");
 		expect(names("a")).toHaveLength(3);
+	});
+
+	it("survives leaving the boards within a workspace", () => {
+		store.set(searchQueryAtom, "pears");
+		store.set(dropOldSearchAtom);
+		expect(store.get(searchQueryAtom)).toBe("pears");
+	});
+
+	it("is forgotten on sign-out", () => {
+		store.set(searchQueryAtom, "pears");
+		store.set(clearSearchAtom);
+		expect(store.get(searchQueryAtom)).toBe("");
 	});
 });

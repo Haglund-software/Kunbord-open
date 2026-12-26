@@ -1,57 +1,35 @@
 // @vitest-environment jsdom
 
 import { renderHook } from "@testing-library/react";
-import { createStore, Provider as JotaiProvider } from "jotai";
-import type { ReactNode } from "react";
-import { createElement } from "react";
-import { describe, expect, it, vi } from "vitest";
-import { openSearchAtom } from "./boardSearch";
-import { cardInteraction, useCardInteraction } from "./cardInteraction";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { useCardInteraction } from "./cardInteraction";
+
+const board = vi.hoisted(() => ({ canEditItems: true, multiselect: false }));
 
 vi.mock("../BoardSettings", () => ({
-	useBoardSettings: () => ({ canEditItems: true }),
-	useBoardMultiselect: () => false,
+	useBoardSettings: () => ({ canEditItems: board.canEditItems }),
+	useBoardMultiselect: () => board.multiselect,
 }));
 
-describe("cardInteraction", () => {
-	const editable = {
-		multiselect: false,
-		searchOpen: false,
-		canEditItems: true,
-	};
+const interaction = () => renderHook(useCardInteraction).result.current;
+
+describe("useCardInteraction", () => {
+	beforeEach(() => {
+		board.canEditItems = true;
+		board.multiselect = false;
+	});
 
 	it("drags cards a user can edit", () => {
-		expect(cardInteraction(editable)).toBe("drag");
+		expect(interaction()).toBe("drag");
 	});
 
-	it("selects in multiselect, before anything else", () => {
-		expect(
-			cardInteraction({ ...editable, multiselect: true, searchOpen: true }),
-		).toBe("select");
-	});
-
-	it("pauses drags while the board's search is open", () => {
-		expect(cardInteraction({ ...editable, searchOpen: true })).toBe("paused");
+	it("selects in multiselect", () => {
+		board.multiselect = true;
+		expect(interaction()).toBe("select");
 	});
 
 	it("is read-only without edit access", () => {
-		expect(cardInteraction({ ...editable, canEditItems: false })).toBe(
-			"static",
-		);
-	});
-});
-
-describe("useCardInteraction", () => {
-	it("pauses only the board whose search is open", () => {
-		const store = createStore();
-		store.set(openSearchAtom, "open");
-		const { result } = renderHook(
-			() => [useCardInteraction("open"), useCardInteraction("other")],
-			{
-				wrapper: ({ children }: { children: ReactNode }) =>
-					createElement(JotaiProvider, { store }, children),
-			},
-		);
-		expect(result.current).toEqual(["paused", "drag"]);
+		board.canEditItems = false;
+		expect(interaction()).toBe("static");
 	});
 });

@@ -173,6 +173,8 @@ periods can be changed in `.env`:
 
 - The activity log has no setting here. Each workspace chooses how long to keep its own in the workspace settings, and
   the same daily run deletes older entries.
+- Data can stay up to a day past its period, until the next daily run. A run that fails is logged and tried again a day
+  later, so each failed run adds a day. Count on that if you promise anyone a maximum, for example under the GDPR.
 - Deleted data can only come back from a backup. To keep data longer than the defaults, set the periods before you
   start a version that deletes it.
 - A changed period applies from the next daily run, up to 24 hours after the last one. Restarting doesn't bring it forward.

@@ -24,8 +24,9 @@ import {
 } from "@chakra-ui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
+import { isHTTPError } from "ky";
 import {
-	Eraser,
+	ArchiveArrowDown,
 	OctagonAlert,
 	Pencil,
 	PlusCircle,
@@ -59,7 +60,12 @@ import {
 	SelectedWorkspaceIdAtom,
 	useSelectedWorkspace,
 } from "@/lib/workspace/selectedWorkspace";
-import { invalidateBoards, queryKeys, userWorkspacesQuery } from "@/queries";
+import {
+	invalidateBoards,
+	invalidateWorkspaceBoardData,
+	queryKeys,
+	userWorkspacesQuery,
+} from "@/queries";
 import { useBoardSummaries } from "@/utils/hooks/useBoardSummaries";
 import { useWorkspaceBoardManagementAccess } from "@/utils/hooks/useWorkspaceBoardManagementAccess";
 import { LocaleAtom } from "@/utils/jotai/Locale";
@@ -570,7 +576,8 @@ function ClearBoardDialog({
 					(old: Array<BoardSummary> = []) =>
 						old.map((b) => (b.id === boardId ? { ...b, itemCount: 0 } : b)),
 				);
-				invalidateBoards(queryClient, wsId);
+				// Also refreshes the archive, where the items are now.
+				invalidateWorkspaceBoardData(queryClient, wsId);
 			}
 			onSuccess();
 			setOpen(false);
@@ -608,7 +615,7 @@ function ClearBoardDialog({
 						colorPalette="orange"
 						disabled={itemCount === 0}
 					>
-						<Eraser /> {t.clearDialog.triggerLabel}
+						<ArchiveArrowDown /> {t.clearDialog.triggerLabel}
 					</Button>
 				</Dialog.Trigger>
 			</Tooltip>
@@ -620,7 +627,7 @@ function ClearBoardDialog({
 							<VStack align="start" gap="2" w="full">
 								<HStack gap="1.5">
 									<Icon color="orange.500" size="sm" flexShrink={0}>
-										<OctagonAlert />
+										<ArchiveArrowDown />
 									</Icon>
 									<Text
 										fontSize="xs"
@@ -630,7 +637,7 @@ function ClearBoardDialog({
 										letterSpacing="widest"
 										textTransform="uppercase"
 									>
-										{t.clearDialog.destructiveLabel}
+										{t.clearDialog.actionLabel}
 									</Text>
 								</HStack>
 								<Dialog.Title lineHeight="snug" textWrap="pretty" w="full">
@@ -660,14 +667,14 @@ function ClearBoardDialog({
 								alignItems="flex-start"
 							>
 								<Icon color="orange.500" flexShrink={0}>
-									<Trash2 />
+									<ArchiveArrowDown />
 								</Icon>
 								<Box>
 									<Box fontWeight="semibold">
-										{t.clearDialog.countWillBeErased(itemCount)}
+										{t.clearDialog.countWillBeArchived(itemCount)}
 									</Box>
 									<Box color="fg.muted" textWrap="pretty">
-										{t.clearDialog.noUndo}
+										{t.clearDialog.restoreHint}
 									</Box>
 								</Box>
 							</Box>
@@ -723,7 +730,7 @@ function ClearBoardDialog({
 								colorPalette="orange"
 								onClick={handleConfirm}
 							>
-								<Eraser />
+								<ArchiveArrowDown />
 								{t.clearDialog.clearBtn}
 							</Button>
 						</Dialog.Footer>
@@ -778,8 +785,15 @@ function DeleteBoardDialog({
 			setOpen(false);
 			mutation.reset();
 		},
-		onError: () => {
-			errorToast(t.toasts.deleteFailed, t.toasts.tryAgain);
+		onError: (error) => {
+			// Refused because someone added an item since the counts were loaded.
+			const notEmpty = isHTTPError(error) && error.response.status === 409;
+			if (notEmpty && selectedWorkspaceId)
+				invalidateWorkspaceBoardData(queryClient, selectedWorkspaceId);
+			errorToast(
+				t.toasts.deleteFailed,
+				notEmpty ? t.deleteDialog.requireEmpty : t.toasts.tryAgain,
+			);
 			mutation.reset();
 		},
 	});

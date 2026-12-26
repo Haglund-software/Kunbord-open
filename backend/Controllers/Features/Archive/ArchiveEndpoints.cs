@@ -23,6 +23,7 @@ public class ArchiveEndpoints : WorkspaceScopedController
     private readonly BoardQuery _boardQuery;
     private readonly CategoryQuery _categoryQuery;
     private readonly ArchiveQuery _archiveQuery;
+    private readonly ItemArchiver _itemArchiver;
     private readonly ICryptoService _crypto;
     private readonly IWorkspaceRealtimeNotifier _realtime;
     private readonly IWorkspaceActivityLog _activityLog;
@@ -34,6 +35,7 @@ public class ArchiveEndpoints : WorkspaceScopedController
         BoardQuery boardQuery,
         CategoryQuery categoryQuery,
         ArchiveQuery archiveQuery,
+        ItemArchiver itemArchiver,
         ICryptoService crypto,
         IWorkspaceRealtimeNotifier realtime,
         IWorkspaceActivityLog activityLog,
@@ -46,6 +48,7 @@ public class ArchiveEndpoints : WorkspaceScopedController
         _boardQuery = boardQuery;
         _categoryQuery = categoryQuery;
         _archiveQuery = archiveQuery;
+        _itemArchiver = itemArchiver;
         _crypto = crypto;
         _realtime = realtime;
         _activityLog = activityLog;
@@ -128,29 +131,8 @@ public class ArchiveEndpoints : WorkspaceScopedController
                 if (successor != null)
                     successor.PreviousItem = item.PreviousItem;
 
-                var archive = await GetOrCreateArchiveAsync(request.WorkspaceId, ct);
-
-                var archived = new ArchivedItem
-                {
-                    Id = item.Id,
-                    ArchiveId = archive.Id,
-                    Name = item.Name,
-                    Description = item.Description,
-                    Priority = item.Priority,
-                    Variant = item.Variant,
-                    Props = item.Props,
-                    EditCount = item.EditCount,
-                    MovedCount = item.MovedCount,
-                    DifferentBoardCount = item.DifferentBoardCount,
-                    CategoryId = item.CategoryId,
-                    AssigneeUserId = item.AssigneeUserId,
-                    SourceBoardName = itemRow.BoardName,
-                    ArchivedByUserId = member.UserId,
-                    ArchivedAt = DateTime.UtcNow,
-                };
-
-                await _context.ArchivedItems.AddAsync(archived, ct);
-                _context.Items.Remove(item);
+                var archived = (await _itemArchiver.ArchiveAsync(
+                    request.WorkspaceId, member.UserId, [(item, itemRow.BoardName)], ct)).Single();
 
                 if (logging)
                     await _activityLog.RecordAsync(
@@ -191,7 +173,7 @@ public class ArchiveEndpoints : WorkspaceScopedController
 
     /// <summary>
     /// Move several items from their boards into the workspace archive in one transaction.
-    /// This is the only bulk removal from a board: live items are never deleted outright.
+    /// Clearing a board archives its items too: live items are never deleted outright.
     /// </summary>
     [HttpPost("bulk")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -234,8 +216,6 @@ public class ArchiveEndpoints : WorkspaceScopedController
                     return TxOutcome<bool>.Fail(
                         NotFound(new { error = "One or more items not found or not in this workspace." }));
 
-                var archive = await GetOrCreateArchiveAsync(request.WorkspaceId, ct);
-
                 // Relink each remaining item past the removed run in front of it. Adjacent selected
                 // items form such a run, so walk back until an item that stays (or the head).
                 var removed = rows.ToDictionary(r => r.Item.Id, r => r.Item);
@@ -251,39 +231,15 @@ public class ArchiveEndpoints : WorkspaceScopedController
                     successor.PreviousItem = previous;
                 }
 
-                var archivedAt = DateTime.UtcNow;
-                var byId = rows.ToDictionary(r => r.Item.Id);
-                foreach (var id in itemIds)
-                {
-                    var row = byId[id];
-                    await _context.ArchivedItems.AddAsync(new ArchivedItem
-                    {
-                        Id = row.Item.Id,
-                        ArchiveId = archive.Id,
-                        Name = row.Item.Name,
-                        Description = row.Item.Description,
-                        Priority = row.Item.Priority,
-                        Variant = row.Item.Variant,
-                        Props = row.Item.Props,
-                        EditCount = row.Item.EditCount,
-                        MovedCount = row.Item.MovedCount,
-                        DifferentBoardCount = row.Item.DifferentBoardCount,
-                        CategoryId = row.Item.CategoryId,
-                        AssigneeUserId = row.Item.AssigneeUserId,
-                        SourceBoardName = row.BoardName,
-                        ArchivedByUserId = member.UserId,
-                        ArchivedAt = archivedAt,
-                    }, ct);
-                }
-
-                _context.Items.RemoveRange(removed.Values);
+                await _itemArchiver.ArchiveAsync(
+                    request.WorkspaceId, member.UserId, rows.Select(r => (r.Item, r.BoardName)).ToList(), ct);
 
                 if (logging)
                     await _activityLog.RecordAsync(
                         member, WorkspaceLogAction.ItemsArchived, WorkspaceLogEntityType.Item, null,
                         new ItemsLogPayload(
                             itemIds.Count,
-                            WorkspaceActivityLog.FirstNames(itemIds.Select(id => _crypto.Decrypt(byId[id].Item.Name, dataKey)))),
+                            WorkspaceActivityLog.FirstNames(itemIds.Select(id => _crypto.Decrypt(removed[id].Name, dataKey)))),
                         ct);
 
                 await _context.SaveChangesAsync(ct);
@@ -396,7 +352,7 @@ public class ArchiveEndpoints : WorkspaceScopedController
                     return TxOutcome<ArchivedItem>.Fail(
                         Conflict(new { error = "An item with this id already exists." }));
 
-                var archive = await GetOrCreateArchiveAsync(request.WorkspaceId, ct);
+                var archive = await _itemArchiver.GetOrCreateArchiveAsync(request.WorkspaceId, ct);
 
                 var archived = new ArchivedItem
                 {
@@ -656,22 +612,6 @@ public class ArchiveEndpoints : WorkspaceScopedController
             _categoryQuery.InvalidateCategoriesAsync(request.WorkspaceId, CancellationToken.None));
 
         return NoContent();
-    }
-
-    /// <summary>
-    /// Returns the workspace's archive row, creating it on first use. Callers run inside a Serializable
-    /// transaction: of two simultaneous first uses, one is aborted and its retry finds the row.
-    /// </summary>
-    private async Task<WorkspaceArchive> GetOrCreateArchiveAsync(Guid workspaceId, CancellationToken ct)
-    {
-        var archive = await _context.WorkspaceArchives
-            .FirstOrDefaultAsync(a => a.WorkspaceId == workspaceId, ct);
-        if (archive != null)
-            return archive;
-
-        archive = new WorkspaceArchive { Id = Guid.CreateVersion7(), WorkspaceId = workspaceId };
-        await _context.WorkspaceArchives.AddAsync(archive, ct);
-        return archive;
     }
 
     private async Task<HashSet<Guid>> FindWorkspaceCategoryIdsAsync(

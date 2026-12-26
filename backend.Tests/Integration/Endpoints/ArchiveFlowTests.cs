@@ -1010,6 +1010,107 @@ public class ArchiveFlowTests(PostgresIntegrationFixture fixture)
         Assert.Contains(await GetArchiveList(ownerClient, workspaceA.Id), i => i.Id == itemId);
     }
 
+    // ---- Clearing and deleting a board ----
+
+    [Fact]
+    public async Task ClearBoard_MovesItsItemsToTheArchive_AndTheyCanBeRestored()
+    {
+        var ownerUserId = TestUsers.Id($"user_clear_{Guid.NewGuid():N}");
+        using var ownerClient = fixture.CreateClientForUser(ownerUserId);
+        var (workspace, boardId) = await CreateWorkspaceWithBoard(ownerClient, "Clear Board");
+        var (_, _, joinerClient) = await JoinSharedWorkspace(ownerClient, workspace, WorkspacePermission.Admin);
+        using var _ = joinerClient;
+
+        var boards = await ownerClient.GetFromJsonAsync<List<BoardDto>>($"/api/board?workspaceId={workspace.Id}", TestContext.Current.CancellationToken);
+        var board = boards!.Single(b => b.Id == boardId);
+        var otherBoardId = boards!.First(b => b.Id != boardId).Id;
+
+        var category = await ownerClient.PostAsJsonAsync($"/api/category?workspaceId={workspace.Id}", new CategoryRequest { Name = "Cleared" }, TestContext.Current.CancellationToken);
+        category.EnsureSuccessStatusCode();
+        var categoryId = (await category.Content.ReadFromJsonAsync<CategoryDto>(TestContext.Current.CancellationToken))!.Id;
+
+        var first = await AddItem(ownerClient, workspace.Id, boardId, "One", categoryId, ownerUserId);
+        var second = await AddItem(ownerClient, workspace.Id, boardId, "Two");
+        var stays = await AddItem(ownerClient, workspace.Id, otherBoardId, "Stays");
+        // Warm what clearing has to refresh.
+        Assert.Empty(await GetArchiveList(ownerClient, workspace.Id));
+        Assert.Equal(1, await CategoryItemCount(ownerClient, workspace.Id, categoryId));
+
+        var clear = await ownerClient.DeleteAsync($"/api/board/{boardId}/items?workspaceId={workspace.Id}", TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.NoContent, clear.StatusCode);
+
+        Assert.Empty(await GetBoardItems(ownerClient, workspace.Id, boardId));
+        Assert.Equal(stays, Assert.Single(await GetBoardItems(ownerClient, workspace.Id, otherBoardId)).Id);
+        Assert.Equal(0, await CategoryItemCount(ownerClient, workspace.Id, categoryId));
+
+        var archive = await GetArchiveList(ownerClient, workspace.Id);
+        Assert.Equal(new[] { first, second }.Order(), archive.Select(i => i.Id).Order());
+        Assert.All(archive, i => Assert.Equal(board.Name, i.SourceBoardName));
+        Assert.All(archive, i => Assert.Equal(ownerUserId, i.ArchivedByUserId));
+        var archivedFirst = archive.Single(i => i.Id == first);
+        Assert.Equal("One", archivedFirst.Name);
+        Assert.Equal(categoryId, archivedFirst.CategoryId);
+        Assert.Equal(ownerUserId, archivedFirst.AssigneeUserId);
+
+        var restore = await SendRestore(ownerClient, workspace.Id, boardId, [first, second]);
+        Assert.Equal(HttpStatusCode.NoContent, restore.StatusCode);
+        var restored = await GetBoardItems(ownerClient, workspace.Id, boardId);
+        Assert.Equal(2, restored.Count);
+        AssertValidChain(restored);
+    }
+
+    [Fact]
+    public async Task ClearBoard_EmptyBoard_Succeeds()
+    {
+        using var ownerClient = fixture.CreateClientForUser($"user_clear_empty_{Guid.NewGuid():N}");
+        var (workspace, boardId) = await CreateWorkspaceWithBoard(ownerClient, "Clear Empty");
+
+        var clear = await ownerClient.DeleteAsync($"/api/board/{boardId}/items?workspaceId={workspace.Id}", TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.NoContent, clear.StatusCode);
+        Assert.Empty(await GetArchiveList(ownerClient, workspace.Id));
+    }
+
+    [Fact]
+    public async Task ClearBoard_FromAnotherWorkspace_ReturnsNotFoundAndKeepsItems()
+    {
+        using var ownerClient = fixture.CreateClientForUser($"user_clear_xws_{Guid.NewGuid():N}");
+        var (workspaceA, boardA) = await CreateWorkspaceWithBoard(ownerClient, "Clear XA");
+        var (workspaceB, _) = await CreateWorkspaceWithBoard(ownerClient, "Clear XB");
+        var itemId = await AddItem(ownerClient, workspaceA.Id, boardA, "Stays");
+
+        var clear = await ownerClient.DeleteAsync($"/api/board/{boardA}/items?workspaceId={workspaceB.Id}", TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.NotFound, clear.StatusCode);
+        Assert.Equal(itemId, Assert.Single(await GetBoardItems(ownerClient, workspaceA.Id, boardA)).Id);
+        Assert.Empty(await GetArchiveList(ownerClient, workspaceB.Id));
+    }
+
+    [Fact]
+    public async Task DeleteBoard_WithItems_IsRefused_UntilItIsCleared()
+    {
+        using var ownerClient = fixture.CreateClientForUser($"user_delete_board_{Guid.NewGuid():N}");
+        var (workspace, boardId) = await CreateWorkspaceWithBoard(ownerClient, "Delete Board");
+        var itemId = await AddItem(ownerClient, workspace.Id, boardId, "Keep me");
+        var url = $"/api/board/{boardId}?workspaceId={workspace.Id}";
+
+        var refused = await ownerClient.DeleteAsync(url, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Equal(itemId, Assert.Single(await GetBoardItems(ownerClient, workspace.Id, boardId)).Id);
+
+        (await ownerClient.DeleteAsync($"/api/board/{boardId}/items?workspaceId={workspace.Id}", TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
+        var deleted = await ownerClient.DeleteAsync(url, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        // The archive outlives the board.
+        Assert.Equal(itemId, Assert.Single(await GetArchiveList(ownerClient, workspace.Id)).Id);
+    }
+
+    private static async Task<int> CategoryItemCount(HttpClient client, Guid workspaceId, Guid categoryId)
+    {
+        var categories = await client.GetFromJsonAsync<List<CategoryDto>>($"/api/category?workspaceId={workspaceId}");
+        return categories!.Single(c => c.Id == categoryId).ItemCount;
+    }
+
     // ---- Concurrency, cache and integrity ----
 
     private async Task<(WorkspaceDto Workspace, Guid BoardId)> CreateWorkspaceWithBoard(

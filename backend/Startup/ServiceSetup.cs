@@ -38,6 +38,7 @@ public static class ServiceSetup
         services.AddScoped<BoardQuery>();
         services.AddScoped<CategoryQuery>();
         services.AddScoped<ArchiveQuery>();
+        services.AddScoped<ItemArchiver>();
 
         // Catalogue reads
         services.AddScoped<ColorQuery>();

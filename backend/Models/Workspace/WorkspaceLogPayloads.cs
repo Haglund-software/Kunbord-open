@@ -6,7 +6,7 @@ namespace backend.Models;
 // action, so an entry still reads correctly after the item or board is renamed or deleted.
 // A change is a two-element array [from, to]. Null properties are left out of the JSON.
 
-/// <summary>ItemCreated, ItemArchived, ArchivedItemCreated, BoardCreated, BoardMoved, CategoryCreated, CategoryDeleted.</summary>
+/// <summary>ItemCreated, ItemArchived, ArchivedItemCreated, BoardCreated, BoardMoved, BoardDeleted, CategoryCreated, CategoryDeleted.</summary>
 public sealed record NameLogPayload(string Name, string? BoardName = null);
 
 public sealed record ItemChangesLogPayload(
@@ -42,8 +42,11 @@ public sealed record ArchivedItemsRestoredLogPayload(
     int CategoriesCleared,
     int AssigneesCleared);
 
-/// <summary>BoardCleared, BoardDeleted. The items are deleted for good, not archived.</summary>
-public sealed record BoardItemsRemovedLogPayload(string Name, int ItemCount, List<string> Names);
+/// <summary>
+/// BoardCleared: the items that went to the archive. Older entries, and older BoardDeleted ones with the same payload,
+/// are about items that were deleted for good.
+/// </summary>
+public sealed record BoardClearedLogPayload(string Name, int ItemCount, List<string> Names);
 
 public sealed record NamesLogPayload(List<string> Names);
 

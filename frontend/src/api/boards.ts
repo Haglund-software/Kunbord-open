@@ -81,7 +81,7 @@ export const moveBoard = (
 		json: { afterBoardId, workspaceId },
 	});
 
-/** Removes every item on the board; the board itself stays. */
+/** Moves every item on the board to the workspace archive; the board itself stays. */
 export const clearBoard = (boardId: string, workspaceId: string) =>
 	api.delete(`api/board/${boardId}/items`, { searchParams: { workspaceId } });
 

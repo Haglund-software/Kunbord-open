@@ -452,11 +452,11 @@ export interface ISettingsBoard {
 		saveBtn: string;
 	};
 	clearDialog: {
-		destructiveLabel: string;
+		actionLabel: string;
 		title: (name: string) => string;
 		body: string;
-		countWillBeErased: (n: number) => string;
-		noUndo: string;
+		countWillBeArchived: (n: number) => string;
+		restoreHint: string;
 		confirmPrompt: string;
 		confirmWord: string;
 		confirmSuffix: string;

@@ -1,22 +1,23 @@
 import {
 	Box,
 	Button,
+	ButtonGroup,
 	CloseButton,
 	ColorSwatch,
 	Dialog,
 	Field,
+	Flex,
 	Heading,
 	HStack,
 	Icon,
-	IconButton,
 	Input,
+	InputGroup,
 	Kbd,
 	Portal,
 	Separator,
 	SimpleGrid,
+	Skeleton,
 	Span,
-	Spinner,
-	Table,
 	Text,
 	Textarea,
 	VStack,
@@ -24,16 +25,15 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
 import {
-	ArrowDown,
-	ArrowUp,
 	Eraser,
 	OctagonAlert,
 	Pencil,
 	PlusCircle,
+	Search,
 	Trash2,
 } from "lucide-react";
 import type { ReactNode } from "react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { uuidv7 } from "uuidv7";
 import {
 	clearBoard,
@@ -54,25 +54,29 @@ import { Tooltip } from "@/components/ui/common/tooltip";
 import { CustomColorSwatch } from "@/components/ui/settings/CustomColorSwatch";
 import { STATIC_BOARD_COLORS } from "@/data/staticColors";
 import { translations } from "@/i18n/translations";
-import { useAuth } from "@/lib/auth/session";
 import type { BoardSummary } from "@/lib/types/board";
-import { DEFAULT_USER_PREFERENCES } from "@/lib/types/userPreferences";
 import {
 	SelectedWorkspaceIdAtom,
 	useSelectedWorkspace,
 } from "@/lib/workspace/selectedWorkspace";
-import {
-	invalidateBoards,
-	queryKeys,
-	userPreferencesQuery,
-	userWorkspacesQuery,
-} from "@/queries";
+import { invalidateBoards, queryKeys, userWorkspacesQuery } from "@/queries";
 import { useBoardSummaries } from "@/utils/hooks/useBoardSummaries";
 import { useWorkspaceBoardManagementAccess } from "@/utils/hooks/useWorkspaceBoardManagementAccess";
 import { LocaleAtom } from "@/utils/jotai/Locale";
+import { type BoardMove, withBoardMoved } from "./boardMove";
+import { filterBoards } from "./filterBoards";
+import { LayoutEditor } from "./LayoutEditor";
 
 const NAME_MAX_CHARS = 20;
 const DESCRIPTION_MAX_CHARS = 100;
+const NO_BOARDS: Array<BoardSummary> = [];
+
+// For the buttons that open a board's dialogs. Not on the ButtonGroup around
+// them, which would also restyle the buttons inside the dialogs.
+const BOARD_ACTION_BUTTON = {
+	size: { mdDown: "sm", md: "md" },
+	variant: "outline",
+} as const;
 
 function errorToast(title: string, description?: string) {
 	toaster.create({ title, description, type: "error", closable: true });
@@ -82,7 +86,7 @@ function successToast(title: string, description?: string) {
 	toaster.create({ title, description, type: "success", closable: true });
 }
 
-function NewBoardDialog({ readOnly = false }: { readOnly?: boolean }) {
+function NewBoardDialog() {
 	const boardColors = STATIC_BOARD_COLORS;
 	const locale = useAtomValue(LocaleAtom);
 	const t = translations[locale].settings.board;
@@ -170,8 +174,6 @@ function NewBoardDialog({ readOnly = false }: { readOnly?: boolean }) {
 	};
 
 	useDialogModEnter(handleCreate, { enabled: open, role: "create" });
-
-	if (readOnly) return null;
 
 	return (
 		<Dialog.Root
@@ -317,14 +319,12 @@ function EditBoardDialog({
 	boardDescription,
 	boardColorId,
 	onSuccess,
-	readOnly = false,
 }: {
 	boardId: string;
 	boardName: string;
 	boardDescription?: string;
 	boardColorId: string | null;
 	onSuccess: () => void;
-	readOnly?: boolean;
 }) {
 	const boardColors = STATIC_BOARD_COLORS;
 
@@ -411,8 +411,6 @@ function EditBoardDialog({
 
 	useDialogModEnter(handleSave, { enabled: open, role: "row" });
 
-	if (readOnly) return null;
-
 	return (
 		<Dialog.Root
 			lazyMount
@@ -422,18 +420,11 @@ function EditBoardDialog({
 				else setOpen(false);
 			}}
 		>
-			<Tooltip content={t.editDialog.editTooltip}>
-				<Dialog.Trigger asChild>
-					<IconButton
-						size={{ mdDown: "sm", md: "md", xl: "lg" }}
-						variant="ghost"
-						colorPalette="teal"
-						aria-label={t.editDialog.editTooltip}
-					>
-						<Pencil />
-					</IconButton>
-				</Dialog.Trigger>
-			</Tooltip>
+			<Dialog.Trigger asChild>
+				<Button {...BOARD_ACTION_BUTTON} colorPalette="teal">
+					<Pencil /> {t.editDialog.triggerLabel}
+				</Button>
+			</Dialog.Trigger>
 			<Portal>
 				<Dialog.Backdrop />
 				<Dialog.Positioner>
@@ -548,13 +539,11 @@ function ClearBoardDialog({
 	boardName,
 	itemCount,
 	onSuccess,
-	readOnly = false,
 }: {
 	boardId: string;
 	boardName: string;
 	itemCount: number;
 	onSuccess: () => void;
-	readOnly?: boolean;
 }) {
 	const locale = useAtomValue(LocaleAtom);
 	const t = translations[locale].settings.board;
@@ -601,8 +590,6 @@ function ClearBoardDialog({
 
 	useDialogModEnter(handleConfirm, { enabled: open, role: "row" });
 
-	if (readOnly) return null;
-
 	return (
 		<Dialog.Root
 			role="alertdialog"
@@ -614,23 +601,15 @@ function ClearBoardDialog({
 				setOpen(e.open);
 			}}
 		>
-			<Tooltip
-				content={
-					itemCount === 0
-						? t.clearDialog.alreadyEmpty
-						: t.clearDialog.triggerLabel
-				}
-			>
+			<Tooltip content={t.clearDialog.alreadyEmpty} disabled={itemCount > 0}>
 				<Dialog.Trigger asChild>
-					<IconButton
-						size={{ mdDown: "sm", md: "md", xl: "lg" }}
-						variant="ghost"
+					<Button
+						{...BOARD_ACTION_BUTTON}
 						colorPalette="orange"
-						aria-label={t.clearDialog.triggerLabel}
 						disabled={itemCount === 0}
 					>
-						<Eraser />
-					</IconButton>
+						<Eraser /> {t.clearDialog.triggerLabel}
+					</Button>
 				</Dialog.Trigger>
 			</Tooltip>
 			<Portal>
@@ -765,13 +744,11 @@ function DeleteBoardDialog({
 	boardName,
 	itemCount,
 	onSuccess,
-	readOnly = false,
 }: {
 	boardId: string;
 	boardName: string;
 	itemCount: number;
 	onSuccess: () => void;
-	readOnly?: boolean;
 }) {
 	const locale = useAtomValue(LocaleAtom);
 	const t = translations[locale].settings.board;
@@ -807,8 +784,6 @@ function DeleteBoardDialog({
 		},
 	});
 
-	if (readOnly) return null;
-
 	return (
 		<Dialog.Root
 			role="alertdialog"
@@ -817,22 +792,17 @@ function DeleteBoardDialog({
 			onOpenChange={(e) => setOpen(e.open)}
 		>
 			<Tooltip
-				content={
-					disabled
-						? t.deleteDialog.requireEmptyTooltip
-						: t.deleteDialog.deleteTooltip
-				}
+				content={t.deleteDialog.requireEmptyTooltip}
+				disabled={!disabled}
 			>
 				<Dialog.Trigger asChild>
-					<IconButton
-						size={{ mdDown: "sm", md: "md", xl: "lg" }}
-						variant="ghost"
+					<Button
+						{...BOARD_ACTION_BUTTON}
 						colorPalette="red"
-						aria-label={t.deleteDialog.deleteTooltip}
 						disabled={disabled}
 					>
-						<Trash2 />
-					</IconButton>
+						<Trash2 /> {t.deleteDialog.triggerLabel}
+					</Button>
 				</Dialog.Trigger>
 			</Tooltip>
 			<Portal>
@@ -924,278 +894,178 @@ function DeleteBoardDialog({
 function SettingsSection({
 	title,
 	description,
-	action,
 	children,
 }: {
 	title: string;
 	description?: string;
-	action?: ReactNode;
-	children?: ReactNode;
+	children: ReactNode;
 }) {
 	return (
 		<Box w="full" py="8">
-			<HStack align="flex-end" mb="6" gap="3" flexWrap="wrap">
-				<VStack align="start" gap="1" flex="1" minW="0">
-					<Heading size="sm">{title}</Heading>
-					{description && (
-						<Text fontSize="sm" color="fg.muted">
-							{description}
-						</Text>
-					)}
-				</VStack>
-				{action}
-			</HStack>
+			<VStack align="start" gap="1" mb="6">
+				<Heading size="sm">{title}</Heading>
+				{description && (
+					<Text fontSize="sm" color="fg.muted">
+						{description}
+					</Text>
+				)}
+			</VStack>
 			{children}
 		</Box>
 	);
 }
 
-interface BoardTableProps {
-	boardDetails: Array<BoardSummary> | undefined;
-	isPending: boolean;
-	highlightedBoardId: string | null;
-	setHighlightedBoardId: (id: string | null) => void;
-	showItemCount: boolean;
-	readOnly: boolean;
-	mutation: {
-		isPending: boolean;
-		mutate: (args: { boardId: string; afterBoardId: string | null }) => void;
-	};
-}
-function BoardTables({
-	boardDetails,
-	isPending,
-	highlightedBoardId,
-	setHighlightedBoardId,
-	showItemCount,
+// ─── Board Actions ────────────────────────────────────────────────────────────
+
+/** Every board with what can be done to it, and a search over them. */
+function BoardActions({
+	boards,
 	readOnly,
-	mutation,
-}: BoardTableProps) {
+}: {
+	boards: Array<BoardSummary>;
+	readOnly: boolean;
+}) {
 	const locale = useAtomValue(LocaleAtom);
 	const t = translations[locale].settings.board;
+	const [search, setSearch] = useState("");
+	const [filteredBoards, setFilteredBoards] = useState(boards);
+
+	// Also when the boards change, so one that is edited, moved or deleted
+	// during a search doesn't stay as it was.
+	useEffect(() => {
+		setFilteredBoards(filterBoards(boards, search, locale));
+	}, [boards, search, locale]);
+
 	return (
-		<SettingsSection
-			title={t.table.heading}
-			description={t.table.subheading}
-			action={<NewBoardDialog readOnly={readOnly} />}
-		>
-			<style>{`
-            @keyframes boardRowHighlight {
-              0%   { background-color: transparent; }
-              20%  { background-color: rgba(147, 197, 253, 0.25); }
-              70%  { background-color: rgba(147, 197, 253, 0.25); }
-              100% { background-color: transparent; }
-            }
-          `}</style>
-			<Table.ScrollArea w="full" maxW="100%">
-				<Table.Root
-					rounded={"sm"}
-					variant="outline"
-					size="sm"
-					w="full"
-					minW="40rem"
-					showColumnBorder
-				>
-					<Table.Header>
-						<Table.Row>
-							<Table.ColumnHeader w="8" color="fg.muted">
-								{t.table.colNum}
-							</Table.ColumnHeader>
-							<Table.ColumnHeader>{t.table.colName}</Table.ColumnHeader>
-							<Table.ColumnHeader>{t.table.colDesc}</Table.ColumnHeader>
-							<Table.ColumnHeader>{t.table.colColor}</Table.ColumnHeader>
-							<Table.ColumnHeader textAlign="end">
-								{t.table.colItems}
-							</Table.ColumnHeader>
-							<Table.ColumnHeader textAlign="end">
-								{t.table.colActions}
-							</Table.ColumnHeader>
-						</Table.Row>
-					</Table.Header>
+		<Flex p="1" my="4" direction="column" gap="2">
+			<Flex align="center" gap="3" wrap="wrap" mb="2">
+				<Heading size="sm">{t.actions.heading}</Heading>
+				{boards.length > 0 && (
+					<InputGroup
+						flex="1 1 14rem"
+						maxW={{ sm: "sm" }}
+						startElement={<Search size={16} />}
+						endElement={
+							search ? (
+								<CloseButton
+									size="xs"
+									me="-2"
+									aria-label={t.actions.clearSearch}
+									onClick={() => setSearch("")}
+								/>
+							) : undefined
+						}
+					>
+						<Input
+							enterKeyHint="search"
+							value={search}
+							placeholder={t.actions.searchPlaceholder}
+							aria-label={t.actions.searchPlaceholder}
+							onChange={(event) => setSearch(event.currentTarget.value)}
+						/>
+					</InputGroup>
+				)}
+				{!readOnly && (
+					<Box ms="auto">
+						<NewBoardDialog />
+					</Box>
+				)}
+			</Flex>
 
-					<Table.Body>
-						{isPending ? (
-							<Table.Row>
-								<Table.Cell colSpan={6} textAlign="center" py="8">
-									<HStack justify="center" gap="2" color="fg/80">
-										<Spinner size="sm" />
-										<Text fontSize="sm">{t.table.loadingBoards}</Text>
-									</HStack>
-								</Table.Cell>
-							</Table.Row>
-						) : (
-							(boardDetails ?? []).map((board, i, boardList) => (
-								<Table.Row
-									key={board.id}
-									style={
-										highlightedBoardId === board.id
-											? { animation: "boardRowHighlight 900ms ease-in-out" }
-											: undefined
+			<Flex as="ul" listStyleType="none" direction="column" gap="2">
+				{filteredBoards.map((board) => (
+					<Flex
+						as="li"
+						key={board.id}
+						align="center"
+						gap="3"
+						wrap="wrap"
+						p="2"
+						borderWidth="1px"
+						borderColor={board.boardColor?.hexCode}
+						rounded="md"
+					>
+						<VStack align="start" gap="1" flex="1 1 12rem" minW="0">
+							<Flex align="center" fontSize="md">
+								{board.boardColor && (
+									<ColorSwatch
+										value={board.boardColor.hexCode}
+										// The search looks for this name too.
+										title={board.boardColor.name}
+										boxSize="4"
+										me="2"
+										rounded="sm"
+										flexShrink="0"
+									/>
+								)}
+								<Span overflowWrap="anywhere">{board.name}</Span>
+							</Flex>
+							{board.description && (
+								<Text fontSize="sm" color="fg.muted" overflowWrap="anywhere">
+									{board.description}
+								</Text>
+							)}
+						</VStack>
+						{!readOnly && (
+							<ButtonGroup role="group" aria-label={board.name} wrap="wrap">
+								<EditBoardDialog
+									boardId={board.id}
+									boardName={board.name}
+									boardDescription={board.description}
+									boardColorId={board.boardColor?.id ?? null}
+									onSuccess={() =>
+										successToast(t.toasts.updated, t.toasts.updatedDesc)
 									}
-									onAnimationEnd={
-										highlightedBoardId === board.id
-											? () => setHighlightedBoardId(null)
-											: undefined
+								/>
+								<ClearBoardDialog
+									boardId={board.id}
+									boardName={board.name}
+									itemCount={board.itemCount}
+									onSuccess={() =>
+										successToast(
+											t.toasts.cleared,
+											t.toasts.clearedDesc(board.itemCount),
+										)
 									}
-								>
-									<Table.Cell color="fg/75">{i + 1}</Table.Cell>
-									<Table.Cell fontWeight="medium">{board.name}</Table.Cell>
-									<Table.Cell maxW="xs">
-										{board.description ? (
-											<Tooltip
-												content={board.description}
-												disabled={board.description.length < 55}
-												openDelay={300}
-												showArrow
-												contentProps={{ maxW: "72", textWrap: "wrap" }}
-											>
-												<Text
-													color="fg/90"
-													lineClamp={1}
-													cursor={
-														board.description.length >= 55 ? "help" : undefined
-													}
-												>
-													{board.description}
-												</Text>
-											</Tooltip>
-										) : (
-											<Text color="fg.subtle" fontStyle="italic">
-												—
-											</Text>
-										)}
-									</Table.Cell>
-
-									<Table.Cell textAlign={"center"}>
-										<HStack hideBelow={"md"} gap="2">
-											<ColorSwatch
-												value={board.boardColor?.hexCode ?? ""}
-												boxSize="4"
-												rounded="sm"
-												flexShrink="0"
-											/>
-											<Text fontSize="xs" color="fg/80" letterSpacing="wide">
-												{board.boardColor?.name}
-											</Text>
-										</HStack>
-										<HStack textAlign={"end"} hideFrom={"md"} gap="0">
-											<ColorSwatch
-												value={board.boardColor?.hexCode ?? ""}
-												boxSize="4"
-												rounded="sm"
-												w={"full"}
-											/>
-										</HStack>
-									</Table.Cell>
-									<Table.Cell textAlign="end" color="fg.muted">
-										{showItemCount ? board.itemCount : "—"}
-									</Table.Cell>
-
-									<Table.Cell textAlign="end">
-										<HStack gap="1" justify="flex-end">
-											<EditBoardDialog
-												boardId={board.id}
-												boardName={board.name}
-												boardDescription={board.description}
-												boardColorId={board.boardColor?.id ?? null}
-												readOnly={readOnly}
-												onSuccess={() =>
-													successToast(t.toasts.updated, t.toasts.updatedDesc)
-												}
-											/>
-											<ClearBoardDialog
-												boardId={board.id}
-												boardName={board.name}
-												itemCount={board.itemCount}
-												readOnly={readOnly}
-												onSuccess={() =>
-													successToast(
-														t.toasts.cleared,
-														t.toasts.clearedDesc(board.itemCount),
-													)
-												}
-											/>
-											<DeleteBoardDialog
-												boardId={board.id}
-												boardName={board.name}
-												itemCount={board.itemCount}
-												readOnly={readOnly}
-												onSuccess={() =>
-													successToast(
-														t.toasts.deleted,
-														t.toasts.deletedDesc(board.name),
-													)
-												}
-											/>
-											<Tooltip
-												content={t.table.moveUp}
-												openDelay={400}
-												showArrow
-											>
-												<IconButton
-													size={{ mdDown: "sm", md: "md", xl: "lg" }}
-													variant="ghost"
-													aria-label={t.table.moveUp}
-													disabled={readOnly || i === 0 || mutation.isPending}
-													onClick={() =>
-														mutation.mutate({
-															boardId: board.id,
-															afterBoardId: boardDetails?.[i - 2]?.id ?? null,
-														})
-													}
-												>
-													<ArrowUp />
-												</IconButton>
-											</Tooltip>
-											<Tooltip
-												content={t.table.moveDown}
-												openDelay={400}
-												showArrow
-											>
-												<IconButton
-													size={{ mdDown: "sm", md: "md", xl: "lg" }}
-													variant="ghost"
-													aria-label={t.table.moveDown}
-													disabled={
-														readOnly ||
-														i === boardList.length - 1 ||
-														mutation.isPending
-													}
-													onClick={() =>
-														mutation.mutate({
-															boardId: board.id,
-															afterBoardId: boardDetails?.[i + 1]?.id ?? null,
-														})
-													}
-												>
-													<ArrowDown />
-												</IconButton>
-											</Tooltip>
-										</HStack>
-									</Table.Cell>
-								</Table.Row>
-							))
+								/>
+								<DeleteBoardDialog
+									boardId={board.id}
+									boardName={board.name}
+									itemCount={board.itemCount}
+									onSuccess={() =>
+										successToast(
+											t.toasts.deleted,
+											t.toasts.deletedDesc(board.name),
+										)
+									}
+								/>
+							</ButtonGroup>
 						)}
-					</Table.Body>
-				</Table.Root>
-			</Table.ScrollArea>
+					</Flex>
+				))}
+			</Flex>
+
+			{/* Always there, so screen readers announce the text when it appears. */}
+			<Text role="status" fontSize="sm" color="fg.muted">
+				{/* Only during a search: the first board of a workspace reaches
+				    filteredBoards a render after boards. */}
+				{boards.length > 0 && search.trim() && filteredBoards.length === 0
+					? t.actions.noMatches
+					: null}
+			</Text>
 			{readOnly && (
-				<Text color="fg.muted" fontSize="sm" mt="4">
+				<Text fontSize="sm" color="fg.muted">
 					{t.adminOnlyHint}
 				</Text>
 			)}
-		</SettingsSection>
+		</Flex>
 	);
 }
 
 export function ManageBoards() {
-	const { userId } = useAuth();
 	const locale = useAtomValue(LocaleAtom);
 	const t = translations[locale].settings.board;
 	const queryClient = useQueryClient();
-	const [highlightedBoardId, setHighlightedBoardId] = useState<string | null>(
-		null,
-	);
 
 	const selectedWorkspaceId =
 		useAtomValue(SelectedWorkspaceIdAtom) ?? undefined;
@@ -1208,39 +1078,40 @@ export function ManageBoards() {
 		userWorkspacesQuery(true),
 	);
 
-	const { data: userPreferences } = useQuery(
-		userPreferencesQuery(userId, true),
-	);
-	const showItemCount =
-		userPreferences?.showItemCount ?? DEFAULT_USER_PREFERENCES.showItemCount;
-
 	const {
-		boards: boardDetails,
+		boards: savedBoards = NO_BOARDS,
 		pending: boardPending,
 		error: isError,
 	} = useBoardSummaries(selectedWorkspaceId);
 
+	// Shown until the move is saved and the boards are read again, or it fails.
+	// In state, not in the query cache: TanStack Query tells its subscribers in
+	// a later microtask, so a dropped board would jump back first.
+	const [unsavedMove, setUnsavedMove] = useState<BoardMove | null>(null);
+	const boards =
+		unsavedMove === null
+			? savedBoards
+			: withBoardMoved(savedBoards, unsavedMove);
+
 	const mutation = useMutation({
+		// In order: a board can be moved again before its last move is saved.
+		scope: { id: "moveBoard" },
+		// The workspace comes with the move: another one may be selected by the
+		// time a move that waited is sent.
 		mutationFn: async ({
 			afterBoardId,
 			boardId,
-		}: {
-			afterBoardId: string | null;
-			boardId: string;
-		}) => {
-			return await moveBoard(boardId, afterBoardId, selectedWorkspaceId ?? "");
+			workspaceId,
+		}: BoardMove & { workspaceId: string }) => {
+			return await moveBoard(boardId, afterBoardId, workspaceId);
 		},
 		// ky already retries the PUT.
-		onSuccess: async (_, { boardId }) => {
-			const wsId = selectedWorkspaceId;
-			if (wsId) {
-				await queryClient.invalidateQueries({
-					queryKey: queryKeys.boardSummaries(wsId),
-				});
-				invalidateBoards(queryClient, wsId);
-			}
+		onSuccess: async (_, { workspaceId }) => {
+			await queryClient.invalidateQueries({
+				queryKey: queryKeys.boardSummaries(workspaceId),
+			});
+			invalidateBoards(queryClient, workspaceId);
 			successToast(t.toasts.moved, t.toasts.movedDesc);
-			setHighlightedBoardId(boardId);
 		},
 
 		onError: () => {
@@ -1255,6 +1126,15 @@ export function ManageBoards() {
 	if (isError || workspaceError)
 		return <DefaultError showRetry={true} message={t.loadFailed} />;
 
+	const handleMove = (move: BoardMove) => {
+		if (selectedWorkspaceId === undefined) return;
+		setUnsavedMove(move);
+		mutation.mutate(
+			{ ...move, workspaceId: selectedWorkspaceId },
+			{ onSettled: () => setUnsavedMove(null) },
+		);
+	};
+
 	return (
 		<Box w="full" maxW="100%">
 			<VStack align="start" gap="1" mb="2">
@@ -1268,17 +1148,38 @@ export function ManageBoards() {
 				</Text>
 			</VStack>
 
-			<Separator mt="8" />
+			<Separator mt="3" mb="0" />
 
-			<BoardTables
-				boardDetails={boardDetails}
-				isPending={boardPending}
-				highlightedBoardId={highlightedBoardId}
-				setHighlightedBoardId={setHighlightedBoardId}
-				showItemCount={showItemCount}
-				readOnly={readOnly}
-				mutation={mutation}
-			/>
+			<SettingsSection
+				title={t.layout.heading}
+				description={
+					readOnly || boards.length === 0 ? undefined : t.layout.subheading
+				}
+			>
+				{boardPending ? (
+					<Skeleton h="56" />
+				) : (
+					<LayoutEditor
+						boards={boards}
+						boardsReadOnly={readOnly}
+						savingBoardId={unsavedMove?.boardId ?? null}
+						onMove={handleMove}
+					/>
+				)}
+			</SettingsSection>
+
+			<Separator />
+
+			{boardPending ? (
+				<Skeleton h="56" my="8" />
+			) : (
+				<BoardActions
+					// A new search in every workspace.
+					key={selectedWorkspaceId}
+					boards={boards}
+					readOnly={readOnly}
+				/>
+			)}
 		</Box>
 	);
 }

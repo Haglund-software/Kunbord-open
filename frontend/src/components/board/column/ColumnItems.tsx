@@ -6,19 +6,13 @@ import type {
 import { useAtomValue } from "jotai";
 import { translations } from "@/i18n/translations";
 import { useBoard } from "@/lib/hooks/boardsStore";
-import { CardDensity } from "@/lib/types/workspaceSettings";
 import { LocaleAtom } from "@/utils/jotai/Locale";
 import { useBoardSettings } from "../BoardSettings";
+import { LIST_DENSITY_STYLES } from "../card/cardStyles";
 import { KanbanCard } from "../card/KanbanCard";
 import { useCardInteraction } from "../state/cardInteraction";
 import { useVisibleItems } from "../state/visibleItems";
 import { ColumnMessage } from "./ColumnMessage";
-
-const LIST_DENSITY_STYLES = {
-	[CardDensity.Compact]: { p: 0, me: -2, ms: -2 },
-	[CardDensity.Default]: { p: 0.5, me: -1, ms: -1 },
-	[CardDensity.Comfortable]: { p: 2, me: 0, ms: 0 },
-};
 
 interface ColumnItemsProps {
 	boardId: string;

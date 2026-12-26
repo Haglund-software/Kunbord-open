@@ -160,7 +160,6 @@ export const en: ITranslations = {
 			account: "Account",
 			workspaces: "Workspaces",
 			manageBoards: "Manage boards",
-			boardLayout: "Board layout",
 			preferences: "Preferences",
 			aiUsage: "AI",
 			aiUsageWorkspace: "AI usage",
@@ -263,11 +262,6 @@ export const en: ITranslations = {
 			saveFailed: "Failed to save preferences.",
 			tryAgain: "Please try again.",
 			pages: {
-				boardLayout: {
-					title: "Board layout",
-					description:
-						"Column count, card density, and wrap behaviour for boards in this workspace.",
-				},
 				preferences: {
 					title: "Preferences",
 					description:
@@ -275,7 +269,6 @@ export const en: ITranslations = {
 				},
 			},
 			sections: {
-				boardLayout: "Board Layout",
 				display: "Display",
 				appearance: "Appearance",
 				accessibility: "Accessibility",
@@ -368,7 +361,7 @@ export const en: ITranslations = {
 			},
 			editDialog: {
 				title: (name: string) => `Edit ${name}`,
-				editTooltip: "Edit board",
+				triggerLabel: "Edit",
 				nameLabel: "Name",
 				namePlaceholder: "e.g. In progress",
 				descLabel: "Description",
@@ -398,7 +391,7 @@ export const en: ITranslations = {
 				clearBtn: "Clear items",
 				cancelBtn: "Cancel",
 				alreadyEmpty: "Board is already empty",
-				triggerLabel: "Clear all items from board",
+				triggerLabel: "Clear",
 				clearBoardAriaLabel: "Type Clear board to confirm",
 			},
 			deleteDialog: {
@@ -411,20 +404,28 @@ export const en: ITranslations = {
 				deleteBtn: "Delete board",
 				cancelBtn: "Cancel",
 				requireEmptyTooltip: "Clear all items before deleting this board",
-				deleteTooltip: "Delete board",
+				triggerLabel: "Delete",
 			},
-			table: {
-				heading: "Your Boards",
-				subheading: "Boards in this workspace, in display order left to right.",
-				loadingBoards: "Loading boards…",
-				colNum: "#",
-				colName: "Board",
-				colDesc: "Description",
-				colColor: "Colour",
-				colItems: "Items",
-				colActions: "Actions",
-				moveUp: "Move up",
-				moveDown: "Move down",
+			layout: {
+				heading: "Layout",
+				subheading: "Drag the boards into the order you want them shown in.",
+				reorderBoard: (name: string) => `Reorder ${name}`,
+				dragInstructions:
+					"Press the space bar to pick up the board. Move it with the arrow keys, press the space bar again to drop it, or Escape to cancel.",
+				phoneNote:
+					"This is how the boards look on a computer. Phones always show one board per row.",
+				ownerOnlyHint: "Only the workspace owner can change these settings.",
+				example: {
+					name: "Example item",
+					otherName: "Another example",
+					description: "With a description",
+				},
+			},
+			actions: {
+				heading: "Board actions",
+				searchPlaceholder: "Search name, description or colour",
+				clearSearch: "Clear search",
+				noMatches: "No boards match your search.",
 			},
 			toasts: {
 				updated: "Board updated.",

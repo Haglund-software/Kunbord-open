@@ -161,7 +161,6 @@ export const no: ITranslations = {
 			account: "Konto",
 			workspaces: "Arbeidsområder",
 			manageBoards: "Administrer tavler",
-			boardLayout: "Tavleoppsett",
 			preferences: "Preferanser",
 			aiUsage: "KI",
 			aiUsageWorkspace: "KI-bruk",
@@ -264,11 +263,6 @@ export const no: ITranslations = {
 			saveFailed: "Kunne ikke lagre innstillinger.",
 			tryAgain: "Prøv igjen.",
 			pages: {
-				boardLayout: {
-					title: "Tavleoppsett",
-					description:
-						"Kolonneantall, korttetthet og brytatferd for tavler i dette arbeidsområdet.",
-				},
 				preferences: {
 					title: "Preferanser",
 					description:
@@ -276,7 +270,6 @@ export const no: ITranslations = {
 				},
 			},
 			sections: {
-				boardLayout: "Tavleoppsett",
 				display: "Visning",
 				appearance: "Utseende",
 				accessibility: "Tilgjengelighet",
@@ -368,7 +361,7 @@ export const no: ITranslations = {
 			},
 			editDialog: {
 				title: (name: string) => `Rediger ${name}`,
-				editTooltip: "Rediger tavle",
+				triggerLabel: "Rediger",
 				nameLabel: "Navn",
 				namePlaceholder: "f.eks. Pågår",
 				descLabel: "Beskrivelse",
@@ -398,7 +391,7 @@ export const no: ITranslations = {
 				clearBtn: "Tøm elementer",
 				cancelBtn: "Avbryt",
 				alreadyEmpty: "Tavlen er allerede tom",
-				triggerLabel: "Tøm alle elementer fra tavle",
+				triggerLabel: "Tøm",
 				clearBoardAriaLabel: "Skriv Tøm tavle for å bekrefte",
 			},
 			deleteDialog: {
@@ -411,21 +404,29 @@ export const no: ITranslations = {
 				deleteBtn: "Slett tavle",
 				cancelBtn: "Avbryt",
 				requireEmptyTooltip: "Tøm alle elementer før du sletter tavlen",
-				deleteTooltip: "Slett tavle",
+				triggerLabel: "Slett",
 			},
-			table: {
-				heading: "Dine tavler",
-				subheading:
-					"Tavler i dette arbeidsområdet, i visningsrekkefølge fra venstre til høyre.",
-				loadingBoards: "Laster tavler…",
-				colNum: "#",
-				colName: "Tavle",
-				colDesc: "Beskrivelse",
-				colColor: "Farge",
-				colItems: "Elementer",
-				colActions: "Handlinger",
-				moveUp: "Flytt opp",
-				moveDown: "Flytt ned",
+			layout: {
+				heading: "Oppsett",
+				subheading: "Dra tavlene i den rekkefølgen du vil vise dem.",
+				reorderBoard: (name: string) => `Endre plasseringen til ${name}`,
+				dragInstructions:
+					"Trykk på mellomrom for å løfte tavlen. Flytt den med piltastene, trykk på mellomrom igjen for å slippe den, eller Escape for å avbryte.",
+				phoneNote:
+					"Slik ser tavlene ut på en datamaskin. Telefoner viser alltid én tavle per rad.",
+				ownerOnlyHint:
+					"Bare eieren av arbeidsområdet kan endre disse innstillingene.",
+				example: {
+					name: "Eksempel",
+					otherName: "Enda et eksempel",
+					description: "Med beskrivelse",
+				},
+			},
+			actions: {
+				heading: "Tavlehandlinger",
+				searchPlaceholder: "Søk på navn, beskrivelse eller farge",
+				clearSearch: "Tøm søk",
+				noMatches: "Ingen tavler matcher søket.",
 			},
 			toasts: {
 				updated: "Tavle oppdatert.",

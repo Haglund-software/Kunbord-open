@@ -5,13 +5,8 @@ import type {
 	DraggableStateSnapshot,
 } from "@hello-pangea/dnd";
 import type { CSSProperties, PointerEvent, ReactNode, Ref } from "react";
-import { CardDensity } from "@/lib/types/workspaceSettings";
-
-const CARD_DENSITY_STYLES = {
-	[CardDensity.Compact]: { mb: "1px", mt: 0, p: 2 },
-	[CardDensity.Default]: { mb: 0.5, mt: 0, p: 3 },
-	[CardDensity.Comfortable]: { mb: 0.5, mt: 0, p: 4 },
-};
+import type { CardDensity } from "@/lib/types/workspaceSettings";
+import { CARD_DENSITY_STYLES, restingCardBg } from "./cardStyles";
 
 /**
  * The dragged card's lifted look. card-lift (app.css) animates it in from the
@@ -59,7 +54,7 @@ export function KanbanCardFrame({
 		isDragging && dropAnimation
 			? `${dropAnimation.duration}s ${dropAnimation.curve}`
 			: undefined;
-	const restingBg = `color-mix(in srgb, ${color} ${striped ? 12 : 6}%, var(--chakra-colors-bg))`;
+	const restingBg = restingCardBg(color, striped);
 	const liftedBg = striped ? `${color}10` : `${color}25`;
 
 	return (

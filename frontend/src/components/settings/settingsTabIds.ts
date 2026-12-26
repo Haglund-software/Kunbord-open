@@ -4,7 +4,6 @@ export const SETTINGS_TAB_IDS = [
 	"workspace",
 	"preferences",
 	"manage-boards",
-	"board-layout",
 	"ai-usage",
 	"workspace-ai-usage",
 	"members",

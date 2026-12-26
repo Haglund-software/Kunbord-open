@@ -6,8 +6,6 @@ using backend.Tests.Integration.Auth;
 using backend.Tests.Integration.Fixtures;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using Xunit;
 using backend.Features;
 
@@ -45,9 +43,8 @@ public class RetentionPurgeTests(PostgresIntegrationFixture fixture)
             await db.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
 
-        // The purge is global, so other tests' rows may be counted too.
         var options = new RetentionOptions { NotificationDays = days, DismissedNotificationDays = dismissedDays };
-        Assert.True(await PurgeAsync(options, (purge, ct) => purge.DeleteNotificationsAsync(ct)) >= 2);
+        Assert.True(await fixture.PurgeAsync((purge, ct) => purge.DeleteNotificationsAsync(ct), options) >= 2);
 
         using var verify = fixture.Factory.Services.CreateScope();
         var remaining = await verify.ServiceProvider.GetRequiredService<DataContext>().Notifications
@@ -90,7 +87,7 @@ public class RetentionPurgeTests(PostgresIntegrationFixture fixture)
         }
 
         var options = new RetentionOptions { InviteDays = days };
-        Assert.True(await PurgeAsync(options, (purge, ct) => purge.DeleteInvitesAsync(ct)) >= 2);
+        Assert.True(await fixture.PurgeAsync((purge, ct) => purge.DeleteInvitesAsync(ct), options) >= 2);
 
         using var verify = fixture.Factory.Services.CreateScope();
         var remaining = await verify.ServiceProvider.GetRequiredService<DataContext>().WorkspaceInvites
@@ -121,13 +118,4 @@ public class RetentionPurgeTests(PostgresIntegrationFixture fixture)
             Expiration = expiration,
             RedeemedAt = redeemedAt,
         };
-
-    private async Task<int> PurgeAsync(
-        RetentionOptions options, Func<RetentionPurge, CancellationToken, Task<int>> run)
-    {
-        using var scope = fixture.Factory.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<DataContext>();
-        var purge = new RetentionPurge(db, Options.Create(options), NullLogger<RetentionPurge>.Instance);
-        return await run(purge, TestContext.Current.CancellationToken);
-    }
 }

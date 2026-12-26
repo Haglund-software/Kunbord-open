@@ -2,7 +2,6 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using backend.Data;
-using backend.Jobs;
 using backend.Models;
 using backend.Tests.Integration.Auth;
 using backend.Tests.Integration.Fixtures;
@@ -192,15 +191,14 @@ public class WorkspaceLogFlowTests(PostgresIntegrationFixture fixture)
                 .ExecuteUpdateAsync(s => s.SetProperty(l => l.CreatedAt, DateTime.UtcNow.AddDays(-4)), cancellationToken: TestContext.Current.CancellationToken);
         }
 
-        // The purge is global, so other tests' rows may be counted too.
-        Assert.True(await PurgeAsync() >= 1);
+        Assert.True(await fixture.PurgeAsync((purge, ct) => purge.DeleteLogsAsync(ct)) >= 1);
         var remaining = Assert.Single(await LogRowsAsync(workspaceId));
         Assert.Equal(WorkspaceLogAction.ItemCreated, remaining.Action);
 
         (await client.PatchAsJsonAsync($"/api/workspacesettings/logging?workspaceId={workspaceId}", new PatchLoggingRequest { LogRetentionDays = 0 }, cancellationToken: TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
 
         // The item row and the "turned off" row.
-        Assert.True(await PurgeAsync() >= 2);
+        Assert.True(await fixture.PurgeAsync((purge, ct) => purge.DeleteLogsAsync(ct)) >= 2);
         Assert.Empty(await LogRowsAsync(workspaceId));
     }
 
@@ -368,7 +366,7 @@ public class WorkspaceLogFlowTests(PostgresIntegrationFixture fixture)
         var settings = await client.GetFromJsonAsync<JsonElement>($"/api/workspacesettings?workspaceId={workspaceId}", cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(0, settings.GetProperty("logRetentionDays").GetInt16());
 
-        await PurgeAsync();
+        await fixture.PurgeAsync((purge, ct) => purge.DeleteLogsAsync(ct));
         Assert.Empty(await LogRowsAsync(workspaceId));
     }
 
@@ -485,13 +483,6 @@ public class WorkspaceLogFlowTests(PostgresIntegrationFixture fixture)
         using var scope = fixture.Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<DataContext>();
         return await db.WorkspaceLogs.AsNoTracking().Where(l => l.WorkspaceId == workspaceId).ToListAsync();
-    }
-
-    private async Task<int> PurgeAsync()
-    {
-        using var scope = fixture.Factory.Services.CreateScope();
-        return await scope.ServiceProvider.GetRequiredService<RetentionPurge>()
-            .DeleteLogsAsync(TestContext.Current.CancellationToken);
     }
 
     private sealed class LogsPage

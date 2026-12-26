@@ -10,8 +10,6 @@ using backend.Tests.Integration.Auth;
 using backend.Tests.Integration.Fixtures;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using Xunit;
 
 namespace backend.Tests.Integration.Endpoints;
@@ -666,14 +664,9 @@ public class AiUsageTests(PostgresIntegrationFixture fixture)
         await SeedCounterAsync(ownerId, ownerId, workspaceId, thisMonth.AddMonths(-2), 10);
         await SeedCounterAsync(ownerId, ownerId, workspaceId, thisMonth.AddMonths(-14), 10);
 
-        using (var scope = fixture.Factory.Services.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<DataContext>();
-            var options = Options.Create(new RetentionOptions { AiUsageMonths = previousMonths });
-            var purge = new RetentionPurge(db, options, NullLogger<RetentionPurge>.Instance);
-            // Of the three past months above. The purge is global, so other tests' rows may be counted too.
-            Assert.True(await purge.DeleteAiUsageAsync(ct) >= 3 - previousMonths);
-        }
+        // Of the three past months above.
+        var options = new RetentionOptions { AiUsageMonths = previousMonths };
+        Assert.True(await fixture.PurgeAsync((purge, token) => purge.DeleteAiUsageAsync(token), options) >= 3 - previousMonths);
 
         using var verify = fixture.Factory.Services.CreateScope();
         var periods = await verify.ServiceProvider.GetRequiredService<DataContext>().AiUsageCounters

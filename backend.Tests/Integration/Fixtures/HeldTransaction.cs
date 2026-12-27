@@ -12,14 +12,24 @@ public sealed class HeldTransaction(string connectionString, NpgsqlConnection co
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
 
-    /// <summary>Returns once the database makes <paramref name="work"/> wait for this transaction. Fails if it never does.</summary>
-    public async Task WaitUntilItBlocksAsync(Task work)
+    /// <summary>
+    /// Returns once the database makes <paramref name="work"/> wait for this transaction. Fails if it never does. With
+    /// <paramref name="sessions"/> 2, someone else already waits for it, and the work may wait for them instead.
+    /// </summary>
+    public async Task WaitUntilItBlocksAsync(Task work, int sessions = 1)
     {
         var ct = TestContext.Current.CancellationToken;
         await using var dataSource = NpgsqlDataSource.Create(connectionString);
         await using var command = dataSource.CreateCommand(
-            "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)))");
+            """
+            WITH RECURSIVE waiting AS (
+              SELECT $1::int AS pid
+              UNION
+              SELECT a.pid FROM pg_stat_activity a JOIN waiting w ON w.pid = ANY(pg_blocking_pids(a.pid)))
+            SELECT count(*) > $2 FROM waiting
+            """);
         command.Parameters.Add(new NpgsqlParameter { Value = connection.ProcessID });
+        command.Parameters.Add(new NpgsqlParameter { Value = sessions });
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(Timeout);

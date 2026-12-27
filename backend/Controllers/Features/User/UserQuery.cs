@@ -312,9 +312,10 @@ public sealed class UserQuery(
             await using var transaction = await context.Database.BeginTransactionAsync(ct);
             try
             {
-                // Everything that adds a reference to the account waits for this lock and then fails, so what is read
-                // below stays complete. Read Committed, to see what was added while waiting for the lock: Serializable
-                // would abort the deletion instead.
+                // Everything that adds a reference to the account, also inside a log entry (AccountLock), either has
+                // committed once this lock is ours, or waits for it and then finds the account gone. So what is read below
+                // stays complete. Read Committed, to see what was added while waiting for the lock: Serializable would
+                // abort the deletion instead.
                 await context.Database.ExecuteSqlAsync(
                     $"SELECT 1 FROM \"AspNetUsers\" WHERE \"Id\" = {userId} FOR UPDATE", ct);
 

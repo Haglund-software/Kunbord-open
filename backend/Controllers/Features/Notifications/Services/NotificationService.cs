@@ -1,6 +1,7 @@
 using backend.Data;
 using backend.Models;
 using backend.SignalR;
+using backend.Util;
 using Microsoft.EntityFrameworkCore;
 using backend.Services;
 
@@ -45,7 +46,7 @@ public sealed class NotificationService(
 
             await using var transaction = await context.Database.BeginTransactionAsync(ct);
             // Any of these accounts may just have been deleted. That must not cost the others their notification.
-            var accounts = await LockAccountsAsync([.. recipients, actorUserId ?? Guid.Empty], ct);
+            var accounts = await context.LockAccountsAsync([.. recipients, actorUserId ?? Guid.Empty], ct);
             recipients.RemoveAll(id => !accounts.Contains(id));
             if (recipients.Count == 0) return;
             var actor = accounts.Contains(actorUserId ?? Guid.Empty) ? actorUserId : null;
@@ -82,16 +83,6 @@ public sealed class NotificationService(
         // Notifier is best-effort and not tied to the request's cancellation token.
         await realtime.NotifyNotificationsChangedAsync(recipients);
     }
-
-    /// <summary>
-    /// Which of these accounts still exist. The lock, the same one a foreign key takes, keeps them until the transaction
-    /// ends.
-    /// </summary>
-    private Task<HashSet<Guid>> LockAccountsAsync(Guid[] userIds, CancellationToken ct) =>
-        context.Database
-            .SqlQuery<Guid>(
-                $"SELECT \"Id\" AS \"Value\" FROM \"AspNetUsers\" WHERE \"Id\" = ANY({userIds}) FOR KEY SHARE")
-            .ToHashSetAsync(ct);
 
     private async Task<NotificationData> EncryptAsync(NotificationData data, CancellationToken ct)
     {

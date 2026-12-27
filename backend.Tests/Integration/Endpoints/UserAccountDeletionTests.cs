@@ -267,6 +267,73 @@ public class UserAccountDeletionTests(PostgresIntegrationFixture fixture)
         Assert.Null((await db.Notifications.AsNoTracking().SingleAsync(n => n.OwnerId == otherId, ct)).ActorUserId);
     }
 
+    /// <summary>
+    /// The log entry about unassigning someone names them inside its encrypted payload. Whoever comes first, the deletion or
+    /// the unassignment, the entry must not keep the id of the deleted account.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UnassigningSomeoneWhileTheyDeleteTheirAccount_LeavesNoIdInTheLog(bool deletionIsFirst)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var owner = fixture.CreateClientForUser($"user_deletion_owner_{Guid.NewGuid():N}");
+        var (workspaceId, boardId) = await CreateSharedWorkspaceWithBoardAsync(owner);
+        await EnableLoggingAsync(owner, workspaceId);
+        var memberId = await fixture.CreateAccountAsync("user_deletion_member");
+        await GrantAsync(owner, workspaceId, memberId, WorkspacePermission.Edit);
+        var itemId = Guid.NewGuid();
+        (await owner.PostAsJsonAsync("/api/item", new CreateItemRequest
+        {
+            Id = itemId,
+            Name = "Assigned",
+            WorkspaceId = workspaceId,
+            BoardId = boardId,
+            AssigneeUserId = memberId,
+        }, ct)).EnsureSuccessStatusCode();
+
+        Task<HttpResponseMessage> unassign;
+        if (deletionIsFirst)
+        {
+            await using var deletion = await fixture.HoldTransactionAsync(
+                """DELETE FROM "AspNetUsers" WHERE "Id" = $1""", memberId);
+            unassign = UnassignAsync();
+            await deletion.WaitUntilItBlocksAsync(unassign);
+            await deletion.CommitAsync();
+        }
+        else
+        {
+            // Stops the unassignment right before it saves, so the deletion starts in the middle of it.
+            await using var item = await fixture.HoldTransactionAsync(
+                """SELECT 1 FROM "Items" WHERE "Id" = $1 FOR UPDATE""", itemId);
+            unassign = UnassignAsync();
+            await item.WaitUntilItBlocksAsync(unassign);
+            var deletion = DeleteAccountAsync(memberId);
+            await item.WaitUntilItBlocksAsync(deletion, sessions: 2);
+            await item.CommitAsync();
+            await deletion;
+        }
+        (await unassign).EnsureSuccessStatusCode();
+
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<DataContext>();
+        var crypto = scope.ServiceProvider.GetRequiredService<ICryptoService>();
+        Assert.False(await db.Users.AnyAsync(u => u.Id == memberId, ct));
+        var entry = await db.WorkspaceLogs.AsNoTracking()
+            .Where(l => l.WorkspaceId == workspaceId && l.Action == WorkspaceLogAction.ItemUpdated)
+            .Select(l => new { l.Payload, l.Workspace.DataKey })
+            .SingleAsync(ct);
+        var json = crypto.Decrypt(entry.Payload, entry.DataKey);
+        Assert.DoesNotContain(memberId.ToString(), json, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(WorkspaceActivityLog.DeletedAccountUserId.ToString(), json);
+
+        Task<HttpResponseMessage> UnassignAsync() => owner.PatchAsJsonAsync($"/api/item/{itemId}", new UpdateItemRequest
+        {
+            WorkspaceId = workspaceId,
+            AssigneeUserIdSpecified = true,
+        }, ct);
+    }
+
     [Fact]
     public async Task OwnerDeletesAccount_WithMembers_DeletesWorkspaceAndMembersLoseAccess()
     {

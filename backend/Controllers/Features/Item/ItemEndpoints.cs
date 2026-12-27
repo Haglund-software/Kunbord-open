@@ -277,9 +277,7 @@ public class ItemEndpoints : WorkspaceScopedController
             try
             {
                 if (updatePayload is not null)
-                    await _activityLog.RecordAsync(
-                        auth.Member, WorkspaceLogAction.ItemUpdated, WorkspaceLogEntityType.Item, id,
-                        updatePayload, ct);
+                    await RecordItemUpdateAsync(auth.Member, id, updatePayload, ct);
                 await _context.SaveChangesAsync(ct);
                 await MovePrivateItemAsync(
                     id,
@@ -305,13 +303,16 @@ public class ItemEndpoints : WorkspaceScopedController
         }
         else
         {
+            await using var transaction = updatePayload is null
+                ? null
+                : await _context.Database.BeginTransactionAsync(ct);
             try
             {
                 if (updatePayload is not null)
-                    await _activityLog.RecordAsync(
-                        auth.Member, WorkspaceLogAction.ItemUpdated, WorkspaceLogEntityType.Item, id,
-                        updatePayload, ct);
+                    await RecordItemUpdateAsync(auth.Member, id, updatePayload, ct);
                 await _context.SaveChangesAsync(ct);
+                if (transaction is not null)
+                    await transaction.CommitAsync(CancellationToken.None);
             }
             catch (DbUpdateException)
             {
@@ -381,6 +382,28 @@ public class ItemEndpoints : WorkspaceScopedController
             DescriptionChanged: TextChanged(before.Description, item.Description, dataKey) ? true : null);
 
         return changes.IsEmpty ? null : new ItemUpdatedLogPayload(newName, changes);
+    }
+
+    /// <summary>
+    /// Logs a changed item. Call inside the transaction that saves it. The entry names the previous assignee inside its
+    /// encrypted payload, where no foreign key can clear the id, so their account is locked the way a key would: deleting
+    /// it either waits and then finds this entry, or came first, and then the entry doesn't name them.
+    /// </summary>
+    private async Task RecordItemUpdateAsync(
+        WorkspaceMember actor,
+        Guid itemId,
+        ItemUpdatedLogPayload payload,
+        CancellationToken ct)
+    {
+        if (payload.Changes.AssigneeUserId is [Guid previous, var assignee]
+            && !(await _context.LockAccountsAsync([previous], ct)).Contains(previous))
+        {
+            var changes = payload.Changes with { AssigneeUserId = [WorkspaceActivityLog.DeletedAccountUserId, assignee] };
+            payload = payload with { Changes = changes };
+        }
+
+        await _activityLog.RecordAsync(
+            actor, WorkspaceLogAction.ItemUpdated, WorkspaceLogEntityType.Item, itemId, payload, ct);
     }
 
     private async Task<ActionResult?> ApplyItemFields(

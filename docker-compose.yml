@@ -34,6 +34,12 @@ services:
       ENCRYPTION_BLIND_INDEX_KEY: ${ENCRYPTION_BLIND_INDEX_KEY}
       # Not used here, but the app won't start without it outside Development.
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-${PUBLIC_URL:-http://localhost}}
+      # Only checked here, so a value the backend would refuse stops an update before the database changes. Blank counts
+      # as the default.
+      RETENTION_NOTIFICATION_DAYS: ${RETENTION_NOTIFICATION_DAYS:-}
+      RETENTION_DISMISSED_NOTIFICATION_DAYS: ${RETENTION_DISMISSED_NOTIFICATION_DAYS:-}
+      RETENTION_INVITE_DAYS: ${RETENTION_INVITE_DAYS:-}
+      RETENTION_AI_USAGE_MONTHS: ${RETENTION_AI_USAGE_MONTHS:-}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     # The database is outside Compose, so there is no healthcheck to wait for; try again instead.

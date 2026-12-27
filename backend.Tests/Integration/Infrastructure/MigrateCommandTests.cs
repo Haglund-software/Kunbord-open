@@ -1,4 +1,5 @@
 using backend.Data;
+using backend.Jobs;
 using backend.Models;
 using backend.Services;
 using backend.Startup;
@@ -174,6 +175,24 @@ public class MigrateCommandTests(PostgresIntegrationFixture fixture)
         Assert.Equal(1, await MigrateCommand.RunAsync(services, NullLogger.Instance, ct));
     }
 
+    /// <summary>The host only finds an invalid setting after MIGRATE_ON_START, when the old version may no longer work.</summary>
+    [Fact]
+    public async Task InvalidSetting_FailsBeforeTheDatabaseChanges()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var services = CreateServices(await CreateEmptyDatabaseAsync(ct), collection => collection
+            .AddOptions<RetentionOptions>()
+            .Configure(retention => retention.InviteDays = -1)
+            .ValidateDataAnnotations()
+            .ValidateOnStart());
+
+        Assert.Equal(1, await MigrateCommand.RunAsync(services, NullLogger.Instance, ct));
+
+        await using var scope = services.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<DataContext>().Database;
+        Assert.Empty(await database.GetAppliedMigrationsAsync(ct));
+    }
+
     /// <summary>With MIGRATE_ON_START the app serves from the same pool, so requests must not inherit the long timeout.</summary>
     [Fact]
     public async Task PooledContext_GetsItsCommandTimeoutBackAfterMigrating()
@@ -236,9 +255,13 @@ public class MigrateCommandTests(PostgresIntegrationFixture fixture)
         await command.ExecuteNonQueryAsync(ct);
     }
 
-    private ServiceProvider CreateServices(string connectionString) => new ServiceCollection()
-        .AddSingleton(fixture.Factory.Services.GetRequiredService<ICryptoService>())
-        .AddDbContext<DataContext>(options =>
-            options.UseNpgsql(connectionString, npgsql => npgsql.SetPostgresVersion(17, 0)))
-        .BuildServiceProvider();
+    private ServiceProvider CreateServices(string connectionString, Action<IServiceCollection>? configure = null)
+    {
+        var services = new ServiceCollection()
+            .AddSingleton(fixture.Factory.Services.GetRequiredService<ICryptoService>())
+            .AddDbContext<DataContext>(options =>
+                options.UseNpgsql(connectionString, npgsql => npgsql.SetPostgresVersion(17, 0)));
+        configure?.Invoke(services);
+        return services.BuildServiceProvider();
+    }
 }

@@ -754,7 +754,7 @@ public class BoardEndpoints : WorkspaceScopedController
             if (await _context.Items.AnyAsync(i => i.BoardId == id, ct))
             {
                 await transaction.RollbackAsync(ct);
-                return Conflict(new { error = "Only empty boards can be deleted. Clear the board first." });
+                return Conflict(new { error = "Only empty boards can be deleted. Archive the items first." });
             }
 
             // Stitch the linked list back together

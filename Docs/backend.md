@@ -184,6 +184,9 @@ a database with real data in it. Don't edit or squash migrations after they are 
 Where nothing can run it first, as on [Railway](https://www.kunbord.com/en/docs/self-hosting/railway), set `MIGRATE_ON_START=true`: the backend then
 applies the migrations before it accepts requests, and exits if one fails. Only with a single backend.
 
+`migrate` and `MIGRATE_ON_START` check the settings first, so an invalid one, such as a `RETENTION_*` value out of range,
+leaves the database unchanged.
+
 Functions and constraints that EF can't express live in `Data/` and are listed in `Data/DatabaseObjects.cs`.
 `InitialCreate` runs them all. After changing one, add a migration that runs its SQL again: EF doesn't notice the change.
 

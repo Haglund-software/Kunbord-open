@@ -7,6 +7,7 @@ using backend.Tests.Integration.Auth;
 using backend.Tests.Integration.Fixtures;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 using Xunit;
 using backend.Features;
 
@@ -170,8 +171,8 @@ public class UserAccountDeletionTests(PostgresIntegrationFixture fixture)
     [Fact]
     public async Task DeletesTheirNotifications_AndErasesTheirIdFromOthers()
     {
-        var otherId = TestUsers.Id($"user_deletion_other_{Guid.NewGuid():N}");
-        var memberId = TestUsers.Id($"user_deletion_member_{Guid.NewGuid():N}");
+        var otherId = await fixture.CreateAccountAsync("user_deletion_other");
+        var memberId = await fixture.CreateAccountAsync("user_deletion_member");
         await using (var seed = fixture.Factory.Services.CreateAsyncScope())
         {
             var seedDb = seed.ServiceProvider.GetRequiredService<DataContext>();
@@ -188,6 +189,56 @@ public class UserAccountDeletionTests(PostgresIntegrationFixture fixture)
         Assert.False(await db.Notifications.AnyAsync(n => n.OwnerId == memberId, cancellationToken: TestContext.Current.CancellationToken));
         var kept = await db.Notifications.AsNoTracking().SingleAsync(n => n.OwnerId == otherId, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Null(kept.ActorUserId);
+    }
+
+    [Fact]
+    public async Task MemberDeletesAccount_LeavesTheirItemsInTheArchive_WithoutTheirId()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var ownerClient = fixture.CreateClientForUser($"user_deletion_owner_{Guid.NewGuid():N}");
+        var (workspaceId, boardId) = await CreateSharedWorkspaceWithBoardAsync(ownerClient);
+        var memberId = TestUsers.Id($"user_deletion_member_{Guid.NewGuid():N}");
+        using var memberClient = fixture.CreateClientForUser(memberId);
+        await GrantAsync(ownerClient, workspaceId, memberId, WorkspacePermission.Delete);
+        var itemId = Guid.NewGuid();
+        (await memberClient.PostAsJsonAsync("/api/item", new CreateItemRequest
+        {
+            Id = itemId,
+            Name = "Archived by its assignee",
+            WorkspaceId = workspaceId,
+            BoardId = boardId,
+            AssigneeUserId = memberId,
+        }, ct)).EnsureSuccessStatusCode();
+        (await memberClient.PostAsJsonAsync(
+            "/api/archive", new ArchiveItemRequest { WorkspaceId = workspaceId, ItemId = itemId }, ct)).EnsureSuccessStatusCode();
+        // Out of the workspace already: their id is still on the item, so the workspace's cached archive must go too.
+        (await memberClient.DeleteAsync($"/api/workspaceaccess/me?workspaceId={workspaceId}", ct)).EnsureSuccessStatusCode();
+
+        var result = await DeleteAccountAsync(memberId);
+
+        Assert.Equal([workspaceId], result.OtherWorkspaceIds);
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var archived = await scope.ServiceProvider.GetRequiredService<DataContext>().ArchivedItems
+            .AsNoTracking().SingleAsync(i => i.Id == itemId, ct);
+        Assert.Null(archived.AssigneeUserId);
+        Assert.Null(archived.ArchivedByUserId);
+    }
+
+    /// <summary>Whatever code deletes an account, the database keeps other people's work in its workspaces.</summary>
+    [Fact]
+    public async Task AnAccountThatStillOwnsAWorkspace_CannotBeDeleted()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ownerId = TestUsers.Id($"user_deletion_owner_{Guid.NewGuid():N}");
+        using var ownerClient = fixture.CreateClientForUser(ownerId);
+        await CreateSharedWorkspaceWithBoardAsync(ownerClient);
+
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<DataContext>();
+        var error = await Assert.ThrowsAsync<PostgresException>(
+            () => db.Users.Where(u => u.Id == ownerId).ExecuteDeleteAsync(ct));
+
+        Assert.Equal("FK_Workspaces_AspNetUsers_OwnerId", error.ConstraintName);
     }
 
     [Fact]

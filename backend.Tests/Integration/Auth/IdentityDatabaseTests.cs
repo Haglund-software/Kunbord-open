@@ -11,7 +11,9 @@ using Xunit;
 
 namespace backend.Tests.Integration.Auth;
 
-/// <summary>The Identity tables in the real schema: the seeded instance roles and the single-owner rule.</summary>
+/// <summary>
+/// The Identity tables in the real schema: the seeded instance roles, the single-owner rule and one role per account.
+/// </summary>
 [Collection(IntegrationTestCollection.Name)]
 [Trait("Category", "Integration")]
 public class IdentityDatabaseTests(PostgresIntegrationFixture fixture)
@@ -51,6 +53,21 @@ public class IdentityDatabaseTests(PostgresIntegrationFixture fixture)
         Assert.Equal("IX_AspNetUserRoles_SingleOwner", postgres.ConstraintName);
 
         await transaction.RollbackAsync(ct);
+    }
+
+    [Fact]
+    public async Task AnAccount_CanHoldOnlyOneRole()
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
+        var user = await CreateUserAsync(users);
+        Assert.True((await users.AddToRoleAsync(user, InstanceRoles.Member)).Succeeded);
+
+        var error = await Assert.ThrowsAsync<DbUpdateException>(() => users.AddToRoleAsync(user, InstanceRoles.Admin));
+
+        var postgres = Assert.IsType<PostgresException>(error.InnerException);
+        Assert.Equal(PostgresErrorCodes.UniqueViolation, postgres.SqlState);
+        Assert.Equal("IX_AspNetUserRoles_UserId", postgres.ConstraintName);
     }
 
     [Fact]

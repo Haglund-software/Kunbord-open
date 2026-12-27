@@ -1,3 +1,4 @@
+using backend.Authorization;
 using backend.Data;
 using backend.Jobs;
 using backend.Models;
@@ -21,6 +22,8 @@ namespace backend.Tests.Integration.Infrastructure;
 [Trait("Category", "Integration")]
 public class MigrateCommandTests(PostgresIntegrationFixture fixture)
 {
+    private const string BeforeUserReferences = "20261227145029_AddGlobalPermissions";
+
     [Fact]
     public async Task EmptyDatabase_GetsEveryMigration_AndASecondRunChangesNothing()
     {
@@ -44,6 +47,7 @@ public class MigrateCommandTests(PostgresIntegrationFixture fixture)
             .SqlQuery<string>($"SELECT conname::text AS \"Value\" FROM pg_constraint WHERE condeferrable")
             .ToListAsync(ct);
         Assert.Equal([BoardChainConstraint.Name, ItemChainConstraint.Name], constraints.Order());
+        Assert.Equal([DataContext.EmailEncryptedConstraint], await UnvalidatedConstraintsAsync(context, ct));
 
         Assert.Equal(0, await MigrateCommand.RunAsync(services, NullLogger.Instance, ct));
         Assert.Equal(applied, await context.Database.GetAppliedMigrationsAsync(ct));
@@ -96,14 +100,14 @@ public class MigrateCommandTests(PostgresIntegrationFixture fixture)
         await context.Database.MigrateAsync("20261226201716_DropPurgeFunctions", ct);
 
         // Changed three of them, and owns a private workspace without an access row.
-        var changed = await AddUserAsync("changed", itemCount: false, descriptions: true, striped: false, table: true);
+        var changed = await AddUserWithChoicesAsync("changed", itemCount: false, descriptions: true, striped: false, table: true);
         // Never changed any of them.
-        var unchanged = await AddUserAsync("unchanged", itemCount: true, descriptions: true, striped: true, table: false);
+        var unchanged = await AddUserWithChoicesAsync("unchanged", itemCount: true, descriptions: true, striped: true, table: false);
         // The row is only created when the app is first opened.
-        var withoutPreferences = await AddUserAsync("new");
-        var own = await AddWorkspaceAsync(changed);
-        var shared = await AddWorkspaceAsync(unchanged, unchanged, changed, withoutPreferences);
-        await AddWorkspaceAsync(unchanged);
+        var withoutPreferences = await AddUserAsync(scope.ServiceProvider, "new");
+        var own = await AddWorkspaceAsync(scope.ServiceProvider, changed);
+        var shared = await AddSharedWorkspaceAsync(unchanged, unchanged, changed, withoutPreferences);
+        await AddWorkspaceAsync(scope.ServiceProvider, unchanged);
 
         Assert.Equal(0, await MigrateCommand.RunAsync(services, NullLogger.Instance, ct));
 
@@ -120,37 +124,20 @@ public class MigrateCommandTests(PostgresIntegrationFixture fixture)
             Assert.True(settings.ShowBoardTableSwitch);
         });
 
-        async Task<Guid> AddUserAsync(
-            string name, bool? itemCount = null, bool descriptions = true, bool striped = true, bool table = false)
+        async Task<Guid> AddUserWithChoicesAsync(string name, bool itemCount, bool descriptions, bool striped, bool table)
         {
-            var user = new User { Id = Guid.NewGuid() };
-            var crypto = services.GetRequiredService<ICryptoService>();
-            UserProfileCrypto.InitializeProfile(user, name, $"{name}@example.com", crypto);
+            var id = await AddUserAsync(scope.ServiceProvider, name);
             await context.Database.ExecuteSqlAsync($"""
-                INSERT INTO "AspNetUsers" ("Id", "UserName", "NormalizedUserName", "Email", "NormalizedEmail",
-                                           "EmailConfirmed", "PhoneNumberConfirmed", "TwoFactorEnabled",
-                                           "LockoutEnabled", "AccessFailedCount", "DataKey", "DisplayName",
-                                           "DisplayNameHash")
-                VALUES ({user.Id}, {user.UserName}, {user.UserName!.ToUpperInvariant()}, {user.Email},
-                        {user.NormalizedEmail}, TRUE, FALSE, FALSE, TRUE, 0,
-                        {user.DataKey}, {user.DisplayName}, {user.DisplayNameHash})
+                INSERT INTO "UserPreferences" ("Id", "OwnerId", "ShowItemCount", "ShowBoardDescriptions",
+                                               "StripedBoards", "EnableBoardTableView")
+                VALUES ({Guid.NewGuid()}, {id}, {itemCount}, {descriptions}, {striped}, {table})
                 """, ct);
-            if (itemCount is not null)
-                await context.Database.ExecuteSqlAsync($"""
-                    INSERT INTO "UserPreferences" ("Id", "OwnerId", "ShowItemCount", "ShowBoardDescriptions",
-                                                   "StripedBoards", "EnableBoardTableView")
-                    VALUES ({Guid.NewGuid()}, {user.Id}, {itemCount.Value}, {descriptions}, {striped}, {table})
-                    """, ct);
-            return user.Id;
+            return id;
         }
 
-        async Task<Guid> AddWorkspaceAsync(Guid ownerId, params Guid[] members)
+        async Task<Guid> AddSharedWorkspaceAsync(Guid ownerId, params Guid[] members)
         {
-            var id = Guid.NewGuid();
-            var dataKey = services.GetRequiredService<ICryptoService>().CreateDataKey();
-            await context.Database.ExecuteSqlAsync($"""
-                INSERT INTO "Workspaces" ("Id", "OwnerId", "Name", "DataKey") VALUES ({id}, {ownerId}, 'x', {dataKey})
-                """, ct);
+            var id = await AddWorkspaceAsync(scope.ServiceProvider, ownerId);
             foreach (var userId in members)
             {
                 var permission = (int)(userId == ownerId ? WorkspacePermission.Owner : WorkspacePermission.Read);
@@ -175,34 +162,219 @@ public class MigrateCommandTests(PostgresIntegrationFixture fixture)
         await using var scope = services.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<DataContext>();
         await context.Database.MigrateAsync("20261227102901_DropGlobalBoardChoices", ct);
-        var existing = await AddUserAsync("existing");
+        var existing = await AddUserAsync(scope.ServiceProvider, "existing");
 
         Assert.Equal(0, await MigrateCommand.RunAsync(services, NullLogger.Instance, ct));
         // The same insert, which doesn't name the new columns.
-        var added = await AddUserAsync("added");
+        var added = await AddUserAsync(scope.ServiceProvider, "added");
 
         var accounts = await context.Users.AsNoTracking()
             .ToDictionaryAsync(u => u.Id, u => (u.CanUseAi, u.CanCreateWorkspaces), ct);
         Assert.Equal((true, true), accounts[existing]);
         Assert.Equal((false, true), accounts[added]);
         Assert.True((await context.InstanceSettings.AsNoTracking().SingleAsync(ct)).AiEnabled);
+    }
 
-        async Task<Guid> AddUserAsync(string name)
-        {
-            var user = new User { Id = Guid.NewGuid() };
-            var crypto = services.GetRequiredService<ICryptoService>();
-            UserProfileCrypto.InitializeProfile(user, name, $"{name}@example.com", crypto);
-            await context.Database.ExecuteSqlAsync($"""
-                INSERT INTO "AspNetUsers" ("Id", "UserName", "NormalizedUserName", "Email", "NormalizedEmail",
-                                           "EmailConfirmed", "PhoneNumberConfirmed", "TwoFactorEnabled",
-                                           "LockoutEnabled", "AccessFailedCount", "DataKey", "DisplayName",
-                                           "DisplayNameHash")
-                VALUES ({user.Id}, {user.UserName}, {user.UserName!.ToUpperInvariant()}, {user.Email},
-                        {user.NormalizedEmail}, TRUE, FALSE, FALSE, TRUE, 0,
-                        {user.DataKey}, {user.DisplayName}, {user.DisplayNameHash})
+    /// <summary>
+    /// Rows that only the app's own code kept right: ids of accounts that are gone, numbers the enums don't have, and an
+    /// account with several roles. The migration repairs them, because Compose runs it with nobody watching.
+    /// </summary>
+    [Fact]
+    public async Task ExistingRows_AreRepaired_BeforeTheKeysAndChecksAreAdded()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var services = CreateServices(await CreateEmptyDatabaseAsync(ct));
+        await using var scope = services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<DataContext>();
+        await context.Database.MigrateAsync(BeforeUserReferences, ct);
+
+        var owner = await AddUserAsync(scope.ServiceProvider, "owner");
+        var member = await AddUserAsync(scope.ServiceProvider, "member");
+        var gone = Guid.NewGuid();
+        await AddRolesAsync(owner, InstanceRoles.MemberId, InstanceRoles.OwnerId, InstanceRoles.AdminId);
+        await AddRolesAsync(member, InstanceRoles.MemberId, InstanceRoles.AdminId);
+
+        var workspace = await AddWorkspaceAsync(scope.ServiceProvider, owner, publicity: 1);
+        var oddWorkspace = await AddWorkspaceAsync(scope.ServiceProvider, owner, publicity: 9);
+        await AddAccessAsync(workspace, member, permission: 2, emailInterval: 24);
+        await AddAccessAsync(oddWorkspace, member, permission: 42, emailInterval: 5);
+        await AddAccessAsync(workspace, gone, permission: 1, emailInterval: 0);
+        var invite = await AddInviteAsync(owner, permission: 42);
+        await AddInviteAsync(gone, permission: 0);
+
+        var board = Guid.NewGuid();
+        await context.Database.ExecuteSqlAsync($"""
+            INSERT INTO "Boards" ("Id", "Name", "WorkspaceId") VALUES ({board}, 'x', {workspace})
+            """, ct);
+        var item = await AddItemAsync(previous: null, priority: 5, member);
+        var oddItem = await AddItemAsync(previous: item, priority: 99, gone);
+        var archive = Guid.NewGuid();
+        await context.Database.ExecuteSqlAsync($"""
+            INSERT INTO "WorkspaceArchives" ("Id", "WorkspaceId") VALUES ({archive}, {workspace})
+            """, ct);
+        var archived = await AddArchivedItemAsync(priority: 1, member, owner);
+        var oddArchived = await AddArchivedItemAsync(priority: -1, gone, gone);
+
+        var log = await AddLogAsync(owner, member);
+        var oddLog = await AddLogAsync(gone, gone);
+        var notification = await AddNotificationAsync(member, owner);
+        var fromNobody = await AddNotificationAsync(member, gone);
+        await AddNotificationAsync(gone, owner);
+        await context.Database.ExecuteSqlAsync($"""
+            INSERT INTO "UserPreferences" ("Id", "OwnerId", "Locale", "Theme")
+            VALUES ({Guid.NewGuid()}, {owner}, 1, 2), ({Guid.NewGuid()}, {member}, 7, 8)
+            """, ct);
+
+        Assert.Equal(0, await MigrateCommand.RunAsync(services, NullLogger.Instance, ct));
+
+        Assert.Equal(
+            new Dictionary<Guid, Guid> { [owner] = InstanceRoles.OwnerId, [member] = InstanceRoles.AdminId },
+            await context.UserRoles.AsNoTracking().ToDictionaryAsync(r => r.UserId, r => r.RoleId, ct));
+
+        Assert.Equal(
+            new Dictionary<Guid, WorkspacePublicity>
+            {
+                [workspace] = (WorkspacePublicity)1,
+                [oddWorkspace] = WorkspacePublicity.Private,
+            },
+            await context.Workspaces.AsNoTracking().ToDictionaryAsync(w => w.Id, w => w.Publicity, ct));
+
+        var accesses = await context.WorkspaceAccesses.AsNoTracking().ToDictionaryAsync(a => (a.WorkspaceId, a.UserId), ct);
+        Assert.Equal(2, accesses.Count);
+        var access = accesses[(workspace, member)];
+        Assert.Equal((2, 24), ((int)access.Permission, (int)access.EmailInterval));
+        Assert.NotNull(access.LastNotificationEmailAt);
+        var oddAccess = accesses[(oddWorkspace, member)];
+        Assert.Equal((WorkspacePermission.Read, 0), (oddAccess.Permission, (int)oddAccess.EmailInterval));
+        Assert.Null(oddAccess.LastNotificationEmailAt);
+
+        var keptInvite = await context.WorkspaceInvites.AsNoTracking().SingleAsync(ct);
+        Assert.Equal((invite, WorkspacePermission.Read), (keptInvite.Id, keptInvite.DefaultPermission));
+
+        var items = await context.Items.AsNoTracking().ToDictionaryAsync(i => i.Id, i => (i.Priority, i.AssigneeUserId), ct);
+        Assert.Equal(((ItemPriority)5, member), items[item]);
+        Assert.Equal((ItemPriority.None, null), items[oddItem]);
+        var archivedItems = await context.ArchivedItems.AsNoTracking()
+            .ToDictionaryAsync(i => i.Id, i => (i.Priority, i.AssigneeUserId, i.ArchivedByUserId), ct);
+        Assert.Equal(((ItemPriority)1, member, owner), archivedItems[archived]);
+        Assert.Equal((ItemPriority.None, null, null), archivedItems[oddArchived]);
+
+        var logs = await context.WorkspaceLogs.AsNoTracking()
+            .ToDictionaryAsync(l => l.Id, l => (l.ActorUserId, l.SubjectUserId), ct);
+        Assert.Equal((owner, member), logs[log]);
+        Assert.Equal((null, null), logs[oddLog]);
+        Assert.Equal(
+            new Dictionary<Guid, Guid?> { [notification] = owner, [fromNobody] = null },
+            await context.Notifications.AsNoTracking().ToDictionaryAsync(n => n.Id, n => n.ActorUserId, ct));
+
+        var preferences = await context.UserPreferences.AsNoTracking()
+            .ToDictionaryAsync(p => p.OwnerId, p => ((int)p.Locale, (int)p.Theme), ct);
+        Assert.Equal((1, 2), preferences[owner]);
+        Assert.Equal((0, 0), preferences[member]);
+
+        Assert.Equal([DataContext.EmailEncryptedConstraint], await UnvalidatedConstraintsAsync(context, ct));
+
+        Task AddRolesAsync(Guid userId, params Guid[] roleIds) => context.Database.ExecuteSqlAsync($"""
+            INSERT INTO "AspNetUserRoles" ("UserId", "RoleId") SELECT {userId}, unnest({roleIds})
+            """, ct);
+
+        Task AddAccessAsync(Guid workspaceId, Guid userId, int permission, int emailInterval) =>
+            context.Database.ExecuteSqlAsync($"""
+                INSERT INTO "WorkspaceAccesses" ("UserId", "WorkspaceId", "Permission", "EmailInterval",
+                                                 "LastNotificationEmailAt")
+                VALUES ({userId}, {workspaceId}, {permission}, {emailInterval}, now())
                 """, ct);
-            return user.Id;
+
+        async Task<Guid> AddInviteAsync(Guid ownerId, int permission)
+        {
+            var id = Guid.NewGuid();
+            await context.Database.ExecuteSqlAsync($"""
+                INSERT INTO "WorkspaceInvites" ("Id", "OwnerId", "WorkspaceId", "DefaultPermission", "Hash", "Expiration")
+                VALUES ({id}, {ownerId}, {workspace}, {permission}, {id.ToString("N")}, now() + interval '1 day')
+                """, ct);
+            return id;
         }
+
+        async Task<Guid> AddItemAsync(Guid? previous, int priority, Guid assignee)
+        {
+            var id = Guid.NewGuid();
+            await context.Database.ExecuteSqlAsync($"""
+                INSERT INTO "Items" ("Id", "Name", "Description", "Priority", "Variant", "EditCount", "MovedCount",
+                                     "DifferentBoardCount", "BoardId", "Props", "PreviousItem", "AssigneeUserId")
+                VALUES ({id}, 'x', '', {priority}, 0, 0, 0, 0, {board}, jsonb_build_object(), {previous}, {assignee})
+                """, ct);
+            return id;
+        }
+
+        async Task<Guid> AddArchivedItemAsync(int priority, Guid assignee, Guid archivedBy)
+        {
+            var id = Guid.NewGuid();
+            await context.Database.ExecuteSqlAsync($"""
+                INSERT INTO "ArchivedItems" ("Id", "ArchiveId", "Name", "Description", "Priority", "Variant", "EditCount",
+                                             "MovedCount", "DifferentBoardCount", "ArchivedAt", "Props", "AssigneeUserId",
+                                             "ArchivedByUserId")
+                VALUES ({id}, {archive}, 'x', '', {priority}, 0, 0, 0, 0, now(), jsonb_build_object(), {assignee}, {archivedBy})
+                """, ct);
+            return id;
+        }
+
+        async Task<Guid> AddLogAsync(Guid actor, Guid subject)
+        {
+            var id = Guid.NewGuid();
+            await context.Database.ExecuteSqlAsync($"""
+                INSERT INTO "WorkspaceLogs" ("Id", "WorkspaceId", "Action", "EntityType", "Payload", "ActorUserId",
+                                             "SubjectUserId")
+                VALUES ({id}, {workspace}, 0, 0, '', {actor}, {subject})
+                """, ct);
+            return id;
+        }
+
+        async Task<Guid> AddNotificationAsync(Guid recipient, Guid actor)
+        {
+            var id = Guid.NewGuid();
+            await context.Database.ExecuteSqlAsync($"""
+                INSERT INTO "Notifications" ("Id", "OwnerId", "Kind", "Category", "ActorUserId")
+                VALUES ({id}, {recipient}, 0, 0, {actor})
+                """, ct);
+            return id;
+        }
+    }
+
+    /// <summary>
+    /// It still holds people's work, so it is neither deleted nor allowed to stop the update. Its key is left unvalidated,
+    /// which still refuses new ones.
+    /// </summary>
+    [Fact]
+    public async Task AWorkspaceWhoseOwnerIsGone_IsKept_AndDoesNotStopTheUpdate()
+    {
+        const string ownerKey = "FK_Workspaces_AspNetUsers_OwnerId";
+        var ct = TestContext.Current.CancellationToken;
+        await using var services = CreateServices(await CreateEmptyDatabaseAsync(ct));
+        await using var scope = services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<DataContext>();
+        await context.Database.MigrateAsync(BeforeUserReferences, ct);
+        var gone = Guid.NewGuid();
+        var ownerless = await AddWorkspaceAsync(scope.ServiceProvider, gone);
+        var member = await AddUserAsync(scope.ServiceProvider, "member");
+
+        Assert.Equal(0, await MigrateCommand.RunAsync(services, NullLogger.Instance, ct));
+
+        var kept = await context.Workspaces.AsNoTracking().SingleAsync(ct);
+        Assert.Equal((ownerless, gone), (kept.Id, kept.OwnerId));
+        Assert.Equal(
+            new[] { DataContext.EmailEncryptedConstraint, ownerKey }.Order(),
+            (await UnvalidatedConstraintsAsync(context, ct)).Order());
+
+        // Its members can go on using it.
+        Assert.Equal(1, await context.Database.ExecuteSqlAsync($"""
+            UPDATE "Workspaces" SET "Name" = 'y' WHERE "Id" = {ownerless}
+            """, ct));
+        await context.Database.ExecuteSqlAsync($"""
+            INSERT INTO "WorkspaceAccesses" ("UserId", "WorkspaceId", "Permission") VALUES ({member}, {ownerless}, 0)
+            """, ct);
+
+        var refused = await Assert.ThrowsAsync<PostgresException>(() => AddWorkspaceAsync(scope.ServiceProvider, Guid.NewGuid()));
+        Assert.Equal((PostgresErrorCodes.ForeignKeyViolation, ownerKey), (refused.SqlState, refused.ConstraintName));
     }
 
     [Fact]
@@ -282,6 +454,46 @@ public class MigrateCommandTests(PostgresIntegrationFixture fixture)
     private static IConfiguration OnStart(string? value) => new ConfigurationBuilder()
         .AddInMemoryCollection(new Dictionary<string, string?> { [MigrateCommand.OnStartSettingName] = value })
         .Build();
+
+    /// <summary>
+    /// An account as a sign-up saves it. Raw SQL that names only the columns every version has, so it works at any
+    /// migration.
+    /// </summary>
+    private static async Task<Guid> AddUserAsync(IServiceProvider services, string name)
+    {
+        var user = new User { Id = Guid.NewGuid() };
+        UserProfileCrypto.InitializeProfile(
+            user, name, $"{name}@example.com", services.GetRequiredService<ICryptoService>());
+        await services.GetRequiredService<DataContext>().Database.ExecuteSqlAsync($"""
+            INSERT INTO "AspNetUsers" ("Id", "UserName", "NormalizedUserName", "Email", "NormalizedEmail",
+                                       "EmailConfirmed", "PhoneNumberConfirmed", "TwoFactorEnabled",
+                                       "LockoutEnabled", "AccessFailedCount", "DataKey", "DisplayName",
+                                       "DisplayNameHash")
+            VALUES ({user.Id}, {user.UserName}, {user.UserName!.ToUpperInvariant()}, {user.Email},
+                    {user.NormalizedEmail}, TRUE, FALSE, FALSE, TRUE, 0,
+                    {user.DataKey}, {user.DisplayName}, {user.DisplayNameHash})
+            """, TestContext.Current.CancellationToken);
+        return user.Id;
+    }
+
+    private static async Task<Guid> AddWorkspaceAsync(IServiceProvider services, Guid ownerId, int publicity = 0)
+    {
+        var id = Guid.NewGuid();
+        var dataKey = services.GetRequiredService<ICryptoService>().CreateDataKey();
+        await services.GetRequiredService<DataContext>().Database.ExecuteSqlAsync($"""
+            INSERT INTO "Workspaces" ("Id", "OwnerId", "Name", "DataKey", "Publicity")
+            VALUES ({id}, {ownerId}, 'x', {dataKey}, {publicity})
+            """, TestContext.Current.CancellationToken);
+        return id;
+    }
+
+    private static Task<List<string>> UnvalidatedConstraintsAsync(DataContext context, CancellationToken ct) =>
+        context.Database
+            .SqlQuery<string>($"""
+                SELECT conname::text AS "Value" FROM pg_constraint
+                WHERE NOT convalidated AND connamespace = 'public'::regnamespace
+                """)
+            .ToListAsync(ct);
 
     private async Task<string> CreateEmptyDatabaseAsync(CancellationToken ct)
     {

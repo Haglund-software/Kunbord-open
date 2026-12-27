@@ -65,6 +65,8 @@ development the backend listens on `:5282` and the frontend on `:3000` with `VIT
 - Functions and constraints that EF can't express live in `backend/Data/` and are listed in
   `Data/DatabaseObjects.cs`. `InitialCreate` runs them all; after changing one, add a migration that runs its SQL
   again, because EF doesn't notice the change.
+- A new column with a user id needs a foreign key to `AspNetUsers`, and an index if deleting an account has to look it
+  up. A new value in an enum with a check constraint (`AllowOnlyDefinedValues` in `DataContext`) needs a migration.
 - SQL can't encrypt, so a migration can't fill an encrypted column. Add that step to `Startup/MigrateCommand.cs`.
 - `Item.Props`, `Notification.Data` and `WorkspaceSettings.Preferences` are JSON columns: a new nullable or defaulted
   property there needs no migration. `Notification.Data` refers to people by user id only, never by name.

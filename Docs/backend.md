@@ -190,6 +190,10 @@ leaves the database unchanged.
 Functions and constraints that EF can't express live in `Data/` and are listed in `Data/DatabaseObjects.cs`.
 `InitialCreate` runs them all. After changing one, add a migration that runs its SQL again: EF doesn't notice the change.
 
+Enums with a fixed set of values, such as `ItemPriority` and `WorkspacePermission`, have a check constraint
+(`AllowOnlyDefinedValues` in `Data/DataContext.cs`), so adding a value to one needs a migration. A request that sets one
+must refuse other numbers itself, with `[EnumDataType]`, or the constraint makes it a 500.
+
 SQL can't encrypt, so a migration can't fill an encrypted column. Add such a step to `Startup/MigrateCommand.cs`.
 
 EF tools boot the app briefly to resolve `DataContext`, then abort the host. That is normal — it is not a database connection failure.
@@ -220,6 +224,16 @@ image doesn't include it.
 Accounts are ASP.NET Core Identity users in `AspNetUsers`. Every other table and every API response refers to a user by
 `AspNetUsers.Id`, a random uuid.
 
+- Every column with a user id has a foreign key (`Data/DataContext.cs`). Deleting an account also deletes its
+  memberships, invite links, notifications, preferences and sign-in data, and clears its id from other people's items,
+  archives, notifications and activity logs. A workspace stops the deletion, so `UserQuery.DeleteUserAccountAsync`
+  deletes the account's own workspaces first. Only `AiUsageCounters.ActorUserId` has no key: it can also hold a fixed id
+  that stands for all deleted accounts.
+- Items refer to the account, not the membership, so someone who leaves a workspace stays on their items as a former
+  member.
+- If a database already had a workspace whose owner was gone when the keys were added, the workspace is kept,
+  PostgreSQL's log has a warning about it, and `FK_Workspaces_AspNetUsers_OwnerId` stays `NOT VALID`. New rows are
+  checked either way.
 - Signing in sets the `kunbord_session` cookie (`Startup/AuthSetup.cs`). Every endpoint needs a signed-in user unless it
   is marked `[AllowAnonymous]`. Controllers read the id as `CurrentUserId` (`Guid?`).
 - Every write needs the `X-Kunbord-Request` header (`Startup/CsrfSetup.cs`). The frontend's API client sends it.
@@ -233,8 +247,8 @@ Accounts are ASP.NET Core Identity users in `AspNetUsers`. Every other table and
 
 ## Roles and permissions
 
-An account has one role on the whole instance: Owner, Admin or Member, which the app shows as "User". No role opens
-other people's workspaces.
+An account has one role on the whole instance: Owner, Admin or Member, which the app shows as "User". A unique index
+allows no more than one. No role opens other people's workspaces.
 
 | | Owner | Admin | Member |
 | --- | --- | --- | --- |

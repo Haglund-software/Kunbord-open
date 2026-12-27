@@ -266,11 +266,10 @@ export const no: ITranslations = {
 				preferences: {
 					title: "Preferanser",
 					description:
-						"Språk, fargetema, hva tavlene viser og bevegelse. Dette gjelder alle arbeidsområder. Personvernvalg gjelder denne nettleseren.",
+						"Språk, fargetema og bevegelse. Dette gjelder alle arbeidsområder. Personvernvalg gjelder denne nettleseren. Hva tavlene viser, velger du under Administrer tavler.",
 				},
 			},
 			sections: {
-				display: "Visning",
 				appearance: "Utseende",
 				accessibility: "Tilgjengelighet",
 			},
@@ -285,23 +284,22 @@ export const no: ITranslations = {
 				wrapColumnsDescription:
 					"Når på, brytes kolonner til nye rader når de ikke får plass. Når av, blir alle kolonner på én rad med horisontal scrolling.",
 				itemCount: "Antall elementer",
-				itemCountDescription:
-					"Viser antall elementer i tavleoverskrifter og på tvers av innstillinger — tavler, kategorier og arbeidsområder.",
+				itemCountDescription: "Viser antall elementer øverst på hver tavle.",
 				boardDescriptions: "Tavlebeskrivelser",
 				boardDescriptionsDescription:
 					"Viser tavlens beskrivelse under kolonnetittelen i kolonneoverskriften.",
 				stripedBoards: "Stripete tavler",
 				stripedBoardsDescription:
-					"Veksler bakgrunnsfarge på tavlekolonner i et diskret stripemønster for å skille nabokolonner visuelt.",
+					"Gir annethvert kort på en tavle litt sterkere bakgrunn, så det er lettere å skille kortene fra hverandre.",
 				theme: "Tema",
 				themeDescription:
 					"Setter fargetema. System følger operativsystemet ditt og bytter automatisk mellom lyst og mørkt.",
 				animations: "Animasjoner",
 				animationsDescription:
 					"Aktiverer bevegelseseffekter som dra-og-slipp-animasjoner og UI-overganger. Slå av for redusert bevegelse eller en raskere følelse.",
-				boardTableView: "Vis tavle som tabell",
-				boardTableViewDescription:
-					"Legger til en bryter mellom tavle og tabell over tavlene. Gjelder alle arbeidsområder.",
+				boardTableSwitch: "Vis bryter for tavle og tabell",
+				boardTableSwitchDescription:
+					"Legger til en bryter over tavlene, så du kan se dem som en tabell i stedet. Forhåndsvisningen viser den ikke.",
 			},
 			options: {
 				auto: "Auto",
@@ -414,6 +412,9 @@ export const no: ITranslations = {
 					"Slik ser tavlene ut på en datamaskin. Telefoner viser alltid én tavle per rad.",
 				ownerOnlyHint:
 					"Bare eieren av arbeidsområdet kan endre disse innstillingene.",
+				viewHeading: "Din visning",
+				viewSubheading:
+					"Bare du ser disse valgene, og bare i dette arbeidsområdet.",
 				example: {
 					name: "Eksempel",
 					otherName: "Enda et eksempel",

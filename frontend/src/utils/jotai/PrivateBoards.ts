@@ -68,7 +68,7 @@ export type BoardViewMode = "board" | "table";
 
 export const BOARD_VIEW_MODE_KEY = "boardViewMode";
 
-/** Board layout used on the board page. Table is only honoured when the user opts in. */
+/** Board layout used on the board page. Table is only honoured in workspaces where the user shows the switch. */
 export const boardViewModeAtom = atomWithStorage<BoardViewMode>(
 	BOARD_VIEW_MODE_KEY,
 	"board",

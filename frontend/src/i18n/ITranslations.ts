@@ -364,7 +364,6 @@ export interface ISettingsUserPreferences {
 		preferences: ISettingsPreferencePage;
 	};
 	sections: {
-		display: string;
 		appearance: string;
 		accessibility: string;
 	};
@@ -385,8 +384,8 @@ export interface ISettingsUserPreferences {
 		themeDescription: string;
 		animations: string;
 		animationsDescription: string;
-		boardTableView: string;
-		boardTableViewDescription: string;
+		boardTableSwitch: string;
+		boardTableSwitchDescription: string;
 	};
 	options: {
 		auto: string;
@@ -489,6 +488,9 @@ export interface ISettingsBoard {
 		/** Above the preview on a phone, where the board page ignores the column settings. */
 		phoneNote: string;
 		ownerOnlyHint: string;
+		/** Above the settings that each user chooses for themselves. */
+		viewHeading: string;
+		viewSubheading: string;
 		/** The made-up cards in the preview. */
 		example: {
 			name: string;

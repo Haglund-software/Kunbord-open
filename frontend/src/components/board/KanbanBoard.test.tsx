@@ -22,6 +22,7 @@ import {
 } from "vitest";
 import { en } from "@/i18n/english";
 import { mirrorBoardsCache } from "@/lib/hooks/boardsStore";
+import { DEFAULT_USER_WORKSPACE_SETTINGS } from "@/lib/types/userWorkspaceSettings";
 import { SelectedWorkspaceIdAtom } from "@/lib/workspace/selectedWorkspace";
 import { queryKeys } from "@/queries";
 import {
@@ -84,7 +85,10 @@ beforeEach(() => {
 	queryClient.setQueryData(queryKeys.workspaceSettings(WORKSPACE), {
 		preferences: {},
 	});
-	queryClient.setQueryData(queryKeys.userPreferences("user-1"), {});
+	queryClient.setQueryData(
+		queryKeys.userWorkspaceSettings(WORKSPACE),
+		DEFAULT_USER_WORKSPACE_SETTINGS,
+	);
 	queryClient.setQueryData(queryKeys.categories(WORKSPACE), []);
 	queryClient.setQueryData(queryKeys.boards(WORKSPACE), [
 		makeBoard("todo", ["Apples", "Pears"]),
@@ -139,6 +143,34 @@ describe("KanbanBoard", () => {
 		const { todo, done } = renderBoard();
 		expect(cards(todo)).toEqual(["Apples", "Pears"]);
 		expect(cards(done)).toEqual(["Bread"]);
+	});
+
+	it("shows what the user chose for this workspace", () => {
+		const nav = en.common.nav;
+		queryClient.setQueryData(queryKeys.boards(WORKSPACE), [
+			makeBoard("todo", ["Apples", "Pears"], { description: "Groceries" }),
+			makeBoard("done", ["Bread"]),
+		]);
+		const { todo } = renderBoard();
+		const tableSwitch = () =>
+			screen.queryByRole("group", { name: nav.boardLayoutSwitcherAria });
+		expect(within(todo).getByTitle(t.itemCountBadgeTitle).textContent).toBe(
+			"2",
+		);
+		expect(within(todo).getByText("Groceries")).toBeTruthy();
+		expect(tableSwitch()).toBeNull();
+
+		cleanup();
+		queryClient.setQueryData(queryKeys.userWorkspaceSettings(WORKSPACE), {
+			showItemCount: false,
+			showBoardDescriptions: false,
+			stripedBoards: false,
+			showBoardTableSwitch: true,
+		});
+		const changed = renderBoard();
+		expect(within(changed.todo).queryByTitle(t.itemCountBadgeTitle)).toBeNull();
+		expect(within(changed.todo).queryByText("Groceries")).toBeNull();
+		expect(tableSwitch()).toBeTruthy();
 	});
 
 	it("filters every board by one search until it is cleared", () => {

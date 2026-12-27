@@ -57,6 +57,39 @@ export function ControlRow({
 	);
 }
 
+/** A switch under its label, to stand beside other `ControlRow`s. */
+export function SwitchRow({
+	label,
+	description,
+	checked,
+	disabled,
+	onChange,
+}: {
+	label: string;
+	description: string;
+	checked: boolean;
+	disabled?: boolean;
+	onChange: (checked: boolean) => void;
+}) {
+	return (
+		<ControlRow label={label} description={description}>
+			<Switch.Root
+				size="md"
+				// As tall as the segments beside it.
+				h="9"
+				disabled={disabled}
+				checked={checked}
+				onCheckedChange={(e) => onChange(e.checked)}
+			>
+				<Switch.HiddenInput aria-label={label} />
+				<Switch.Control>
+					<Switch.Thumb />
+				</Switch.Control>
+			</Switch.Root>
+		</ControlRow>
+	);
+}
+
 export function InlineToggle({
 	label,
 	description,

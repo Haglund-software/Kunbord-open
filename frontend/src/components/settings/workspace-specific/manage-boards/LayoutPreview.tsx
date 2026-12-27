@@ -1,4 +1,5 @@
 import {
+	Badge,
 	Flex,
 	Heading,
 	Icon,
@@ -21,6 +22,7 @@ import {
 } from "@/components/board/boardLayout";
 import { translations } from "@/i18n/translations";
 import type { BoardSummary } from "@/lib/types/board";
+import type { UserWorkspaceSettings } from "@/lib/types/userWorkspaceSettings";
 import type {
 	CardDensity,
 	WorkspacePreferences,
@@ -35,6 +37,7 @@ const NO_COLOR = "#71717a";
 interface LayoutPreviewProps {
 	boards: Array<BoardSummary>;
 	preferences: WorkspacePreferences;
+	view: UserWorkspaceSettings;
 	readOnly: boolean;
 	/** The board whose move is being saved. The others wait for it. */
 	savingBoardId: string | null;
@@ -49,6 +52,7 @@ interface LayoutPreviewProps {
 export function LayoutPreview({
 	boards,
 	preferences,
+	view,
 	readOnly,
 	savingBoardId,
 	onMove,
@@ -110,6 +114,7 @@ export function LayoutPreview({
 								)}
 								perRow={perRow}
 								density={preferences.cardDensity}
+								view={view}
 								canReorder={canReorder}
 								savingBoardId={savingBoardId}
 							/>
@@ -126,6 +131,7 @@ function PreviewRow({
 	boards,
 	perRow,
 	density,
+	view,
 	canReorder,
 	savingBoardId,
 }: {
@@ -134,6 +140,7 @@ function PreviewRow({
 	/** Boards that fit on screen; a row with more is wider and scrolls. */
 	perRow: number;
 	density: CardDensity;
+	view: UserWorkspaceSettings;
 	canReorder: boolean;
 	savingBoardId: string | null;
 }) {
@@ -170,6 +177,7 @@ function PreviewRow({
 									board={board}
 									width={`${100 / slots}%`}
 									density={density}
+									view={view}
 									canReorder={canReorder}
 									provided={provided}
 									snapshot={snapshot}
@@ -189,6 +197,7 @@ function BoardTile({
 	board,
 	width,
 	density,
+	view,
 	canReorder,
 	provided,
 	snapshot,
@@ -197,12 +206,14 @@ function BoardTile({
 	/** Its share of the row, with the space around it. */
 	width: string;
 	density: CardDensity;
+	view: UserWorkspaceSettings;
 	canReorder: boolean;
 	provided: DraggableProvided;
 	snapshot: DraggableStateSnapshot;
 }) {
 	const locale = useAtomValue(LocaleAtom);
 	const t = translations[locale].settings.board.layout;
+	const { itemCountBadgeTitle } = translations[locale].itemContainer;
 	const color = board.boardColor?.hexCode ?? NO_COLOR;
 	const isLifted = snapshot.isDragging && !snapshot.isDropAnimating;
 
@@ -254,11 +265,33 @@ function BoardTile({
 					{board.name}
 				</Box>
 			</Heading>
+			{view.showBoardDescriptions && board.description && (
+				<Text px="1" mb="1.5" fontSize="xs" color="fg.muted" lineClamp={2}>
+					{board.description}
+				</Text>
+			)}
 			<Separator borderColor={color} mb="3" />
+			{view.showItemCount && (
+				<Flex justify="flex-end" mb="2">
+					<Badge
+						variant="subtle"
+						size="sm"
+						fontVariantNumeric="tabular-nums"
+						color="fg.muted"
+						title={itemCountBadgeTitle}
+					>
+						{board.itemCount}
+					</Badge>
+				</Flex>
+			)}
 			{/* The list's negative margins reach the board's edge, as on the board
 			    page, where the column clips them too. */}
 			<Box overflow="hidden" mx="-1" px="1" roundedBottom="lg">
-				<ExampleCards color={color} density={density} />
+				<ExampleCards
+					color={color}
+					density={density}
+					striped={view.stripedBoards}
+				/>
 			</Box>
 		</Box>
 	);

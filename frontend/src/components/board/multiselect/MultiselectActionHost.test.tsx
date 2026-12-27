@@ -16,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { en } from "@/i18n/english";
 import { mirrorBoardsCache } from "@/lib/hooks/boardsStore";
 import { Priorities } from "@/lib/types/item";
+import { DEFAULT_USER_WORKSPACE_SETTINGS } from "@/lib/types/userWorkspaceSettings";
 import type { WorkspaceAccess } from "@/lib/types/workspaceAccess";
 import { SelectedWorkspaceIdAtom } from "@/lib/workspace/selectedWorkspace";
 import { queryKeys } from "@/queries";
@@ -78,7 +79,10 @@ beforeEach(() => {
 	queryClient.setQueryData(queryKeys.workspaceSettings(WORKSPACE), {
 		preferences: {},
 	});
-	queryClient.setQueryData(queryKeys.userPreferences("user-1"), {});
+	queryClient.setQueryData(
+		queryKeys.userWorkspaceSettings(WORKSPACE),
+		DEFAULT_USER_WORKSPACE_SETTINGS,
+	);
 	queryClient.setQueryData(queryKeys.categories(WORKSPACE), [
 		{ id: "bug", name: "Bug" },
 	]);

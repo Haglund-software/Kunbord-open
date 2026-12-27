@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { createContext, useContext } from "react";
 import { useAuth } from "@/lib/auth/session";
 import type { Category } from "@/lib/types/category";
-import { DEFAULT_USER_PREFERENCES } from "@/lib/types/userPreferences";
+import { DEFAULT_USER_WORKSPACE_SETTINGS } from "@/lib/types/userWorkspaceSettings";
 import type { WorkspaceAccess } from "@/lib/types/workspaceAccess";
 import type {
 	BoardColumnLayout,
@@ -14,7 +14,7 @@ import { DEFAULT_WORKSPACE_PREFERENCES } from "@/lib/types/workspaceSettings";
 import { SelectedWorkspaceIdAtom } from "@/lib/workspace/selectedWorkspace";
 import {
 	categoriesQuery,
-	userPreferencesQuery,
+	userWorkspaceSettingsQuery,
 	workspaceSettingsQuery,
 } from "@/queries";
 import { useSharedWorkspaceCollaborators } from "@/utils/hooks/useSharedWorkspaceCollaborators";
@@ -46,14 +46,14 @@ const BoardSettingsContext = createContext<BoardSettings | null>(null);
 const NO_CATEGORIES: Array<Category> = [];
 
 export function BoardSettingsProvider({ children }: { children: ReactNode }) {
-	const { isSignedIn, userId } = useAuth();
+	const { isSignedIn } = useAuth();
 	const workspaceId = useAtomValue(SelectedWorkspaceIdAtom);
 	const { canEditItems } = useWorkspaceItemAccess();
 	const { data: settings } = useQuery(
 		workspaceSettingsQuery(workspaceId ?? undefined, isSignedIn === true),
 	);
-	const { data: preferences } = useQuery(
-		userPreferencesQuery(userId, isSignedIn === true),
+	const { data: view = DEFAULT_USER_WORKSPACE_SETTINGS } = useQuery(
+		userWorkspaceSettingsQuery(workspaceId ?? undefined, isSignedIn === true),
 	);
 	const { data: categories = NO_CATEGORIES } = useQuery(
 		categoriesQuery(workspaceId, isSignedIn === true),
@@ -74,13 +74,9 @@ export function BoardSettingsProvider({ children }: { children: ReactNode }) {
 			workspacePrefs?.wrapColumns ?? DEFAULT_WORKSPACE_PREFERENCES.wrapColumns,
 		cardDensity:
 			workspacePrefs?.cardDensity ?? DEFAULT_WORKSPACE_PREFERENCES.cardDensity,
-		showItemCount:
-			preferences?.showItemCount ?? DEFAULT_USER_PREFERENCES.showItemCount,
-		showBoardDescription:
-			preferences?.showBoardDescriptions ??
-			DEFAULT_USER_PREFERENCES.showBoardDescriptions,
-		stripedBoards:
-			preferences?.stripedBoards ?? DEFAULT_USER_PREFERENCES.stripedBoards,
+		showItemCount: view.showItemCount,
+		showBoardDescription: view.showBoardDescriptions,
+		stripedBoards: view.stripedBoards,
 		categories,
 		isSharedWorkspace: isShared,
 		collaborators,

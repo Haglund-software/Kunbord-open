@@ -1,10 +1,4 @@
-import {
-	NativeSelect,
-	SegmentGroup,
-	Separator,
-	Stack,
-	Text,
-} from "@chakra-ui/react";
+import { NativeSelect, SegmentGroup, Stack, Text } from "@chakra-ui/react";
 import { useAtomValue } from "jotai";
 import { useTheme } from "next-themes";
 import { SettingsWorkspacePage } from "@/components/settings/SettingsWorkspacePage";
@@ -61,8 +55,8 @@ function PrivacyCard() {
 
 /**
  * The signed-in user's own preferences. All but the email notifications apply in every workspace. Language,
- * appearance, display and accessibility were four tabs of one or two controls each; one page is easier to find
- * and scan.
+ * appearance and accessibility were tabs of one or two controls each; one page is easier to find and scan. What
+ * boards show is chosen per workspace, in Manage boards.
  */
 export function PreferencesSettingsTab() {
 	const locale = useAtomValue(LocaleAtom);
@@ -144,48 +138,6 @@ export function PreferencesSettingsTab() {
 									))}
 								</SegmentGroup.Root>
 							</ControlRow>
-						</PreferenceCard>
-
-						<PreferenceCard title={t.sections.display}>
-							<InlineToggle
-								label={t.controls.itemCount}
-								description={t.controls.itemCountDescription}
-								checked={data.showItemCount}
-								disabled={mutation.isPending}
-								onCheckedChange={(e) =>
-									mutation.mutate({ showItemCount: e.checked })
-								}
-							/>
-							<Separator my="0" />
-							<InlineToggle
-								label={t.controls.boardDescriptions}
-								description={t.controls.boardDescriptionsDescription}
-								checked={data.showBoardDescriptions}
-								disabled={mutation.isPending}
-								onCheckedChange={(e) =>
-									mutation.mutate({ showBoardDescriptions: e.checked })
-								}
-							/>
-							<Separator my="0" />
-							<InlineToggle
-								label={t.controls.stripedBoards}
-								description={t.controls.stripedBoardsDescription}
-								checked={data.stripedBoards}
-								disabled={mutation.isPending}
-								onCheckedChange={(e) =>
-									mutation.mutate({ stripedBoards: e.checked })
-								}
-							/>
-							<Separator my="0" />
-							<InlineToggle
-								label={t.controls.boardTableView}
-								description={t.controls.boardTableViewDescription}
-								checked={data.enableBoardTableView}
-								disabled={mutation.isPending}
-								onCheckedChange={(e) =>
-									mutation.mutate({ enableBoardTableView: e.checked })
-								}
-							/>
 						</PreferenceCard>
 
 						<PreferenceCard title={t.sections.accessibility}>

@@ -1,6 +1,6 @@
-import { Flex, SegmentGroup, Switch, Text } from "@chakra-ui/react";
+import { Flex, SegmentGroup, Text } from "@chakra-ui/react";
 import { useAtomValue } from "jotai";
-import { ControlRow } from "@/components/settings/UserPreferences";
+import { ControlRow, SwitchRow } from "@/components/settings/UserPreferences";
 import { translations } from "@/i18n/translations";
 import type { WorkspacePreferences } from "@/lib/types/workspaceSettings";
 import { BoardColumnLayout, CardDensity } from "@/lib/types/workspaceSettings";
@@ -55,24 +55,13 @@ export function LayoutSettings({
 						onChange={(cardDensity) => onChange({ cardDensity })}
 					/>
 				</ControlRow>
-				<ControlRow
+				<SwitchRow
 					label={t.controls.wrapColumns}
 					description={t.controls.wrapColumnsDescription}
-				>
-					<Switch.Root
-						size="md"
-						// As tall as the segments beside it.
-						h="9"
-						disabled={readOnly}
-						checked={preferences.wrapColumns}
-						onCheckedChange={(e) => onChange({ wrapColumns: e.checked })}
-					>
-						<Switch.HiddenInput aria-label={t.controls.wrapColumns} />
-						<Switch.Control>
-							<Switch.Thumb />
-						</Switch.Control>
-					</Switch.Root>
-				</ControlRow>
+					disabled={readOnly}
+					checked={preferences.wrapColumns}
+					onChange={(wrapColumns) => onChange({ wrapColumns })}
+				/>
 			</Flex>
 			{readOnly && (
 				<Text color="fg.muted" fontSize="sm">

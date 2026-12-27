@@ -265,11 +265,10 @@ export const en: ITranslations = {
 				preferences: {
 					title: "Preferences",
 					description:
-						"Language, colour scheme, what boards show, and motion. These apply to every workspace. Privacy choices apply to this browser.",
+						"Language, colour scheme, and motion. These apply to every workspace. Privacy choices apply to this browser. What boards show is under Manage boards.",
 				},
 			},
 			sections: {
-				display: "Display",
 				appearance: "Appearance",
 				accessibility: "Accessibility",
 			},
@@ -285,22 +284,22 @@ export const en: ITranslations = {
 					"When on, columns wrap onto new rows when they don't fit the screen. When off, all columns stay in one row and scroll horizontally.",
 				itemCount: "Item count",
 				itemCountDescription:
-					"Shows item counts in board column headers and across settings — boards, categories, and workspaces.",
+					"Shows the number of items at the top of each board.",
 				boardDescriptions: "Board descriptions",
 				boardDescriptionsDescription:
 					"Shows the board's description text beneath the column title in the column header.",
 				stripedBoards: "Striped boards",
 				stripedBoardsDescription:
-					"Alternates the background colour of board columns in a subtle stripe pattern to visually distinguish adjacent columns.",
+					"Gives every other card on a board a slightly stronger background, so the cards are easier to tell apart.",
 				theme: "Theme",
 				themeDescription:
 					"Sets the colour scheme. System follows your OS setting and switches automatically between light and dark.",
 				animations: "Animations",
 				animationsDescription:
 					"Enables motion effects like drag-and-drop animations and UI transitions. Turn off for reduced motion or a snappier feel.",
-				boardTableView: "View board as table",
-				boardTableViewDescription:
-					"Adds a Board / Table switch above the boards. Applies to every workspace.",
+				boardTableSwitch: "Show board/table switch",
+				boardTableSwitchDescription:
+					"Adds a Board / Table switch above the boards, to see them as a table instead. The preview doesn't show it.",
 			},
 			options: {
 				auto: "Auto",
@@ -415,6 +414,9 @@ export const en: ITranslations = {
 				phoneNote:
 					"This is how the boards look on a computer. Phones always show one board per row.",
 				ownerOnlyHint: "Only the workspace owner can change these settings.",
+				viewHeading: "Your view",
+				viewSubheading:
+					"Only you see these choices, and only in this workspace.",
 				example: {
 					name: "Example item",
 					otherName: "Another example",

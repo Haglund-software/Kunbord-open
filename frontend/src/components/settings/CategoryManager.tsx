@@ -37,13 +37,11 @@ import { Tooltip } from "@/components/ui/common/tooltip";
 import { CategoryTagColorPicker } from "@/components/ui/settings/CategoryTagColorPicker";
 import { STATIC_BOARD_COLORS } from "@/data/staticColors.ts";
 import { translations } from "@/i18n/translations";
-import { useAuth } from "@/lib/auth/session";
 import type { BoardColor } from "@/lib/types/board";
 import type { Category, SuggestedCategory } from "@/lib/types/category";
-import { DEFAULT_USER_PREFERENCES } from "@/lib/types/userPreferences";
 import type { WorkspaceSettings } from "@/lib/types/workspaceSettings";
 import { SelectedWorkspaceIdAtom } from "@/lib/workspace/selectedWorkspace";
-import { categoriesQuery, queryKeys, userPreferencesQuery } from "@/queries";
+import { categoriesQuery, queryKeys } from "@/queries";
 import { LocaleAtom } from "@/utils/jotai/Locale";
 
 const NAME_MAX_CHARS = 50;
@@ -473,12 +471,10 @@ function DeleteCategoryDialog({
 function CategoryRow({
 	category,
 	colorsArray,
-	showItemCount,
 	readOnly = false,
 }: {
 	category: Category;
 	colorsArray: Array<BoardColor>;
-	showItemCount: boolean;
 	readOnly?: boolean;
 }) {
 	const itemCount = category.itemCount ?? 0;
@@ -536,18 +532,16 @@ function CategoryRow({
 					{category.name}
 				</Text>
 			</Box>
-			{showItemCount && (
-				<Text
-					fontSize="xs"
-					color="fg.muted"
-					textAlign={"center"}
-					flexShrink={0}
-					minW={"20"}
-					whiteSpace={"nowrap"}
-				>
-					{t.itemCount(itemCount)}
-				</Text>
-			)}
+			<Text
+				fontSize="xs"
+				color="fg.muted"
+				textAlign={"center"}
+				flexShrink={0}
+				minW={"20"}
+				whiteSpace={"nowrap"}
+			>
+				{t.itemCount(itemCount)}
+			</Text>
 			<HStack gap="1" ms="auto">
 				<EditCategoryDialog
 					category={category}
@@ -585,18 +579,12 @@ export function CategoryManager({
 	settings: WorkspaceSettings;
 	readOnly?: boolean;
 }) {
-	const { userId } = useAuth();
 	const selectedWorkspaceId =
 		useAtomValue(SelectedWorkspaceIdAtom) ?? undefined;
 	const locale = useAtomValue(LocaleAtom);
 	const t = translations[locale].settings.categories.manager;
 	const boardColors = STATIC_BOARD_COLORS;
 
-	const { data: userPreferences } = useQuery(
-		userPreferencesQuery(userId, true),
-	);
-	const showItemCount =
-		userPreferences?.showItemCount ?? DEFAULT_USER_PREFERENCES.showItemCount;
 	const aiTextSuggestionsEnabled =
 		settings.preferences.isAiTextSuggestionsEnabled;
 
@@ -654,16 +642,14 @@ export function CategoryManager({
 			<VStack w="full" align="start" gap="1" flex="1">
 				<HStack gap="2" align="center">
 					<Heading size="sm">{t.heading}</Heading>
-					{showItemCount && (
-						<Badge
-							variant="subtle"
-							colorPalette="gray"
-							fontSize="xs"
-							fontWeight="medium"
-						>
-							{count}
-						</Badge>
-					)}
+					<Badge
+						variant="subtle"
+						colorPalette="gray"
+						fontSize="xs"
+						fontWeight="medium"
+					>
+						{count}
+					</Badge>
 				</HStack>
 				<Text fontSize="sm" color="fg.muted">
 					{t.description}
@@ -749,7 +735,6 @@ export function CategoryManager({
 								key={category.id}
 								category={category}
 								colorsArray={boardColors}
-								showItemCount={showItemCount}
 								readOnly={readOnly}
 							/>
 						))

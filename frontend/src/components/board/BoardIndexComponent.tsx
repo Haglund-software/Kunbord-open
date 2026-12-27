@@ -10,6 +10,7 @@ import { SelectedWorkspaceIdAtom } from "@/lib/workspace/selectedWorkspace";
 import {
 	boardsQuery,
 	userPreferencesQuery,
+	userWorkspaceSettingsQuery,
 	userWorkspacesQuery,
 	workspaceSettingsQuery,
 } from "@/queries";
@@ -34,6 +35,9 @@ export default function BoardIndexComponent() {
 	const settings = useQuery(
 		workspaceSettingsQuery(workspaceId ?? undefined, enabled),
 	);
+	const view = useQuery(
+		userWorkspaceSettingsQuery(workspaceId ?? undefined, enabled),
+	);
 	const completedOnboarding = settings.data?.completedOnboarding === true;
 	const boards = useQuery(
 		boardsQuery(workspaceId, enabled && completedOnboarding),
@@ -52,7 +56,9 @@ export default function BoardIndexComponent() {
 	}
 
 	const pane = getBoardPaneState({
-		settingPending: settings.isPending,
+		// The view too, or the board would show for a moment before the table. If
+		// it fails, the boards show with the defaults.
+		settingPending: settings.isPending || view.isPending,
 		workspacePending: workspaces.isPending,
 		boardsAwaitingData: completedOnboarding && boards.isPending,
 		failed: settings.isError || boards.isError || workspaces.isError,

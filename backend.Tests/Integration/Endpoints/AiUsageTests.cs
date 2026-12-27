@@ -4,6 +4,7 @@ using System.Text.Json;
 using backend.Authorization;
 using backend.Data;
 using backend.Features;
+using backend.Jobs;
 using backend.Models;
 using backend.Tests.Integration.Auth;
 using backend.Tests.Integration.Fixtures;
@@ -646,8 +647,11 @@ public class AiUsageTests(PostgresIntegrationFixture fixture)
         Assert.Equal(calls * 3, counter.OutputTokens);
     }
 
-    [Fact]
-    public async Task Purge_KeepsThisAndLastMonth_DeletesOlderTotals()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(0)]
+    [InlineData(2)]
+    public async Task Purge_KeepsThisMonthAndTheSetNumberBeforeIt_DeletesOlderTotals(int previousMonths)
     {
         var ownerId = TestUsers.Id($"user_ai_purge_{Guid.NewGuid():N}");
         using var owner = fixture.CreateClientForUser(ownerId);
@@ -660,14 +664,9 @@ public class AiUsageTests(PostgresIntegrationFixture fixture)
         await SeedCounterAsync(ownerId, ownerId, workspaceId, thisMonth.AddMonths(-2), 10);
         await SeedCounterAsync(ownerId, ownerId, workspaceId, thisMonth.AddMonths(-14), 10);
 
-        using (var scope = fixture.Factory.Services.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<DataContext>();
-            var purged = await db.Database
-                .SqlQueryRaw<long>("SELECT public.purge_ai_usage_counters(1) AS \"Value\"")
-                .SingleAsync(ct);
-            Assert.True(purged >= 2);
-        }
+        // Of the three past months above.
+        var options = new RetentionOptions { AiUsageMonths = previousMonths };
+        Assert.True(await fixture.PurgeAsync((purge, token) => purge.DeleteAiUsageAsync(token), options) >= 3 - previousMonths);
 
         using var verify = fixture.Factory.Services.CreateScope();
         var periods = await verify.ServiceProvider.GetRequiredService<DataContext>().AiUsageCounters
@@ -676,7 +675,7 @@ public class AiUsageTests(PostgresIntegrationFixture fixture)
             .Select(c => c.PeriodStart)
             .OrderByDescending(p => p)
             .ToListAsync(ct);
-        Assert.Equal([thisMonth, thisMonth.AddMonths(-1)], periods);
+        Assert.Equal(Enumerable.Range(0, previousMonths + 1).Select(ago => thisMonth.AddMonths(-ago)), periods);
     }
 
     [Fact]

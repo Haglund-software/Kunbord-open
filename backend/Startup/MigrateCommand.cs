@@ -1,6 +1,7 @@
 using backend.Data;
 using backend.Services;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace backend.Startup;
 
@@ -32,9 +33,13 @@ public static class MigrateCommand
     {
         try
         {
+            // Everything that can be wrong with the settings comes first. Nothing has changed then, so the old version
+            // still works. The host checks these too (ValidateOnStart), but only in app.Run, after MIGRATE_ON_START.
+            foreach (var validator in services.GetServices<IAsyncStartupValidator>())
+                await validator.ValidateAsync(ct);
+
             await using var scope = services.CreateAsyncScope();
-            // The keys come first: this throws when one is not set, and the check below when one is wrong. Nothing has
-            // changed then, so the old version still works.
+            // The keys: this throws when one is not set, and the check below when one is wrong.
             var crypto = scope.ServiceProvider.GetRequiredService<ICryptoService>();
             var context = scope.ServiceProvider.GetRequiredService<DataContext>();
             var database = context.Database;

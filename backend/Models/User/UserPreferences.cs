@@ -12,7 +12,8 @@ public enum WorkspaceLocale
 }
 
 /// <summary>
-/// Account-level preferences. One row per user, independent of the selected workspace.
+/// Account-level preferences. One row per user, independent of the selected workspace. What boards show is chosen per
+/// workspace, in <see cref="UserWorkspaceSettings"/>.
 /// </summary>
 public class UserPreferences
 {
@@ -25,31 +26,11 @@ public class UserPreferences
     public AppTheme Theme { get; set; } = AppTheme.System;
 
     public bool AnimationsEnabled { get; set; } = true;
-    
-    public bool ShowItemCount { get; set; } = true;
 
-    public bool ShowBoardDescriptions { get; set; } = true;
-
-    public bool StripedBoards { get; set; } = true;
-
-    /// <summary>Opt-in. Shows the Board | Table switch on the board page.</summary>
-    public bool EnableBoardTableView { get; set; } = false;
-
-    public void Apply(
-        WorkspaceLocale? locale,
-        AppTheme? theme,
-        bool? animationsEnabled,
-        bool? showItemCount,
-        bool? showBoardDescriptions,
-        bool? stripedBoards,
-        bool? enableBoardTableView)
+    public void Apply(WorkspaceLocale? locale, AppTheme? theme, bool? animationsEnabled)
     {
         if (locale is not null) Locale = locale.Value;
         if (theme is not null) Theme = theme.Value;
         if (animationsEnabled is not null) AnimationsEnabled = animationsEnabled.Value;
-        if (showItemCount is not null) ShowItemCount = showItemCount.Value;
-        if (showBoardDescriptions is not null) ShowBoardDescriptions = showBoardDescriptions.Value;
-        if (stripedBoards is not null) StripedBoards = stripedBoards.Value;
-        if (enableBoardTableView is not null) EnableBoardTableView = enableBoardTableView.Value;
     }
 }

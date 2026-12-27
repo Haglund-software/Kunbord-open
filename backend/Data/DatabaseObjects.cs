@@ -13,9 +13,5 @@ public static class DatabaseObjects
         BoardChainConstraint.UpSql,
         BoardMoveFunction.UpSql,
         ItemMoveFunction.UpSql,
-        WorkspaceLogPurge.UpSql,
-        NotificationPurge.UpSql,
-        WorkspaceInvitePurge.UpSql,
-        AiUsageCounterPurge.UpSql,
     ];
 }

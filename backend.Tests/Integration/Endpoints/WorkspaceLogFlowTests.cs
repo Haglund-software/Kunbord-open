@@ -145,7 +145,7 @@ public class WorkspaceLogFlowTests(PostgresIntegrationFixture fixture)
     }
 
     [Fact]
-    public async Task ClearBoard_LogsTheDeletedItems()
+    public async Task ClearBoard_LogsTheArchivedItems()
     {
         var (client, workspaceId, boardId) = await CreateWorkspaceAsync(shared: true, retentionDays: 7);
         await CreateItemAsync(client, workspaceId, boardId, "One");
@@ -157,6 +157,7 @@ public class WorkspaceLogFlowTests(PostgresIntegrationFixture fixture)
         var page = await GetLogsAsync(client, workspaceId);
         var entry = Assert.Single(page.Items, e => e.Action == WorkspaceLogAction.BoardCleared);
         Assert.Equal(2, entry.Payload.GetProperty("itemCount").GetInt32());
+        Assert.Equal(["One", "Two"], entry.Payload.GetProperty("names").EnumerateArray().Select(n => n.GetString()).Order());
     }
 
     [Fact]
@@ -191,15 +192,14 @@ public class WorkspaceLogFlowTests(PostgresIntegrationFixture fixture)
                 .ExecuteUpdateAsync(s => s.SetProperty(l => l.CreatedAt, DateTime.UtcNow.AddDays(-4)), cancellationToken: TestContext.Current.CancellationToken);
         }
 
-        // The purge is global, so other tests' rows may be counted too.
-        Assert.True(await PurgeAsync() >= 1);
+        Assert.True(await fixture.PurgeAsync((purge, ct) => purge.DeleteLogsAsync(ct)) >= 1);
         var remaining = Assert.Single(await LogRowsAsync(workspaceId));
         Assert.Equal(WorkspaceLogAction.ItemCreated, remaining.Action);
 
         (await client.PatchAsJsonAsync($"/api/workspacesettings/logging?workspaceId={workspaceId}", new PatchLoggingRequest { LogRetentionDays = 0 }, cancellationToken: TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
 
         // The item row and the "turned off" row.
-        Assert.True(await PurgeAsync() >= 2);
+        Assert.True(await fixture.PurgeAsync((purge, ct) => purge.DeleteLogsAsync(ct)) >= 2);
         Assert.Empty(await LogRowsAsync(workspaceId));
     }
 
@@ -367,7 +367,7 @@ public class WorkspaceLogFlowTests(PostgresIntegrationFixture fixture)
         var settings = await client.GetFromJsonAsync<JsonElement>($"/api/workspacesettings?workspaceId={workspaceId}", cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(0, settings.GetProperty("logRetentionDays").GetInt16());
 
-        await PurgeAsync();
+        await fixture.PurgeAsync((purge, ct) => purge.DeleteLogsAsync(ct));
         Assert.Empty(await LogRowsAsync(workspaceId));
     }
 
@@ -484,15 +484,6 @@ public class WorkspaceLogFlowTests(PostgresIntegrationFixture fixture)
         using var scope = fixture.Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<DataContext>();
         return await db.WorkspaceLogs.AsNoTracking().Where(l => l.WorkspaceId == workspaceId).ToListAsync();
-    }
-
-    private async Task<long> PurgeAsync()
-    {
-        using var scope = fixture.Factory.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<DataContext>();
-        return await db.Database
-            .SqlQueryRaw<long>("SELECT public.purge_workspace_logs() AS \"Value\"")
-            .SingleAsync();
     }
 
     private sealed class LogsPage

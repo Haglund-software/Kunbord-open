@@ -16,7 +16,8 @@ builder.AddKunbordLogging()
     .AddKunbordCors()
     .AddKunbordAuth()
     .AddKunbordDataProtection()
-    .AddKunbordServices();
+    .AddKunbordServices()
+    .AddKunbordJobs();
 
 builder.Services.AddRouting(o =>
 {

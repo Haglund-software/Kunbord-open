@@ -1,5 +1,4 @@
 <Solution>
   <Project Path="backend/backend.csproj" />
   <Project Path="backend.Tests/backend.Tests.csproj" />
-  <Project Path="jobs/Kunbord.Jobs.csproj" />
 </Solution>

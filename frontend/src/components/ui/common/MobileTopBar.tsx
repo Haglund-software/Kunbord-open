@@ -38,9 +38,7 @@ export function MobileTopBar() {
 						flex="none"
 						visibility={appView === "kanban" ? undefined : "hidden"}
 					>
-						<BoardViewSwitch
-							current={boardView === "table" ? "table" : "board"}
-						/>
+						<BoardViewSwitch current={boardView} />
 					</Box>
 				) : null}
 				<Box flex="none">

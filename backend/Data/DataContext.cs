@@ -27,6 +27,7 @@ public class DataContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>, ID
     public DbSet<WorkspaceSettings> WorkspaceSettings { get; set; }
     public DbSet<Category> Categories { get; set; }
     public DbSet<UserPreferences> UserPreferences { get; set; }
+    public DbSet<UserWorkspaceSettings> UserWorkspaceSettings { get; set; }
     public DbSet<WorkspaceAccess> WorkspaceAccesses { get; set; }
     public DbSet<WorkspaceInvite> WorkspaceInvites { get; set; }
     public DbSet<WorkspaceArchive> WorkspaceArchives { get; set; }
@@ -35,6 +36,7 @@ public class DataContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>, ID
     public DbSet<Notification> Notifications { get; set; }
     public DbSet<AiUsageCounter> AiUsageCounters { get; set; }
     public DbSet<AiTokenAllocation> AiTokenAllocations { get; set; }
+    public DbSet<JobRun> JobRuns { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -187,18 +189,6 @@ public class DataContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>, ID
             .Property(p => p.AnimationsEnabled).HasDefaultValue(true);
 
         modelBuilder.Entity<UserPreferences>()
-            .Property(p => p.ShowItemCount).HasDefaultValue(true);
-
-        modelBuilder.Entity<UserPreferences>()
-            .Property(p => p.ShowBoardDescriptions).HasDefaultValue(true);
-
-        modelBuilder.Entity<UserPreferences>()
-            .Property(p => p.StripedBoards).HasDefaultValue(true);
-
-        modelBuilder.Entity<UserPreferences>()
-            .Property(p => p.EnableBoardTableView).HasDefaultValue(false);
-
-        modelBuilder.Entity<UserPreferences>()
             .HasIndex(e => e.OwnerId)
             .IsUnique();
 
@@ -206,6 +196,23 @@ public class DataContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>, ID
             .HasOne<User>()
             .WithOne()
             .HasForeignKey<UserPreferences>(p => p.OwnerId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        // ---------- User settings per workspace -------------
+
+        modelBuilder.Entity<UserWorkspaceSettings>()
+            .HasKey(s => new { s.UserId, s.WorkspaceId });
+
+        modelBuilder.Entity<UserWorkspaceSettings>()
+            .HasOne<User>()
+            .WithMany()
+            .HasForeignKey(s => s.UserId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        modelBuilder.Entity<UserWorkspaceSettings>()
+            .HasOne<Workspace>()
+            .WithMany()
+            .HasForeignKey(s => s.WorkspaceId)
             .OnDelete(DeleteBehavior.Cascade);
 
         // ---------- Board config -------------
@@ -358,7 +365,7 @@ public class DataContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>, ID
             .IsDescending(false, true, true)
             .HasDatabaseName("IX_Notifications_OwnerId_CreatedAt");
 
-        // Serve the retention purge (NotificationPurge), which runs across all owners. Hidden rows are deleted
+        // Serve the retention purge (RetentionPurge), which runs across all owners. By default hidden rows are deleted
         // a week after dismissal, so the partial index stays small.
         modelBuilder.Entity<Notification>()
             .HasIndex(n => n.CreatedAt);
@@ -411,6 +418,11 @@ public class DataContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>, ID
         modelBuilder.Entity<AiTokenAllocation>()
             .Property(a => a.UpdatedAt)
             .HasDefaultValueSql("now()");
+
+        // ---------- Timed jobs -------------
+
+        modelBuilder.Entity<JobRun>()
+            .HasKey(r => r.Name);
     }
 
 }

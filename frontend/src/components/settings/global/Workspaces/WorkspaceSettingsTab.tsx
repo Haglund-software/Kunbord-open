@@ -5,13 +5,10 @@ import { DefaultError } from "@/components/ui/common/DefaultError";
 import { SimpleLoader } from "@/components/ui/common/SimpleLoader";
 import { WorkspaceManager } from "@/components/ui/workspace/WorkspaceManager";
 import { translations } from "@/i18n/translations";
-import { useAuth } from "@/lib/auth/session";
-import { DEFAULT_USER_PREFERENCES } from "@/lib/types/userPreferences";
-import { userPreferencesQuery, userWorkspacesQuery } from "@/queries";
+import { userWorkspacesQuery } from "@/queries";
 import { LocaleAtom } from "@/utils/jotai/Locale";
 
 export function WorkspaceSettingsTab() {
-	const { userId } = useAuth();
 	const locale = useAtomValue(LocaleAtom);
 	const t = translations[locale].settings.workspace;
 
@@ -20,12 +17,6 @@ export function WorkspaceSettingsTab() {
 		isPending: workspacePending,
 		isError: workspaceError,
 	} = useQuery(userWorkspacesQuery(true));
-
-	const { data: userPreferences } = useQuery(
-		userPreferencesQuery(userId, true),
-	);
-	const showItemCount =
-		userPreferences?.showItemCount ?? DEFAULT_USER_PREFERENCES.showItemCount;
 
 	if (workspacePending) {
 		return <SimpleLoader text={t.loading} />;
@@ -50,10 +41,7 @@ export function WorkspaceSettingsTab() {
 				</Text>
 			</VStack>
 			<Separator mt="4" />
-			<WorkspaceManager
-				workspaces={workspaceData}
-				showItemCount={showItemCount}
-			/>
+			<WorkspaceManager workspaces={workspaceData} />
 		</>
 	);
 }

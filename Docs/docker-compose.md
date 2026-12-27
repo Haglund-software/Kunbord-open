@@ -45,6 +45,8 @@ Either way, edit `.env` and fill in:
   See [frontend.md](./frontend.md#usage-statistics-umami)
 - **Version** (optional) — `KUNBORD_VERSION`, such as `0.0.2`, to stay on one release. Without it you get the newest
   one each time you update.
+- **Data retention** (optional) — `RETENTION_*`, how long notifications, invite links and AI usage totals are kept.
+  See [Data retention](#data-retention).
 - **Encryption secrets** — generate them once:
 
 ```bash
@@ -156,6 +158,32 @@ encrypts the emails of accounts from version 0.0.3 and earlier, and recomputes t
 `docker compose up`, does nothing when the database is up to date, and retries a few times if it can't reach it. Only
 Compose runs it for you: if you start the backend image another way, run that command first, and never two at once, or
 set `MIGRATE_ON_START=true` on a single backend.
+
+## Data retention
+
+Once a day, the backend deletes data that is past its retention period. The first time is right after it starts. The
+periods can be changed in `.env`:
+
+| Setting | Default | Allowed | What is deleted |
+| --- | --- | --- | --- |
+| `RETENTION_NOTIFICATION_DAYS` | 90 | 1–3650 | Notifications this many days after they were created, read or not |
+| `RETENTION_DISMISSED_NOTIFICATION_DAYS` | 7 | 0–3650 | Notifications this many days after they were dismissed |
+| `RETENTION_INVITE_DAYS` | 7 | 0–3650 | Invite links this many days after they expired, used or not |
+| `RETENTION_AI_USAGE_MONTHS` | 1 | 0–120 | AI usage totals older than this many months before the current one. The current month is always kept |
+
+- The activity log has no setting here. Each workspace chooses how long to keep its own in the workspace settings, and
+  the same daily run deletes older entries.
+- Data can stay up to a day past its period, until the next daily run. A run that fails is logged and tried again a day
+  later, so each failed run adds a day. Count on that if you promise anyone a maximum, for example under the GDPR.
+- Deleted data can only come back from a backup. To keep data longer than the defaults, set the periods before you
+  start a version that deletes it.
+- A changed period applies from the next daily run, up to 24 hours after the last one. Restarting doesn't bring it forward.
+- A value outside the allowed range stops `docker compose up` before the database changes; `docker compose logs migrate`
+  names the setting.
+- Each run logs how many rows it deleted: `docker compose logs backend`, "Retention purge deleted".
+- Up to version 0.1.0, a separate app in `jobs/` did this, and only if you scheduled it. Remove that schedule: the
+  database functions it called are gone, so it fails. If you created the `kunbord_jobs` role for it, remove that too,
+  after the update, with `DROP ROLE kunbord_jobs;`.
 
 ## Redis (optional)
 

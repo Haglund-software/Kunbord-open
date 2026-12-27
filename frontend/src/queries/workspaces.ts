@@ -1,7 +1,10 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { mutationOptions, queryOptions } from "@tanstack/react-query";
 import { getWorkspaceInvites, joinWorkspaceInvite } from "@/api/invites";
-import { getWorkspaceSettings } from "@/api/workspaceSettings";
+import {
+	getUserWorkspaceSettings,
+	getWorkspaceSettings,
+} from "@/api/workspaceSettings";
 import {
 	getEmailNotifications,
 	getUserWorkspaces,
@@ -32,6 +35,22 @@ export const workspaceSettingsQuery = (
 		enabled: enabled && !!workspaceId,
 		staleTime: WEEK_MS,
 		retry: 3,
+	});
+
+/**
+ * What the workspace's boards show the signed-in user. The board waits for it,
+ * and then shows the defaults if it failed, so it gives up sooner than others.
+ */
+export const userWorkspaceSettingsQuery = (
+	workspaceId: string | undefined,
+	enabled: boolean,
+) =>
+	queryOptions({
+		queryKey: queryKeys.userWorkspaceSettings(workspaceId),
+		queryFn: () => getUserWorkspaceSettings(requireWorkspaceId(workspaceId)),
+		enabled: enabled && !!workspaceId,
+		staleTime: WEEK_MS,
+		retry: 1,
 	});
 
 export const workspaceAccessQuery = (

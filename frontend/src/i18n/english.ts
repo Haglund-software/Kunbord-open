@@ -160,7 +160,6 @@ export const en: ITranslations = {
 			account: "Account",
 			workspaces: "Workspaces",
 			manageBoards: "Manage boards",
-			boardLayout: "Board layout",
 			preferences: "Preferences",
 			aiUsage: "AI",
 			aiUsageWorkspace: "AI usage",
@@ -263,20 +262,13 @@ export const en: ITranslations = {
 			saveFailed: "Failed to save preferences.",
 			tryAgain: "Please try again.",
 			pages: {
-				boardLayout: {
-					title: "Board layout",
-					description:
-						"Column count, card density, and wrap behaviour for boards in this workspace.",
-				},
 				preferences: {
 					title: "Preferences",
 					description:
-						"Language, colour scheme, what boards show, and motion. These apply to every workspace. Privacy choices apply to this browser.",
+						"Language, colour scheme, and motion. These apply to every workspace. Privacy choices apply to this browser. What boards show is under Manage boards.",
 				},
 			},
 			sections: {
-				boardLayout: "Board Layout",
-				display: "Display",
 				appearance: "Appearance",
 				accessibility: "Accessibility",
 			},
@@ -292,22 +284,22 @@ export const en: ITranslations = {
 					"When on, columns wrap onto new rows when they don't fit the screen. When off, all columns stay in one row and scroll horizontally.",
 				itemCount: "Item count",
 				itemCountDescription:
-					"Shows item counts in board column headers and across settings — boards, categories, and workspaces.",
+					"Shows the number of items at the top of each board.",
 				boardDescriptions: "Board descriptions",
 				boardDescriptionsDescription:
 					"Shows the board's description text beneath the column title in the column header.",
 				stripedBoards: "Striped boards",
 				stripedBoardsDescription:
-					"Alternates the background colour of board columns in a subtle stripe pattern to visually distinguish adjacent columns.",
+					"Gives every other card on a board a slightly stronger background, so the cards are easier to tell apart.",
 				theme: "Theme",
 				themeDescription:
 					"Sets the colour scheme. System follows your OS setting and switches automatically between light and dark.",
 				animations: "Animations",
 				animationsDescription:
 					"Enables motion effects like drag-and-drop animations and UI transitions. Turn off for reduced motion or a snappier feel.",
-				boardTableView: "View board as table",
-				boardTableViewDescription:
-					"Adds a Board / Table switch above the boards. Applies to every workspace.",
+				boardTableSwitch: "Show board/table switch",
+				boardTableSwitchDescription:
+					"Adds a Board / Table switch above the boards, to see them as a table instead. The preview doesn't show it.",
 			},
 			options: {
 				auto: "Auto",
@@ -368,7 +360,7 @@ export const en: ITranslations = {
 			},
 			editDialog: {
 				title: (name: string) => `Edit ${name}`,
-				editTooltip: "Edit board",
+				triggerLabel: "Edit",
 				nameLabel: "Name",
 				namePlaceholder: "e.g. In progress",
 				descLabel: "Description",
@@ -382,24 +374,24 @@ export const en: ITranslations = {
 				saveBtn: "Save changes",
 			},
 			clearDialog: {
-				destructiveLabel: "Destructive action",
-				title: (name: string) => `Clear all items from ${name}?`,
-				body: "Every item on this board will be permanently deleted. This action cannot be undone.",
-				countWillBeErased: (n: number) =>
-					`${n} ${n === 1 ? "item" : "items"} will be permanently erased`,
-				noUndo: "No trash, no undo, no history. Once gone, they're gone.",
+				actionLabel: "Move to archive",
+				title: (name: string) => `Archive all items from ${name}?`,
+				body: "Every item on this board will be moved to the workspace archive. The board itself stays.",
+				countWillBeArchived: (n: number) =>
+					`${n} ${n === 1 ? "item" : "items"} will be moved to the archive`,
+				restoreHint:
+					"You can restore archived items to a board, or delete them for good, on the Archive page.",
 				confirmPrompt: "Type",
-				confirmWord: "Clear board",
+				confirmWord: "Archive items",
 				confirmSuffix: "to confirm",
-				confirmHint:
-					"This confirms you understand this action is irreversible.",
+				confirmHint: "This keeps a board from being emptied by accident.",
 				shortcutConfirm: "to confirm",
 				shortcutCancel: "Cancel",
-				clearBtn: "Clear items",
+				clearBtn: "Archive items",
 				cancelBtn: "Cancel",
 				alreadyEmpty: "Board is already empty",
-				triggerLabel: "Clear all items from board",
-				clearBoardAriaLabel: "Type Clear board to confirm",
+				triggerLabel: "Archive",
+				clearBoardAriaLabel: "Type Archive items to confirm",
 			},
 			deleteDialog: {
 				destructiveLabel: "Destructive action",
@@ -407,37 +399,49 @@ export const en: ITranslations = {
 				body: "This board will be permanently deleted along with all its settings and configuration. This action cannot be undone.",
 				bulletRemoved: "The board will be permanently removed.",
 				requireEmpty:
-					"Only empty boards can be deleted. Items must be cleared first.",
+					"Only empty boards can be deleted. Archive the items first.",
 				deleteBtn: "Delete board",
 				cancelBtn: "Cancel",
-				requireEmptyTooltip: "Clear all items before deleting this board",
-				deleteTooltip: "Delete board",
+				requireEmptyTooltip: "Archive all items before deleting this board",
+				triggerLabel: "Delete",
 			},
-			table: {
-				heading: "Your Boards",
-				subheading: "Boards in this workspace, in display order left to right.",
-				loadingBoards: "Loading boards…",
-				colNum: "#",
-				colName: "Board",
-				colDesc: "Description",
-				colColor: "Colour",
-				colItems: "Items",
-				colActions: "Actions",
-				moveUp: "Move up",
-				moveDown: "Move down",
+			layout: {
+				heading: "Layout",
+				subheading: "Drag the boards into the order you want them shown in.",
+				reorderBoard: (name: string) => `Reorder ${name}`,
+				dragInstructions:
+					"Press the space bar to pick up the board. Move it with the arrow keys, press the space bar again to drop it, or Escape to cancel.",
+				phoneNote:
+					"This is how the boards look on a computer. Phones always show one board per row.",
+				ownerOnlyHint: "Only the workspace owner can change these settings.",
+				viewHeading: "Your view",
+				viewSubheading:
+					"Only you see these choices, and only in this workspace.",
+				example: {
+					name: "Example item",
+					otherName: "Another example",
+					description: "With a description",
+				},
+			},
+			actions: {
+				heading: "Board actions",
+				searchPlaceholder: "Search name, description or colour",
+				clearSearch: "Clear search",
+				noMatches: "No boards match your search.",
 			},
 			toasts: {
 				updated: "Board updated.",
 				updatedDesc: "Changes saved.",
-				cleared: "Board cleared.",
-				clearedDesc: (n: number) => `Removed ${n} items from the board.`,
+				cleared: "Items archived.",
+				clearedDesc: (n: number) =>
+					`Moved ${n} ${n === 1 ? "item" : "items"} to the archive.`,
 				deleted: "Board deleted.",
 				deletedDesc: (name: string) => `Removed “${name}”.`,
 				moved: "Board moved.",
 				movedDesc: "Order updated.",
 				createFailed: "Failed to create board",
 				updateFailed: "Failed to update board",
-				clearFailed: "Failed to clear board",
+				clearFailed: "Failed to archive items",
 				deleteFailed: "Failed to delete board",
 				moveFailed: "Failed to move board",
 				tryAgain: "Please try again.",
@@ -1102,13 +1106,9 @@ export const en: ITranslations = {
 		searchNoMatchesHeading: "No matching items",
 		searchNoMatchesBody: "Try a different search term",
 		itemSearchPlaceholder: "Search items…",
-		searchItemsEnterAria: "Search items",
-		searchItemsExitAria: "Close item search",
+		clearItemSearch: "Clear search",
 		focusBoardAria: "Show only this board",
 		exitFocusBoardAria: "Show all boards",
-		searchPanelDragPausedHint:
-			"Search is open in this column — drag-and-drop is paused here until you close search.",
-		searchBlocksDropBadge: "Search",
 		itemCountBadgeTitle: "Item count",
 		addNewItemButtonAria: "Add new item",
 	},

@@ -4,7 +4,6 @@ import {
 	History,
 	KeyRound,
 	LayoutDashboard,
-	LayoutGrid,
 	SlidersHorizontal,
 	Sparkles,
 	Tags,
@@ -22,7 +21,6 @@ import type { SettingsTabId } from "@/components/settings/settingsTabIds";
 import { SETTINGS_TAB_IDS } from "@/components/settings/settingsTabIds";
 import { ActivityLogTab } from "@/components/settings/workspace-specific/activity-log/ActivityLogTab";
 import { WorkspaceAiUsageTab } from "@/components/settings/workspace-specific/ai-usage/WorkspaceAiUsageTab";
-import { BoardLayoutTab } from "@/components/settings/workspace-specific/board-layout/BoardLayoutTab";
 import { CategoriesSettingsTab } from "@/components/settings/workspace-specific/categories/CategoriesSettingsTab";
 import { ManageBoards } from "@/components/settings/workspace-specific/manage-boards/ManageBoards";
 import { MembersSettingsTab } from "@/components/settings/workspace-specific/members/MembersSettingsTab";
@@ -51,11 +49,6 @@ export const SETTINGS_TABS: Record<SettingsTabId, SettingsTab> = {
 		icon: Columns3,
 		label: "manageBoards",
 	},
-	"board-layout": {
-		id: "board-layout",
-		icon: LayoutGrid,
-		label: "boardLayout",
-	},
 	members: { id: "members", icon: Users, label: "members" },
 	"activity-log": {
 		id: "activity-log",
@@ -78,7 +71,6 @@ export const TAB_CONTENT: Record<SettingsTabId, ComponentType> = {
 	workspace: WorkspaceSettingsTab,
 	preferences: PreferencesSettingsTab,
 	"manage-boards": ManageBoards,
-	"board-layout": BoardLayoutTab,
 	"ai-usage": AiUsageSettingsTab,
 	"workspace-ai-usage": WorkspaceAiUsageTab,
 	members: MembersSettingsTab,
@@ -105,7 +97,6 @@ export const GLOBAL_SETTINGS_NAV: Array<NavItem> = [
 export const WORKSPACE_SETTINGS_NAV: Array<NavItem> = [
 	{ type: "group", label: "groupBoards" },
 	{ type: "tab", tab: "manage-boards" },
-	{ type: "tab", tab: "board-layout" },
 	{ type: "tab", tab: "categories" },
 	{ type: "group", label: "groupCollaboration" },
 	{ type: "tab", tab: "members" },
@@ -128,6 +119,7 @@ const RENAMED_TABS: Partial<Record<string, SettingsTabId>> = {
 	accessibility: "preferences",
 	"workspace-access": "members",
 	"workspace-invites": "members",
+	"board-layout": "manage-boards",
 };
 
 function readLastSettingsTab(): SettingsTabId {

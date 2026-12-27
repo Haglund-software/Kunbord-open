@@ -1,4 +1,5 @@
 using backend.Data;
+using backend.Jobs;
 using backend.Services;
 using backend.Startup;
 using backend.Tests.Integration.Auth;
@@ -90,6 +91,8 @@ public class KunbordWebApplicationFactory : WebApplicationFactory<Program>
             services.AddSingleton<IAuthEmailSender, FakeAuthEmailSender>();
             services.RemoveAll<ICallNeonAi>();
             services.AddSingleton<ICallNeonAi, FakeNeonAi>();
+            // No timed job runs behind a test's back. A test of one runs it itself.
+            services.RemoveAll<TimedJob>();
             // Tests use each DbContext from one thread, so the EF thread-safety check is pure overhead here.
             // Production keeps the check.
             services.ConfigureDbContext<DataContext>(options => options.EnableThreadSafetyChecks(false));

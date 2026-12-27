@@ -20,7 +20,7 @@ Fixes go into `main` and the next release. Older releases don't get fixes, so up
 
 ## In scope
 
-The code in this repository: the backend, the frontend, the retention jobs, and the default `docker-compose.yml` and
+The code in this repository: the backend, the frontend, and the default `docker-compose.yml` and
 `caddy/Caddyfile`.
 
 Not in scope:

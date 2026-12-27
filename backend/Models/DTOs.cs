@@ -70,24 +70,26 @@ public class UserPreferencesDto
 
     public bool AnimationsEnabled { get; set; } = true;
 
-    public bool ShowItemCount { get; set; } = true;
-
-    public bool ShowBoardDescriptions { get; set; } = true;
-
-    public bool StripedBoards { get; set; } = true;
-
-    public bool EnableBoardTableView { get; set; } = false;
-
     public static UserPreferencesDto FromEntity(UserPreferences entity) => new()
     {
         Locale = entity.Locale,
         Theme = entity.Theme,
         AnimationsEnabled = entity.AnimationsEnabled,
-        ShowItemCount = entity.ShowItemCount,
-        ShowBoardDescriptions = entity.ShowBoardDescriptions,
-        StripedBoards = entity.StripedBoards,
-        EnableBoardTableView = entity.EnableBoardTableView,
     };
+}
+
+/// <summary>The caller's own view of one workspace's boards (see <see cref="UserWorkspaceSettings"/>).</summary>
+public sealed record UserWorkspaceSettingsDto(
+    bool ShowItemCount,
+    bool ShowBoardDescriptions,
+    bool StripedBoards,
+    bool ShowBoardTableSwitch)
+{
+    public static UserWorkspaceSettingsDto FromEntity(UserWorkspaceSettings entity) => new(
+        entity.ShowItemCount,
+        entity.ShowBoardDescriptions,
+        entity.StripedBoards,
+        entity.ShowBoardTableSwitch);
 }
 
 public class UserInfoDto

@@ -16,7 +16,7 @@ partial class DataContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261224220121_EncryptEmails";
+    public override string LastMigrationId => "20261227102901_DropGlobalBoardChoices";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -510,6 +510,19 @@ partial class DataContextModelSnapshot : ModelSnapshot
                 b.ToTable("Items");
             });
 
+        modelBuilder.Entity("backend.Models.JobRun", b =>
+            {
+                b.Property<string>("Name")
+                    .HasColumnType("text");
+
+                b.Property<DateTime>("StartedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.HasKey("Name");
+
+                b.ToTable("JobRuns");
+            });
+
         modelBuilder.Entity("backend.Models.Notification", b =>
             {
                 b.Property<Guid>("Id")
@@ -667,11 +680,6 @@ partial class DataContextModelSnapshot : ModelSnapshot
                     .HasColumnType("boolean")
                     .HasDefaultValue(true);
 
-                b.Property<bool>("EnableBoardTableView")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("boolean")
-                    .HasDefaultValue(false);
-
                 b.Property<int>("Locale")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("integer")
@@ -679,21 +687,6 @@ partial class DataContextModelSnapshot : ModelSnapshot
 
                 b.Property<Guid>("OwnerId")
                     .HasColumnType("uuid");
-
-                b.Property<bool>("ShowBoardDescriptions")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("boolean")
-                    .HasDefaultValue(true);
-
-                b.Property<bool>("ShowItemCount")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("boolean")
-                    .HasDefaultValue(true);
-
-                b.Property<bool>("StripedBoards")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("boolean")
-                    .HasDefaultValue(true);
 
                 b.Property<int>("Theme")
                     .ValueGeneratedOnAdd()
@@ -706,6 +699,33 @@ partial class DataContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("UserPreferences");
+            });
+
+        modelBuilder.Entity("backend.Models.UserWorkspaceSettings", b =>
+            {
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uuid");
+
+                b.Property<Guid>("WorkspaceId")
+                    .HasColumnType("uuid");
+
+                b.Property<bool>("ShowBoardDescriptions")
+                    .HasColumnType("boolean");
+
+                b.Property<bool>("ShowBoardTableSwitch")
+                    .HasColumnType("boolean");
+
+                b.Property<bool>("ShowItemCount")
+                    .HasColumnType("boolean");
+
+                b.Property<bool>("StripedBoards")
+                    .HasColumnType("boolean");
+
+                b.HasKey("UserId", "WorkspaceId");
+
+                b.HasIndex("WorkspaceId");
+
+                b.ToTable("UserWorkspaceSettings");
             });
 
         modelBuilder.Entity("backend.Models.Workspace", b =>
@@ -1144,6 +1164,21 @@ partial class DataContextModelSnapshot : ModelSnapshot
                 b.HasOne("backend.Models.User", null)
                     .WithOne()
                     .HasForeignKey("backend.Models.UserPreferences", "OwnerId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("backend.Models.UserWorkspaceSettings", b =>
+            {
+                b.HasOne("backend.Models.User", null)
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("backend.Models.Workspace", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

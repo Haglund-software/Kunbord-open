@@ -8,15 +8,17 @@ namespace backend.Startup;
 
 /// <summary>
 /// Set once the warm-up has opened a database connection. Exposed at <c>/api/health/ready</c>
-/// so the platform only routes traffic to a replica that can serve its first request quickly.
+/// so the platform only routes traffic to a replica that can serve its first request quickly. Timed jobs wait for it too.
 /// </summary>
 public sealed class StartupReadiness
 {
-    private volatile bool _isReady;
+    private readonly TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    public bool IsReady => _isReady;
+    public bool IsReady => _ready.Task.IsCompleted;
 
-    public void MarkReady() => _isReady = true;
+    public void MarkReady() => _ready.TrySetResult();
+
+    public Task WaitUntilReadyAsync(CancellationToken ct) => _ready.Task.WaitAsync(ct);
 }
 
 /// <summary>

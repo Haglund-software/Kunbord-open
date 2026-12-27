@@ -57,10 +57,6 @@ public class UserPreferencesEndpoints : KunbordController
                 request.Locale,
                 request.Theme,
                 request.AnimationsEnabled,
-                request.ShowItemCount,
-                request.ShowBoardDescriptions,
-                request.StripedBoards,
-                request.EnableBoardTableView,
                 ct);
             return Ok(updated);
         }
@@ -82,16 +78,6 @@ public class PatchUserPreferencesRequest
 
     public bool? AnimationsEnabled { get; set; }
 
-    public bool? ShowItemCount { get; set; }
-
-    public bool? ShowBoardDescriptions { get; set; }
-
-    public bool? StripedBoards { get; set; }
-
-    public bool? EnableBoardTableView { get; set; }
-
     public bool HasAnyField() =>
-        Locale is not null || Theme is not null || AnimationsEnabled is not null ||
-        ShowItemCount is not null || ShowBoardDescriptions is not null || StripedBoards is not null ||
-        EnableBoardTableView is not null;
+        Locale is not null || Theme is not null || AnimationsEnabled is not null;
 }

@@ -1,14 +1,14 @@
 import { Box, Stack, useBreakpointValue } from "@chakra-ui/react";
 import { DragDropContext, Droppable } from "@hello-pangea/dnd";
 import type { ReactNode } from "react";
-import { KanbanItemClone } from "@/components/item/ItemContainer";
 import { useBoardIds } from "@/lib/hooks/boardsStore";
 import { useBoardSettings } from "./BoardSettings";
 import { BoardSplitterRow } from "./BoardSplitterRow";
 import { AUTO_MAX_BOARDS_PER_ROW, arrangeBoards } from "./boardLayout";
+import { KanbanCardPreview } from "./card/KanbanCardPreview";
 import { KanbanColumn } from "./column/KanbanColumn";
+import { useCardInteraction } from "./state/cardInteraction";
 import {
-	useBoardDropState,
 	useIsItemDragActive,
 	useIsTouchGrab,
 	useItemDragHandlers,
@@ -108,13 +108,13 @@ function BoardDroppable({
 	boardId: string;
 	focus: BoardFocusControl | undefined;
 }) {
-	const { paused } = useBoardDropState(boardId);
+	const interaction = useCardInteraction();
 	const touchGrab = useIsTouchGrab();
 
 	return (
 		<Droppable
 			droppableId={boardId}
-			isDropDisabled={paused}
+			isDropDisabled={interaction !== "drag"}
 			// The dragged card is a separate preview, so it can take the size of
 			// the board under the pointer (see useDragMorph). Not for touch: see
 			// useIsTouchGrab.
@@ -122,7 +122,7 @@ function BoardDroppable({
 				touchGrab
 					? undefined
 					: (provided, snapshot, rubric) => (
-							<KanbanItemClone
+							<KanbanCardPreview
 								provided={provided}
 								snapshot={snapshot}
 								boardId={boardId}

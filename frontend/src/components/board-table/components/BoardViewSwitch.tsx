@@ -7,7 +7,7 @@ import { LocaleAtom } from "@/utils/jotai/Locale";
 import type { BoardViewMode } from "@/utils/jotai/PrivateBoards";
 import { boardViewModeAtom } from "@/utils/jotai/PrivateBoards";
 
-/** In-page Board | Table switch. Only rendered when the user opted in to table view. */
+/** In-page Board | Table switch. Only rendered in a workspace where the user turned it on. */
 export function BoardViewSwitch({ current }: { current: BoardViewMode }) {
 	const locale = useAtomValue(LocaleAtom);
 	const t = translations[locale].common.nav;

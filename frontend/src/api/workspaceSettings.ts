@@ -1,3 +1,4 @@
+import type { UserWorkspaceSettings } from "@/lib/types/userWorkspaceSettings";
 import type { WorkspaceLogsPage } from "@/lib/types/workspaceLogs";
 import type {
 	LogRetentionDays,
@@ -21,6 +22,20 @@ export const updateWorkspacePreferences = (
 			json: preferences,
 		})
 		.json<WorkspaceSettings>();
+
+/** The signed-in user's own settings for one workspace. */
+export const getUserWorkspaceSettings = (workspaceId: string) =>
+	api
+		.get(`api/userworkspacesettings/${workspaceId}`)
+		.json<UserWorkspaceSettings>();
+
+export const updateUserWorkspaceSettings = (
+	settings: Partial<UserWorkspaceSettings>,
+	workspaceId: string,
+) =>
+	api
+		.patch(`api/userworkspacesettings/${workspaceId}`, { json: settings })
+		.json<UserWorkspaceSettings>();
 
 export const updateLogRetention = (
 	logRetentionDays: LogRetentionDays,

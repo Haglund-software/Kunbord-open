@@ -565,11 +565,9 @@ function WorkspaceCountRow({ label, value }: { label: string; value: string }) {
 
 const WorkspaceCard = ({
 	workspace,
-	showItemCount,
 	isOnlyWorkspace,
 }: {
 	workspace: Workspace;
-	showItemCount: boolean;
 	isOnlyWorkspace: boolean;
 }) => {
 	const locale = useAtom(LocaleAtom)[0];
@@ -652,16 +650,14 @@ const WorkspaceCard = ({
 						</Text>
 					)}
 				</VStack>
-				{showItemCount && (
-					<HStack w={"full"} mt={"4"} pt={"4"}>
-						<WorkspaceCountRow
-							label={t.table.boards}
-							value={`${workspace.boardCount}`}
-						/>
-						<Separator orientation="vertical" height="4" size={"md"} />
-						<WorkspaceCountRow label={t.table.items} value={itemCountValue} />
-					</HStack>
-				)}
+				<HStack w={"full"} mt={"4"} pt={"4"}>
+					<WorkspaceCountRow
+						label={t.table.boards}
+						value={`${workspace.boardCount}`}
+					/>
+					<Separator orientation="vertical" height="4" size={"md"} />
+					<WorkspaceCountRow label={t.table.items} value={itemCountValue} />
+				</HStack>
 			</Card.Body>
 		</Card.Root>
 	);
@@ -671,10 +667,8 @@ const WorkspaceCard = ({
 
 export function WorkspaceManager({
 	workspaces,
-	showItemCount,
 }: {
 	workspaces: Array<Workspace>;
-	showItemCount: boolean;
 }) {
 	const locale = useAtom(LocaleAtom)[0];
 	const t = translations[locale].settings.workspace.manager;
@@ -687,16 +681,14 @@ export function WorkspaceManager({
 			<Flex gap="2" my="2" placeContent={"space-between"} alignItems={"center"}>
 				<Heading size={{ base: "sm", md: "md" }}>
 					{t.heading}{" "}
-					{showItemCount && (
-						<Badge
-							variant="subtle"
-							colorPalette="gray"
-							size={{ base: "xs", md: "sm" }}
-							fontWeight="medium"
-						>
-							{ownedCount}
-						</Badge>
-					)}
+					<Badge
+						variant="subtle"
+						colorPalette="gray"
+						size={{ base: "xs", md: "sm" }}
+						fontWeight="medium"
+					>
+						{ownedCount}
+					</Badge>
 				</Heading>
 				<NewWorkspaceDialog />
 			</Flex>
@@ -705,7 +697,6 @@ export function WorkspaceManager({
 					<WorkspaceCard
 						key={w.id}
 						workspace={w}
-						showItemCount={showItemCount}
 						isOnlyWorkspace={ownedCount === 1}
 					/>
 				))}

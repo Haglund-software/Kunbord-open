@@ -9,6 +9,9 @@ export const queryKeys = {
 	userWorkspaces: ["userWorkspaces"] as const,
 	workspaceSettings: (workspaceId: Id) =>
 		["workspaceSettings", workspaceId] as const,
+	/** The signed-in user's own settings for the workspace. */
+	userWorkspaceSettings: (workspaceId: Id) =>
+		["userWorkspaceSettings", workspaceId] as const,
 	boards: (workspaceId: Id) => ["boards", workspaceId] as const,
 	/** Boards with item counts, without the items. */
 	boardSummaries: (workspaceId: Id) => ["boardSummaries", workspaceId] as const,

@@ -1,5 +1,10 @@
+using backend.Data;
+using backend.Jobs;
 using backend.Tests.Integration.Auth;
 using backend.Tests.Integration.Infrastructure;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Testcontainers.PostgreSql;
 using Xunit;
 
@@ -47,6 +52,24 @@ public class PostgresIntegrationFixture : IAsyncLifetime
 
     /// <summary>Signs in as a user whose id came from <see cref="TestUsers.Id"/>.</summary>
     public HttpClient CreateClientForUser(Guid userId) => CreateClientForUser(TestUsers.NameOf(userId));
+
+    /// <summary>
+    /// Runs one of the purges the way its job does, or with the periods in <paramref name="options"/>. It deletes from the
+    /// whole database, so the returned number of rows can include those of other tests.
+    /// </summary>
+    public async Task<int> PurgeAsync(
+        Func<RetentionPurge, CancellationToken, Task<int>> run, RetentionOptions? options = null)
+    {
+        using var scope = Factory.Services.CreateScope();
+        var services = scope.ServiceProvider;
+        var purge = options is null
+            ? services.GetRequiredService<RetentionPurge>()
+            : new RetentionPurge(
+                services.GetRequiredService<DataContext>(),
+                Options.Create(options),
+                NullLogger<RetentionPurge>.Instance);
+        return await run(purge, TestContext.Current.CancellationToken);
+    }
 
     public async ValueTask DisposeAsync()
     {

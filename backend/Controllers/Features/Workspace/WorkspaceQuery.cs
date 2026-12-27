@@ -59,7 +59,7 @@ public sealed class WorkspaceQuery(
     /// </summary>
     public async Task InvalidateWorkspaceListsForMembersAsync(Guid workspaceId, CancellationToken ct = default)
     {
-        var memberIds = await _db.GetWorkspaceMemberUserIdsAsync(workspaceId, ct);
+        var memberIds = await GetCurrentMemberIdsAsync(workspaceId, ct);
 
         await Task.WhenAll(memberIds.Select(userId => InvalidateWorkspacesAsync(userId, ct)));
     }
@@ -105,11 +105,24 @@ public sealed class WorkspaceQuery(
             .ToList();
     }
 
-    public async Task<IReadOnlySet<Guid>> GetWorkspaceMemberIdsAsync(Guid workspaceId, CancellationToken ct = default)
+    /// <summary>
+    /// The people a response about this workspace may show: its current members, or null in a private workspace, which shows
+    /// no people. Cached.
+    /// </summary>
+    public async Task<IReadOnlySet<Guid>?> GetVisibleMemberIdsAsync(WorkspaceMember member, CancellationToken ct = default)
     {
-        var accessList = await GetWorkspaceAccessListAsync(workspaceId, ct);
+        if (!member.IsShared) return null;
+
+        var accessList = await GetWorkspaceAccessListAsync(member.WorkspaceId, ct);
         return accessList.Select(a => a.UserId).ToHashSet();
     }
+
+    /// <summary>
+    /// Everyone in the workspace, the owner too. Not cached: this is for telling people about a change or evicting what is
+    /// cached for them, where an outdated list would miss someone.
+    /// </summary>
+    public Task<List<Guid>> GetCurrentMemberIdsAsync(Guid workspaceId, CancellationToken ct = default) =>
+        _db.FetchMemberIdsFromDbAsync(workspaceId, ct);
 
     public Task InvalidateWorkspaceAccessAsync(Guid workspaceId, CancellationToken ct = default) =>
         cache.RemoveAsync(WorkspaceAccessKey(workspaceId), token: ct).AsTask();
@@ -258,7 +271,7 @@ public sealed class WorkspaceQuery(
                 .Select(wa => new { wa.WorkspaceId, wa.EmailInterval })
                 .ToDictionaryAsync(wa => wa.WorkspaceId, wa => wa.EmailInterval, ct);
 
-        public async Task<List<Guid>> GetWorkspaceMemberUserIdsAsync(Guid workspaceId, CancellationToken ct) =>
+        public async Task<List<Guid>> FetchMemberIdsFromDbAsync(Guid workspaceId, CancellationToken ct) =>
             await context.WorkspaceAccesses
                 .AsNoTracking()
                 .Where(wa => wa.WorkspaceId == workspaceId)

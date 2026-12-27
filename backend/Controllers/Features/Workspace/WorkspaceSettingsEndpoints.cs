@@ -230,11 +230,7 @@ public class WorkspaceSettingsEndpoints : WorkspaceScopedController
             _ => NotificationKind.WorkspaceLogRetentionChanged,
         };
 
-        var recipients = await _context.WorkspaceAccesses
-            .AsNoTracking()
-            .Where(wa => wa.WorkspaceId == actor.WorkspaceId)
-            .Select(wa => wa.UserId)
-            .ToListAsync(ct);
+        var recipients = await _workspaceQuery.GetCurrentMemberIdsAsync(actor.WorkspaceId, ct);
 
         var encryptedName = await _context.Workspaces
             .AsNoTracking()

@@ -444,11 +444,7 @@ public class WorkspaceEndpoints : WorkspaceScopedController
                 return Conflict(new { error = "Cannot delete the last workspace for a user." });
             }
 
-            var memberIds = await _context.WorkspaceAccesses
-                .AsNoTracking()
-                .Where(wa => wa.WorkspaceId == id)
-                .Select(wa => wa.UserId)
-                .ToListAsync(ct);
+            var memberIds = await _workspaceQuery.GetCurrentMemberIdsAsync(id, ct);
 
             await _context.Workspaces
                 .Where(w => w.Id == id && w.OwnerId == userId)

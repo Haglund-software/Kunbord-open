@@ -226,9 +226,7 @@ public class BoardEndpoints : WorkspaceScopedController
         if (!auth.Succeeded) return Reject(auth);
 
         // Private workspaces show no assignees; shared ones hide former members' ids.
-        var memberIds = auth.Member!.IsShared
-            ? await _workspaceQuery.GetWorkspaceMemberIdsAsync(workspaceId, ct)
-            : null;
+        var memberIds = await _workspaceQuery.GetVisibleMemberIdsAsync(auth.Member, ct);
         var safeWorkspaceId = workspaceId;
 
         var dataKey = await _workspaceQuery.GetWorkspaceDataKeyAsync(safeWorkspaceId, ct);

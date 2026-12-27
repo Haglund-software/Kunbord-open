@@ -393,7 +393,8 @@ public sealed class WorkspaceQuery(
                     return EnsureDefaultWorkspaceResult.AlreadyExisted;
                 }
 
-                await AddDefaultWorkspaceEntitiesAsync(userId, ct);
+                // The name must match boardTemplates.setup.defaultWorkspaceName in the frontend english.ts.
+                context.Workspaces.Add(WorkspaceFactory.Create(crypto, userId, "Standard Workspace"));
                 await context.SaveChangesAsync(ct);
                 await transaction.CommitAsync(CancellationToken.None);
                 return EnsureDefaultWorkspaceResult.Created;
@@ -425,32 +426,5 @@ public sealed class WorkspaceQuery(
 
         private async Task<bool> UserHasWorkspaceAsync(Guid userId, CancellationToken ct) =>
             await context.Workspaces.AnyAsync(w => w.OwnerId == userId, ct);
-
-        private async Task AddDefaultWorkspaceEntitiesAsync(Guid userId, CancellationToken ct)
-        {
-            var workspaceId = Guid.CreateVersion7();
-            var dataKey = crypto.CreateDataKey();
-
-            await context.Workspaces.AddAsync(new Workspace
-            {
-                Id = workspaceId,
-                OwnerId = userId,
-                // Must match boardTemplates.setup.defaultWorkspaceName in the frontend english.ts.
-                Name = crypto.Encrypt("Standard Workspace", dataKey),
-                DataKey = dataKey,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow,
-            }, ct);
-            context.WorkspaceAccesses.Add(WorkspaceOwnerAccess.CreateOwnerRow(userId, workspaceId));
-
-            await context.WorkspaceSettings.AddAsync(new WorkspaceSettings
-            {
-                Id = Guid.CreateVersion7(),
-                WorkspaceId = workspaceId,
-                Preferences = new WorkspacePreferences(),
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow,
-            }, ct);
-        }
     }
 }

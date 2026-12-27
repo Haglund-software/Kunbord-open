@@ -90,7 +90,8 @@ public class WorkspaceEncryptionTests(PostgresIntegrationFixture fixture)
         var ct = TestContext.Current.CancellationToken;
         using var scope = fixture.Factory.Services.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<DataContext>();
-        context.Workspaces.Add(NewWorkspace(await fixture.CreateAccountAsync("user_encryption_seed"), new byte[length]));
+        var crypto = scope.ServiceProvider.GetRequiredService<ICryptoService>();
+        context.Workspaces.Add(await NewWorkspaceAsync(crypto, new byte[length]));
 
         var ex = await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync(ct));
 
@@ -107,7 +108,7 @@ public class WorkspaceEncryptionTests(PostgresIntegrationFixture fixture)
 
         var unreadableKey = crypto.CreateDataKey();
         unreadableKey[0] = 200;
-        var workspace = NewWorkspace(await fixture.CreateAccountAsync("user_encryption_seed"), unreadableKey);
+        var workspace = await NewWorkspaceAsync(crypto, unreadableKey);
         context.Workspaces.Add(workspace);
         await context.SaveChangesAsync(ct);
 
@@ -176,19 +177,12 @@ public class WorkspaceEncryptionTests(PostgresIntegrationFixture fixture)
 
     private HttpClient NewClient() => fixture.CreateClientForUser($"user_encryption_{Guid.NewGuid():N}");
 
-    private static Models.Workspace NewWorkspace(Guid ownerId, byte[] dataKey)
+    private async Task<Models.Workspace> NewWorkspaceAsync(ICryptoService crypto, byte[] dataKey)
     {
-        var id = Guid.CreateVersion7();
-        return new Models.Workspace
-        {
-            Id = id,
-            OwnerId = ownerId,
-            Name = "seed",
-            DataKey = dataKey,
-            CreatedAt = DateTime.UtcNow,
-            UpdatedAt = DateTime.UtcNow,
-            WorkspaceAccess = [WorkspaceOwnerAccess.CreateOwnerRow(ownerId, id)],
-        };
+        var ownerId = await fixture.CreateAccountAsync("user_encryption_seed");
+        var workspace = WorkspaceFactory.Create(crypto, ownerId, "seed");
+        workspace.DataKey = dataKey;
+        return workspace;
     }
 
     private static async Task<WorkspaceDto> CreateWorkspaceAsync(HttpClient client)

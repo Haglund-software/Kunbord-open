@@ -131,30 +131,8 @@ public class WorkspaceEndpoints : WorkspaceScopedController
                 return BadRequest(new { error = "Workspace publicity is invalid." });
             }
 
-            var workspaceId = Guid.CreateVersion7();
-            var dataKey = _crypto.CreateDataKey();
-            var workspace = new Workspace
-            {
-                Id = workspaceId,
-                OwnerId = userId,
-                Name = _crypto.Encrypt(trimmed, dataKey),
-                Publicity = requestedPublicity,
-                DataKey = dataKey,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow,
-                Settings = new WorkspaceSettings
-                {
-                    Id = Guid.CreateVersion7(),
-                    WorkspaceId = workspaceId,
-                    Preferences = new WorkspacePreferences(),
-                    CreatedAt = DateTime.UtcNow,
-                    UpdatedAt = DateTime.UtcNow,
-                }
-            };
-
-            await _context.Workspaces.AddAsync(workspace, ct);
-            _context.WorkspaceAccesses.Add(WorkspaceOwnerAccess.CreateOwnerRow(userId, workspaceId));
-
+            var workspace = WorkspaceFactory.Create(_crypto, userId, trimmed, requestedPublicity);
+            _context.Workspaces.Add(workspace);
             await _context.SaveChangesAsync(ct);
             // Not tied to the request from here on: the client going away must not leave the old list cached.
             await transaction.CommitAsync(CancellationToken.None);

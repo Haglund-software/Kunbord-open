@@ -283,8 +283,8 @@ allows no more than one. No role opens other people's workspaces.
   constraint refuses `Owner` there. `WorkspaceRules.EffectivePermission` compares with `OwnerId` and gives the permission
   that authorization and the API use, so never return or compare the stored one directly.
 - The owner's row can't be removed while they own the workspace, and only a member can become the owner: `(OwnerId, Id)`
-  refers to that row (`Data/WorkspaceOwnerConstraint.cs`). It is checked at commit, so save a new workspace and its
-  owner's row (`WorkspaceOwnerAccess.CreateOwnerRow`) in one transaction.
+  refers to that row (`Data/WorkspaceOwnerConstraint.cs`). Create a workspace with `WorkspaceFactory.Create`, which gives
+  it that row and its settings.
 - What someone chose or was given in one workspace belongs to their row and goes with it when they leave: how often they
   get emails (on the row itself), their board settings (`UserWorkspaceSettings`) and their AI limit
   (`AiTokenAllocations`).

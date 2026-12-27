@@ -289,8 +289,29 @@ public class WorkspaceInviteFlowTests(PostgresIntegrationFixture fixture)
         await makingPrivate.WaitUntilItBlocksAsync(join);
         await makingPrivate.CommitAsync();
 
-        Assert.Equal(HttpStatusCode.Conflict, (await join).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await join).StatusCode);
         Assert.False(await HasAccessRowAsync(workspace.Id, joinerId, ct));
+    }
+
+    /// <summary>The join locks the workspace row, so any change to that row aborts it once. It must then start over.</summary>
+    [Fact]
+    public async Task JoinWorkspace_WhileItIsRenamed_Succeeds()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var ownerClient = CreateOwnerClient();
+        var workspace = await CreateSharedWorkspaceAsync(ownerClient);
+        var invite = await CreateInviteAsync(ownerClient, workspace.Id);
+        var joinerId = NewJoinerId();
+        using var joinerClient = fixture.CreateClientForUser(joinerId);
+        await using var renaming = await fixture.HoldTransactionAsync(
+            """UPDATE "Workspaces" SET "UpdatedAt" = now() WHERE "Id" = $1""", workspace.Id);
+
+        var join = JoinAsync(joinerClient, invite);
+        await renaming.WaitUntilItBlocksAsync(join);
+        await renaming.CommitAsync();
+
+        Assert.Equal(HttpStatusCode.Created, (await join).StatusCode);
+        Assert.True(await HasAccessRowAsync(workspace.Id, joinerId, ct));
     }
 
     [Fact]

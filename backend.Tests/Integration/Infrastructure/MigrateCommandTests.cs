@@ -172,7 +172,7 @@ public class MigrateCommandTests(PostgresIntegrationFixture fixture)
 
         async Task<Guid> AddSharedWorkspaceAsync(Guid ownerId, params Guid[] members)
         {
-            var id = await AddWorkspaceAsync(scope.ServiceProvider, ownerId);
+            var id = await AddWorkspaceAsync(scope.ServiceProvider, ownerId, publicity: 1);
             foreach (var userId in members)
             {
                 var permission = (int)(userId == ownerId ? WorkspacePermission.Owner : WorkspacePermission.Read);
@@ -225,6 +225,7 @@ public class MigrateCommandTests(PostgresIntegrationFixture fixture)
 
         var owner = await AddUserAsync(scope.ServiceProvider, "owner");
         var member = await AddUserAsync(scope.ServiceProvider, "member");
+        var oddMember = await AddUserAsync(scope.ServiceProvider, "odd");
         var gone = Guid.NewGuid();
         await AddRolesAsync(owner, InstanceRoles.MemberId, InstanceRoles.OwnerId, InstanceRoles.AdminId);
         await AddRolesAsync(member, InstanceRoles.MemberId, InstanceRoles.AdminId);
@@ -232,7 +233,7 @@ public class MigrateCommandTests(PostgresIntegrationFixture fixture)
         var workspace = await AddWorkspaceAsync(scope.ServiceProvider, owner, publicity: 1);
         var oddWorkspace = await AddWorkspaceAsync(scope.ServiceProvider, owner, publicity: 9);
         await AddAccessAsync(workspace, member, permission: 2, emailInterval: 24);
-        await AddAccessAsync(oddWorkspace, member, permission: 42, emailInterval: 5);
+        await AddAccessAsync(workspace, oddMember, permission: 42, emailInterval: 5);
         await AddAccessAsync(workspace, gone, permission: 1, emailInterval: 0);
         var invite = await AddInviteAsync(owner, permission: 42);
         await AddInviteAsync(gone, permission: 0);
@@ -282,7 +283,7 @@ public class MigrateCommandTests(PostgresIntegrationFixture fixture)
         var access = accesses[(workspace, member)];
         Assert.Equal((2, 24), ((int)access.Permission, (int)access.EmailInterval));
         Assert.NotNull(access.LastNotificationEmailAt);
-        var oddAccess = accesses[(oddWorkspace, member)];
+        var oddAccess = accesses[(workspace, oddMember)];
         Assert.Equal((WorkspacePermission.Read, 0), (oddAccess.Permission, (int)oddAccess.EmailInterval));
         Assert.Null(oddAccess.LastNotificationEmailAt);
 
@@ -412,6 +413,7 @@ public class MigrateCommandTests(PostgresIntegrationFixture fixture)
         var ownerInvite = await AddInviteAsync(permission: 4);
         var editInvite = await AddInviteAsync(permission: 1);
         await AddSettingsAsync(owner, personal);
+        await AddSettingsAsync(member, personal);
         await AddSettingsAsync(owner, odd);
         await AddSettingsAsync(member, normal);
         // Not a member there.
@@ -419,12 +421,12 @@ public class MigrateCommandTests(PostgresIntegrationFixture fixture)
 
         Assert.Equal(0, await MigrateCommand.RunAsync(services, NullLogger.Instance, ct));
 
-        // The new rows date from the workspace's creation. The others keep everything but a wrong permission.
+        // The new rows date from the workspace's creation. The others keep everything but a wrong permission, except the row
+        // left in the private workspace, which is gone.
         Assert.Equal(
             new Dictionary<(Guid, Guid), (WorkspacePermission, DateTime, int)>
             {
                 [(personal, owner)] = (WorkspacePermission.Admin, created, 0),
-                [(personal, member)] = (WorkspacePermission.Edit, joined, 0),
                 [(odd, owner)] = (WorkspacePermission.Admin, joined, 24),
                 [(odd, member)] = (WorkspacePermission.Admin, joined, 0),
                 [(normal, owner)] = (WorkspacePermission.Admin, joined, 6),

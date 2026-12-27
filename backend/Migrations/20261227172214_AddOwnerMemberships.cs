@@ -31,7 +31,15 @@ public partial class _20261227172214_AddOwnerMemberships : Migration
             -- Read is the only level a link gives.
             UPDATE "WorkspaceInvites" SET "DefaultPermission" = 0 WHERE "DefaultPermission" = 4;
 
-            -- After the owners' rows, so the owners keep theirs.
+            -- Up to 0.2.0, someone could join at the moment a workspace was made private and keep a row there. It showed them
+            -- the workspace in their list, and would let them in if it was shared again. A workspace whose owner is gone keeps
+            -- its members: nobody else is left to use it. 0 is Private.
+            DELETE FROM "WorkspaceAccesses" a
+            USING "Workspaces" w
+            JOIN "AspNetUsers" u ON u."Id" = w."OwnerId"
+            WHERE w."Id" = a."WorkspaceId" AND w."Publicity" = 0 AND a."UserId" <> w."OwnerId";
+
+            -- After the changes above: the owners keep their settings, and those without a row lose them.
             DELETE FROM "UserWorkspaceSettings" s
             WHERE NOT EXISTS (
               SELECT FROM "WorkspaceAccesses" a WHERE a."UserId" = s."UserId" AND a."WorkspaceId" = s."WorkspaceId");

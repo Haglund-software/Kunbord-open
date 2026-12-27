@@ -107,28 +107,6 @@ public class WorkspaceMembershipTests(PostgresIntegrationFixture fixture)
         }
     }
 
-    /// <summary>Up to 0.2.0, joining at the moment the workspace was made private could leave such a row.</summary>
-    [Fact]
-    public async Task ARowLeftInAPrivateWorkspace_DoesNotLetThePersonInWhenItIsShared()
-    {
-        var (ownerId, owner) = NewUser("owner");
-        using var _ = owner;
-        var workspaceId = await CreateWorkspaceAsync(owner, WorkspacePublicity.Private);
-        var leftoverId = await fixture.CreateAccountAsync("user_membership_leftover");
-        using var leftover = fixture.CreateClientForUser(leftoverId);
-        await ExecuteAsync($"""
-            INSERT INTO "WorkspaceAccesses" ("UserId", "WorkspaceId", "Permission", "EmailInterval")
-            VALUES ({leftoverId}, {workspaceId}, 3, 0)
-            """);
-        Assert.Empty(await MemberPermissionsAsync(owner, workspaceId));
-
-        await SetPublicityAsync(owner, workspaceId, WorkspacePublicity.Shared);
-
-        Assert.Equal(ownerId, Assert.Single(await AccessRowsAsync(workspaceId)).UserId);
-        Assert.Equal(new Dictionary<Guid, string> { [ownerId] = "owner" }, await MemberPermissionsAsync(owner, workspaceId));
-        Assert.Equal(HttpStatusCode.NotFound, (await leftover.GetAsync($"/api/board?workspaceId={workspaceId}", Ct)).StatusCode);
-    }
-
     [Theory]
     [InlineData(WorkspacePublicity.Private)]
     [InlineData(WorkspacePublicity.Shared)]

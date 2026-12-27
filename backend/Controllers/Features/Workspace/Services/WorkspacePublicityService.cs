@@ -136,14 +136,6 @@ public class WorkspacePublicityService(DataContext context) : IWorkspacePublicit
                     .SetProperty(x => x.LogRetentionDays, (short)0)
                     .SetProperty(x => x.UpdatedAt, now), ct);
         }
-        else
-        {
-            // Up to 0.2.0, someone could join at the moment the workspace was made private and keep a row there. It gave
-            // them nothing while the workspace was private, and must not let them in now.
-            await context.WorkspaceAccesses
-                .Where(wa => wa.WorkspaceId == workspaceId && wa.UserId != ownerId)
-                .ExecuteDeleteAsync(ct);
-        }
 
         await transaction.CommitAsync(ct);
         return new PublicityChange.Changed(target);

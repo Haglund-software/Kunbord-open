@@ -1,4 +1,3 @@
-using System.Data;
 using System.Security.Cryptography;
 using System.Text.Json;
 using backend.Authorization;
@@ -114,11 +113,11 @@ public sealed class UserQuery(
     // ---- Account removal ----
 
     /// <summary>
-    /// Removes everything tied to a deleted account in one transaction, so a failure leaves nothing
-    /// half-deleted and a retry simply runs again: owned workspaces (cascading to their content,
-    /// members and invites), memberships in other workspaces, invite links the user created, assignments
-    /// and "archived by" marks on other owners' items, the user's id on activity-log entries and on AI usage in
-    /// other owners' pools, preferences, and last the user row itself (with its profile and sign-in data).
+    /// Deletes an account and everything tied to it in one transaction, so a failure leaves nothing half-deleted and a
+    /// retry simply runs again. The foreign keys to the user row (see <see cref="DataContext"/>) do most of it: they
+    /// delete the user's memberships, invite links, notifications, preferences and sign-in data, and clear their id from
+    /// other people's items, archives, notifications and activity logs. What they can't do happens here first: owned
+    /// workspaces, the ids inside encrypted log entries, and AI usage in other owners' pools.
     /// Cache invalidation and realtime notifications are left to the caller, after commit.
     /// </summary>
     public Task<DeletedUserAccountResult> DeleteUserAccountAsync(Guid userId, CancellationToken ct = default) =>
@@ -310,10 +309,15 @@ public sealed class UserQuery(
 
         public async Task<DeletedUserAccountResult> DeleteUserAccountAsync(Guid userId, CancellationToken ct)
         {
-            await using var transaction = await context.Database.BeginTransactionAsync(
-                IsolationLevel.Serializable, ct);
+            await using var transaction = await context.Database.BeginTransactionAsync(ct);
             try
             {
+                // Everything that adds a reference to the account waits for this lock and then fails, so what is read
+                // below stays complete. Read Committed, to see what was added while waiting for the lock: Serializable
+                // would abort the deletion instead.
+                await context.Database.ExecuteSqlAsync(
+                    $"SELECT 1 FROM \"AspNetUsers\" WHERE \"Id\" = {userId} FOR UPDATE", ct);
+
                 var ownedWorkspaceIds = await context.Workspaces
                     .Where(w => w.OwnerId == userId)
                     .Select(w => w.Id)
@@ -350,25 +354,9 @@ public sealed class UserQuery(
                     .Select(a => a.Archive.WorkspaceId)
                     .ToListAsync(ct));
 
-                await context.Items
-                    .Where(i => i.AssigneeUserId == userId)
-                    .ExecuteUpdateAsync(s => s.SetProperty(i => i.AssigneeUserId, (Guid?)null), ct);
-                await context.ArchivedItems
-                    .Where(a => a.AssigneeUserId == userId)
-                    .ExecuteUpdateAsync(s => s.SetProperty(a => a.AssigneeUserId, (Guid?)null), ct);
-                await context.ArchivedItems
-                    .Where(a => a.ArchivedByUserId == userId)
-                    .ExecuteUpdateAsync(s => s.SetProperty(a => a.ArchivedByUserId, (Guid?)null), ct);
-
-                // Activity-log entries in other owners' workspaces stay, but anonymous. Owned workspaces' logs go
-                // with the workspace (cascade). Assignee changes first: finding them relies on the ids cleared next.
+                // Activity-log entries in other owners' workspaces stay, but anonymous. Before the user row goes: finding
+                // the encrypted ones relies on the ids that clears.
                 await EraseLoggedAssigneeAsync(userId, otherWorkspaceIds, ct);
-                await context.WorkspaceLogs
-                    .Where(l => l.ActorUserId == userId)
-                    .ExecuteUpdateAsync(s => s.SetProperty(l => l.ActorUserId, (Guid?)null), ct);
-                await context.WorkspaceLogs
-                    .Where(l => l.SubjectUserId == userId)
-                    .ExecuteUpdateAsync(s => s.SetProperty(l => l.SubjectUserId, (Guid?)null), ct);
 
                 // AI tokens the user drew from other owners' pools move to that owner's anonymous row for the
                 // workspace and month, so the owner's total (and quota) stays the same and the user's id goes. Rows
@@ -391,29 +379,11 @@ public sealed class UserQuery(
                       "UpdatedAt" = GREATEST("AiUsageCounters"."UpdatedAt", EXCLUDED."UpdatedAt")
                     """, ct);
 
-                // The user's own inbox goes; their id on other people's notifications is erased.
-                await context.Notifications
-                    .Where(n => n.OwnerId == userId)
-                    .ExecuteDeleteAsync(ct);
-                await context.Notifications
-                    .Where(n => n.ActorUserId == userId)
-                    .ExecuteUpdateAsync(s => s.SetProperty(n => n.ActorUserId, (Guid?)null), ct);
-
-                await context.WorkspaceInvites
-                    .Where(i => i.OwnerId == userId)
-                    .ExecuteDeleteAsync(ct);
-                await context.WorkspaceAccesses
-                    .Where(wa => wa.UserId == userId)
-                    .ExecuteDeleteAsync(ct);
                 await context.Workspaces
                     .Where(w => w.OwnerId == userId)
                     .ExecuteDeleteAsync(ct);
 
-                await context.UserPreferences
-                    .Where(p => p.OwnerId == userId)
-                    .ExecuteDeleteAsync(ct);
-                // Takes the profile with it (it is on this row), and cascades to the user's own AI usage rows, their
-                // settings per workspace and the sign-in tables (roles, logins, tokens).
+                // Takes the profile with it (it is on this row). The foreign keys do the rest.
                 await context.Users
                     .Where(u => u.Id == userId)
                     .ExecuteDeleteAsync(ct);

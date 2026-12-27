@@ -241,6 +241,32 @@ public class UserAccountDeletionTests(PostgresIntegrationFixture fixture)
         Assert.Equal("FK_Workspaces_AspNetUsers_OwnerId", error.ConstraintName);
     }
 
+    /// <summary>Another request that is about to mention the account must not make the deletion fail, or be left behind.</summary>
+    [Fact]
+    public async Task WhatIsAddedWhileTheAccountIsBeingDeleted_GoesToo()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var memberId = await fixture.CreateAccountAsync("user_deletion_member");
+        var otherId = await fixture.CreateAccountAsync("user_deletion_other");
+        await using var other = await fixture.HoldTransactionAsync(
+            """
+            INSERT INTO "Notifications" ("Id", "OwnerId", "ActorUserId", "Kind", "Category")
+            VALUES (gen_random_uuid(), $1, $2, 10, 0), (gen_random_uuid(), $2, $1, 10, 0)
+            """,
+            memberId, otherId);
+
+        var deletion = DeleteAccountAsync(memberId);
+        await other.WaitUntilItBlocksAsync(deletion);
+        await other.CommitAsync();
+        await deletion;
+
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<DataContext>();
+        Assert.False(await db.Users.AnyAsync(u => u.Id == memberId, ct));
+        Assert.False(await db.Notifications.AnyAsync(n => n.OwnerId == memberId, ct));
+        Assert.Null((await db.Notifications.AsNoTracking().SingleAsync(n => n.OwnerId == otherId, ct)).ActorUserId);
+    }
+
     [Fact]
     public async Task OwnerDeletesAccount_WithMembers_DeletesWorkspaceAndMembersLoseAccess()
     {

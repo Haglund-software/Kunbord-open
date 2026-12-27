@@ -319,21 +319,18 @@ public sealed class WorkspaceQuery(
             if (!workspaceExists)
                 return [];
 
-            // A left join, because access rows have no foreign key to the user: a missing account shows no name.
             var rows = await (
                 from wa in context.WorkspaceAccesses.AsNoTracking()
                 where wa.WorkspaceId == workspaceId
-                join user in context.Users.AsNoTracking()
-                    on wa.UserId equals user.Id into users
-                from user in users.DefaultIfEmpty()
+                join user in context.Users.AsNoTracking() on wa.UserId equals user.Id
                 select new
                 {
                     wa.UserId,
                     wa.WorkspaceId,
                     wa.Permission,
-                    DisplayName = user == null ? null : user.DisplayName,
-                    DataKey = user == null ? null : user.DataKey,
-                    AvatarColor = user == null ? null : user.AvatarColor,
+                    user.DisplayName,
+                    user.DataKey,
+                    user.AvatarColor,
                 })
                 .ToListAsync(ct);
 
@@ -344,9 +341,7 @@ public sealed class WorkspaceQuery(
                 UserId = row.UserId,
                 WorkspaceId = row.WorkspaceId,
                 Permission = row.Permission,
-                Username = row.DisplayName is null || row.DataKey is null
-                    ? string.Empty
-                    : UserProfileCrypto.DecryptDisplayName(row.DisplayName, row.DataKey, crypto),
+                Username = UserProfileCrypto.DecryptDisplayName(row.DisplayName, row.DataKey, crypto),
                 AvatarColor = row.AvatarColor != null ? ColorDto.FromEntity(row.AvatarColor) : null,
             }).ToList();
         }

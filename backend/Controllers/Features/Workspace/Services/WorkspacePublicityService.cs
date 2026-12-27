@@ -137,7 +137,7 @@ public class WorkspacePublicityService(DataContext context) : IWorkspacePublicit
                     .SetProperty(x => x.UpdatedAt, now), ct);
         }
 
-        await transaction.CommitAsync(ct);
+        await transaction.CommitAsync(CancellationToken.None);
         return new PublicityChange.Changed(target);
     }
 }

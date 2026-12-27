@@ -128,13 +128,14 @@ public class WorkspaceAccessEndpoints : WorkspaceScopedController
                 await _context.SaveChangesAsync(ct);
             }
 
-            await transaction.CommitAsync(ct);
+            await transaction.CommitAsync(CancellationToken.None);
         }
 
         access.Permission = request.Permission;
 
-        await _workspaceQuery.InvalidateWorkspaceAccessAsync(workspaceId, ct);
-        await _workspaceQuery.InvalidateWorkspacesAsync(userId, ct);
+        // Not tied to the request: the client going away must not leave the old permission cached.
+        await _workspaceQuery.InvalidateWorkspaceAccessAsync(workspaceId, CancellationToken.None);
+        await _workspaceQuery.InvalidateWorkspacesAsync(userId, CancellationToken.None);
         await _realtime.NotifyAsync(workspaceId, WorkspaceRealtimeTopic.Access, SignalRConnectionIdToExclude);
 
         return Ok(WorkspaceUtil.ToDto(access, workspace.OwnerId));
@@ -181,14 +182,14 @@ public class WorkspaceAccessEndpoints : WorkspaceScopedController
 
         try
         {
-            await _context.SaveChangesAsync(ct);
+            await _context.SaveChangesAsync(CancellationToken.None);
         }
         catch (DbUpdateConcurrencyException)
         {
             return NotFound(new { error = "Workspace access not found." });
         }
 
-        await OnAccessRemovedAsync(workspace, userId, ct);
+        await OnAccessRemovedAsync(workspace, userId);
 
         return NoContent();
     }
@@ -229,14 +230,14 @@ public class WorkspaceAccessEndpoints : WorkspaceScopedController
 
         try
         {
-            await _context.SaveChangesAsync(ct);
+            await _context.SaveChangesAsync(CancellationToken.None);
         }
         catch (DbUpdateConcurrencyException)
         {
             return NotFound(new { error = "Workspace access not found." });
         }
 
-        await OnAccessRemovedAsync(member, member.UserId, ct);
+        await OnAccessRemovedAsync(member, member.UserId);
 
         return NoContent();
     }
@@ -308,14 +309,18 @@ public class WorkspaceAccessEndpoints : WorkspaceScopedController
         _context.WorkspaceInvites.RemoveRange(openInvites);
     }
 
-    private async Task OnAccessRemovedAsync(WorkspaceMember workspace, Guid userId, CancellationToken ct)
+    /// <summary>
+    /// Runs after the removal is saved. Not tied to the request: the client going away must not leave the person in a cache
+    /// or in the realtime group.
+    /// </summary>
+    private async Task OnAccessRemovedAsync(WorkspaceMember workspace, Guid userId)
     {
-        await _workspaceQuery.InvalidateWorkspaceAccessAsync(workspace.WorkspaceId, ct);
+        await _workspaceQuery.InvalidateWorkspaceAccessAsync(workspace.WorkspaceId);
         // The invite list names its creators, and the removed member's open links are gone.
-        await _workspaceQuery.InvalidateWorkspaceInvitesAsync(workspace.WorkspaceId, ct);
-        await _workspaceQuery.InvalidateWorkspacesAsync(userId, ct);
-        await _workspaceQuery.InvalidateCanViewUserInfoAsync(userId, ct);
-        await _workspaceQuery.InvalidateCanViewUserInfoAsync(workspace.OwnerId, ct);
+        await _workspaceQuery.InvalidateWorkspaceInvitesAsync(workspace.WorkspaceId);
+        await _workspaceQuery.InvalidateWorkspacesAsync(userId);
+        await _workspaceQuery.InvalidateCanViewUserInfoAsync(userId);
+        await _workspaceQuery.InvalidateCanViewUserInfoAsync(workspace.OwnerId);
         await _realtime.NotifyAsync(workspace.WorkspaceId, WorkspaceRealtimeTopic.Access, SignalRConnectionIdToExclude);
         await _realtime.NotifyAsync(workspace.WorkspaceId, WorkspaceRealtimeTopic.Invites, SignalRConnectionIdToExclude);
         await _realtime.RemoveUserFromWorkspaceAsync(userId, workspace.WorkspaceId);

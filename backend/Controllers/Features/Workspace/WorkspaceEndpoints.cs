@@ -75,8 +75,8 @@ public class WorkspaceEndpoints : WorkspaceScopedController
         // A new user's first load creates their default workspace. Serializable, so two tabs racing here still
         // end with one default workspace. Also for someone who may not create workspaces: the app needs one to show.
         await _workspaceQuery.EnsureDefaultUserWorkspaceAsync(userId, ct);
-        await _workspaceQuery.InvalidateWorkspacesAsync(userId, ct);
-        await _workspaceQuery.InvalidateCanViewUserInfoAsync(userId, ct);
+        await _workspaceQuery.InvalidateWorkspacesAsync(userId, CancellationToken.None);
+        await _workspaceQuery.InvalidateCanViewUserInfoAsync(userId, CancellationToken.None);
 
         workspaces = await _workspaceQuery.GetWorkspacesAsync(userId, ct);
         return workspaces.Count > 0
@@ -156,9 +156,10 @@ public class WorkspaceEndpoints : WorkspaceScopedController
             _context.WorkspaceAccesses.Add(WorkspaceOwnerAccess.CreateOwnerRow(userId, workspaceId));
 
             await _context.SaveChangesAsync(ct);
-            await transaction.CommitAsync(ct);
-            await _workspaceQuery.InvalidateWorkspacesAsync(userId, ct);
-            await _workspaceQuery.InvalidateCanViewUserInfoAsync(userId, ct);
+            // Not tied to the request from here on: the client going away must not leave the old list cached.
+            await transaction.CommitAsync(CancellationToken.None);
+            await _workspaceQuery.InvalidateWorkspacesAsync(userId, CancellationToken.None);
+            await _workspaceQuery.InvalidateCanViewUserInfoAsync(userId, CancellationToken.None);
             return Created((string?)null, new WorkspaceDto
             {
                 Id = workspace.Id,
@@ -333,7 +334,7 @@ public class WorkspaceEndpoints : WorkspaceScopedController
                 new WorkspaceUpdatedLogPayload(new WorkspaceChangesLogPayload(Name: [currentName, trimmed])), ct);
             await _context.SaveChangesAsync(ct);
 
-            await transaction.CommitAsync(ct);
+            await transaction.CommitAsync(CancellationToken.None);
         }
         catch (Exception ex) when (PostgresConcurrency.IsSerializationFailure(ex))
         {
@@ -341,7 +342,8 @@ public class WorkspaceEndpoints : WorkspaceScopedController
             return Conflict(new { error = "Workspace was modified concurrently. Please retry." });
         }
 
-        await _workspaceQuery.InvalidateWorkspaceListsForMembersAsync(id, ct);
+        // Not tied to the request: the client going away must not leave the old name cached.
+        await _workspaceQuery.InvalidateWorkspaceListsForMembersAsync(id, CancellationToken.None);
         await _realtime.NotifyAsync(id, WorkspaceRealtimeTopic.Workspace, SignalRConnectionIdToExclude);
         return null;
     }
@@ -352,7 +354,7 @@ public class WorkspaceEndpoints : WorkspaceScopedController
     {
         var change = await _publicity.ChangeAsync(id, userId, target, ct);
         if (change is PublicityChange.Changed changed)
-            await PublishPublicityChangeAsync(id, userId, changed, ct);
+            await PublishPublicityChangeAsync(id, userId, changed);
 
         // PublicityChange is closed: a new case is a compile-time warning here until it is handled.
         return change switch
@@ -368,21 +370,23 @@ public class WorkspaceEndpoints : WorkspaceScopedController
         };
     }
 
-    /// <summary>Side effects run after commit so no lock is held while talking to the cache or SignalR.</summary>
-    private async Task PublishPublicityChangeAsync(
-        Guid id, Guid userId, PublicityChange.Changed changed, CancellationToken ct)
+    /// <summary>
+    /// Side effects run after commit so no lock is held while talking to the cache or SignalR. Not tied to the request: the
+    /// client going away must not leave the old publicity cached.
+    /// </summary>
+    private async Task PublishPublicityChangeAsync(Guid id, Guid userId, PublicityChange.Changed changed)
     {
         List<Task> invalidations =
         [
-            _workspaceQuery.InvalidateWorkspacesAsync(userId, ct),
-            _workspaceQuery.InvalidateWorkspaceAccessAsync(id, ct),
+            _workspaceQuery.InvalidateWorkspacesAsync(userId),
+            _workspaceQuery.InvalidateWorkspaceAccessAsync(id),
         ];
 
         if (changed.BecamePrivate)
         {
-            invalidations.Add(_workspaceQuery.InvalidateWorkspaceInvitesAsync(id, ct));
+            invalidations.Add(_workspaceQuery.InvalidateWorkspaceInvitesAsync(id));
             // Going private reset LogRetentionDays to 0.
-            invalidations.Add(_workspaceQuery.InvalidateWorkspaceSettingsAsync(id, ct));
+            invalidations.Add(_workspaceQuery.InvalidateWorkspaceSettingsAsync(id));
         }
 
         await Task.WhenAll(invalidations);
@@ -472,20 +476,19 @@ public class WorkspaceEndpoints : WorkspaceScopedController
                 .Where(w => w.Id == id && w.OwnerId == userId)
                 .ExecuteDeleteAsync(ct);
 
-            await transaction.CommitAsync(ct);
-
-            // First, and not tied to the request: the client going away must not leave the key cached.
+            // Not tied to the request from here on: the client going away must not leave anything cached. The key goes first.
+            await transaction.CommitAsync(CancellationToken.None);
             await _workspaceQuery.InvalidateWorkspaceDataKeyAsync(id, CancellationToken.None);
             foreach (var memberId in memberIds)
             {
-                await _workspaceQuery.InvalidateWorkspacesAsync(memberId, ct);
-                await _workspaceQuery.InvalidateCanViewUserInfoAsync(memberId, ct);
+                await _workspaceQuery.InvalidateWorkspacesAsync(memberId, CancellationToken.None);
+                await _workspaceQuery.InvalidateCanViewUserInfoAsync(memberId, CancellationToken.None);
             }
-            await _categoryQuery.InvalidateCategoriesAsync(id, ct);
-            await _boardQuery.InvalidateBoardDetailsAsync(id, ct);
-            await _archiveQuery.InvalidateArchivedItemsAsync(id, ct);
-            await _workspaceQuery.InvalidateWorkspaceSettingsAsync(id, ct);
-            await _workspaceQuery.InvalidateWorkspaceAccessAsync(id, ct);
+            await _categoryQuery.InvalidateCategoriesAsync(id, CancellationToken.None);
+            await _boardQuery.InvalidateBoardDetailsAsync(id, CancellationToken.None);
+            await _archiveQuery.InvalidateArchivedItemsAsync(id, CancellationToken.None);
+            await _workspaceQuery.InvalidateWorkspaceSettingsAsync(id, CancellationToken.None);
+            await _workspaceQuery.InvalidateWorkspaceAccessAsync(id, CancellationToken.None);
 
             await _realtime.NotifyAsync(id, WorkspaceRealtimeTopic.Workspace, SignalRConnectionIdToExclude);
             foreach (var memberId in memberIds)

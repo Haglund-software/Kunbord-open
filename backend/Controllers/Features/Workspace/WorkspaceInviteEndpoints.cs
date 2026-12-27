@@ -74,17 +74,14 @@ public class WorkspaceInviteEndpoints : WorkspaceScopedController
         return null;
     }
 
-    private async Task InvalidateJoinCachesAsync(
-        Guid workspaceId,
-        Guid joinerUserId,
-        Guid ownerUserId,
-        CancellationToken ct)
+    /// <summary>Runs after the join is saved. Not tied to the request: the client going away must not leave it unseen.</summary>
+    private async Task InvalidateJoinCachesAsync(Guid workspaceId, Guid joinerUserId, Guid ownerUserId)
     {
-        await _workspaceQuery.InvalidateWorkspaceAccessAsync(workspaceId, ct);
-        await _workspaceQuery.InvalidateWorkspaceInvitesAsync(workspaceId, ct);
-        await _workspaceQuery.InvalidateWorkspacesAsync(joinerUserId, ct);
-        await _workspaceQuery.InvalidateCanViewUserInfoAsync(joinerUserId, ct);
-        await _workspaceQuery.InvalidateCanViewUserInfoAsync(ownerUserId, ct);
+        await _workspaceQuery.InvalidateWorkspaceAccessAsync(workspaceId);
+        await _workspaceQuery.InvalidateWorkspaceInvitesAsync(workspaceId);
+        await _workspaceQuery.InvalidateWorkspacesAsync(joinerUserId);
+        await _workspaceQuery.InvalidateCanViewUserInfoAsync(joinerUserId);
+        await _workspaceQuery.InvalidateCanViewUserInfoAsync(ownerUserId);
     }
 
     /// <summary>
@@ -163,14 +160,15 @@ public class WorkspaceInviteEndpoints : WorkspaceScopedController
 
         try
         {
-            await _context.SaveChangesAsync(ct);
+            await _context.SaveChangesAsync(CancellationToken.None);
         }
         catch (DbUpdateException)
         {
             return Conflict(new { error = "Failed to create invite link." });
         }
 
-        await _workspaceQuery.InvalidateWorkspaceInvitesAsync(workspaceId, ct);
+        // Not tied to the request: the client going away must not leave the old list cached.
+        await _workspaceQuery.InvalidateWorkspaceInvitesAsync(workspaceId, CancellationToken.None);
         await _realtime.NotifyAsync(workspaceId, WorkspaceRealtimeTopic.Invites, SignalRConnectionIdToExclude);
 
         return Created((string?)null, new WorkspaceInviteCreatedDto
@@ -220,14 +218,15 @@ public class WorkspaceInviteEndpoints : WorkspaceScopedController
 
         try
         {
-            await _context.SaveChangesAsync(ct);
+            await _context.SaveChangesAsync(CancellationToken.None);
         }
         catch (DbUpdateConcurrencyException)
         {
             return NotFound(new { error = "Invite not found." });
         }
 
-        await _workspaceQuery.InvalidateWorkspaceInvitesAsync(workspaceId, ct);
+        // Not tied to the request: the client going away must not leave the old list cached.
+        await _workspaceQuery.InvalidateWorkspaceInvitesAsync(workspaceId, CancellationToken.None);
         await _realtime.NotifyAsync(workspaceId, WorkspaceRealtimeTopic.Invites, SignalRConnectionIdToExclude);
 
         return NoContent();
@@ -327,9 +326,9 @@ public class WorkspaceInviteEndpoints : WorkspaceScopedController
                 joiner, WorkspaceLogAction.MemberJoined, WorkspaceLogEntityType.Member, null,
                 new MemberLogPayload([null, access.Permission]), ct, subjectUserId: callerId);
             await _context.SaveChangesAsync(ct);
-            await transaction.CommitAsync(ct);
+            await transaction.CommitAsync(CancellationToken.None);
 
-            await InvalidateJoinCachesAsync(invite.WorkspaceId, callerId, invite.Workspace.OwnerId, ct);
+            await InvalidateJoinCachesAsync(invite.WorkspaceId, callerId, invite.Workspace.OwnerId);
             await _realtime.NotifyAsync(invite.WorkspaceId, WorkspaceRealtimeTopic.Access, SignalRConnectionIdToExclude);
             await _realtime.NotifyAsync(invite.WorkspaceId, WorkspaceRealtimeTopic.Invites, SignalRConnectionIdToExclude);
 

@@ -389,13 +389,13 @@ public sealed class WorkspaceQuery(
             {
                 if (await context.Workspaces.AnyAsync(w => w.OwnerId == userId, ct))
                 {
-                    await transaction.CommitAsync(ct);
+                    await transaction.CommitAsync(CancellationToken.None);
                     return EnsureDefaultWorkspaceResult.AlreadyExisted;
                 }
 
                 await AddDefaultWorkspaceEntitiesAsync(userId, ct);
                 await context.SaveChangesAsync(ct);
-                await transaction.CommitAsync(ct);
+                await transaction.CommitAsync(CancellationToken.None);
                 return EnsureDefaultWorkspaceResult.Created;
             }
             catch (Exception ex) when (PostgresConcurrency.IsSerializationFailure(ex) || ex is DbUpdateException)

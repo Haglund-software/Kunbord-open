@@ -389,7 +389,8 @@ public sealed class UserQuery(
                     .Where(u => u.Id == userId)
                     .ExecuteDeleteAsync(ct);
 
-                await transaction.CommitAsync(ct);
+                // Never cancel a commit: the caller must know it happened, to forget what is cached (UserAccountDeletion).
+                await transaction.CommitAsync(CancellationToken.None);
                 return new DeletedUserAccountResult(ownedWorkspaceIds, ownedWorkspaceMembers, otherWorkspaceIds.ToList());
             }
             catch

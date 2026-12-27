@@ -16,7 +16,7 @@ partial class DataContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261226201716_DropPurgeFunctions";
+    public override string LastMigrationId => "20261227102252_AddUserWorkspaceSettings";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -721,6 +721,33 @@ partial class DataContextModelSnapshot : ModelSnapshot
                 b.ToTable("UserPreferences");
             });
 
+        modelBuilder.Entity("backend.Models.UserWorkspaceSettings", b =>
+            {
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uuid");
+
+                b.Property<Guid>("WorkspaceId")
+                    .HasColumnType("uuid");
+
+                b.Property<bool>("ShowBoardDescriptions")
+                    .HasColumnType("boolean");
+
+                b.Property<bool>("ShowBoardTableSwitch")
+                    .HasColumnType("boolean");
+
+                b.Property<bool>("ShowItemCount")
+                    .HasColumnType("boolean");
+
+                b.Property<bool>("StripedBoards")
+                    .HasColumnType("boolean");
+
+                b.HasKey("UserId", "WorkspaceId");
+
+                b.HasIndex("WorkspaceId");
+
+                b.ToTable("UserWorkspaceSettings");
+            });
+
         modelBuilder.Entity("backend.Models.Workspace", b =>
             {
                 b.Property<Guid>("Id")
@@ -1157,6 +1184,21 @@ partial class DataContextModelSnapshot : ModelSnapshot
                 b.HasOne("backend.Models.User", null)
                     .WithOne()
                     .HasForeignKey("backend.Models.UserPreferences", "OwnerId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("backend.Models.UserWorkspaceSettings", b =>
+            {
+                b.HasOne("backend.Models.User", null)
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("backend.Models.Workspace", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

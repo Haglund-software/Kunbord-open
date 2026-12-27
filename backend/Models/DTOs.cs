@@ -90,6 +90,20 @@ public class UserPreferencesDto
     };
 }
 
+/// <summary>The caller's own view of one workspace's boards (see <see cref="UserWorkspaceSettings"/>).</summary>
+public sealed record UserWorkspaceSettingsDto(
+    bool ShowItemCount,
+    bool ShowBoardDescriptions,
+    bool StripedBoards,
+    bool ShowBoardTableSwitch)
+{
+    public static UserWorkspaceSettingsDto FromEntity(UserWorkspaceSettings entity) => new(
+        entity.ShowItemCount,
+        entity.ShowBoardDescriptions,
+        entity.StripedBoards,
+        entity.ShowBoardTableSwitch);
+}
+
 public class UserInfoDto
 {
     public Guid Id { get; set; }

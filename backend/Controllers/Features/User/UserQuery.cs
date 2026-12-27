@@ -449,8 +449,8 @@ public sealed class UserQuery(
                 await context.UserPreferences
                     .Where(p => p.OwnerId == userId)
                     .ExecuteDeleteAsync(ct);
-                // Takes the profile with it (it is on this row), and cascades to the user's own AI usage rows and to
-                // the sign-in tables (roles, logins, tokens).
+                // Takes the profile with it (it is on this row), and cascades to the user's own AI usage rows, their
+                // settings per workspace and the sign-in tables (roles, logins, tokens).
                 await context.Users
                     .Where(u => u.Id == userId)
                     .ExecuteDeleteAsync(ct);

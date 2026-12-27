@@ -27,6 +27,7 @@ public class DataContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>, ID
     public DbSet<WorkspaceSettings> WorkspaceSettings { get; set; }
     public DbSet<Category> Categories { get; set; }
     public DbSet<UserPreferences> UserPreferences { get; set; }
+    public DbSet<UserWorkspaceSettings> UserWorkspaceSettings { get; set; }
     public DbSet<WorkspaceAccess> WorkspaceAccesses { get; set; }
     public DbSet<WorkspaceInvite> WorkspaceInvites { get; set; }
     public DbSet<WorkspaceArchive> WorkspaceArchives { get; set; }
@@ -207,6 +208,23 @@ public class DataContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>, ID
             .HasOne<User>()
             .WithOne()
             .HasForeignKey<UserPreferences>(p => p.OwnerId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        // ---------- User settings per workspace -------------
+
+        modelBuilder.Entity<UserWorkspaceSettings>()
+            .HasKey(s => new { s.UserId, s.WorkspaceId });
+
+        modelBuilder.Entity<UserWorkspaceSettings>()
+            .HasOne<User>()
+            .WithMany()
+            .HasForeignKey(s => s.UserId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        modelBuilder.Entity<UserWorkspaceSettings>()
+            .HasOne<Workspace>()
+            .WithMany()
+            .HasForeignKey(s => s.WorkspaceId)
             .OnDelete(DeleteBehavior.Cascade);
 
         // ---------- Board config -------------

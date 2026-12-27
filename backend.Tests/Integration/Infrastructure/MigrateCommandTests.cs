@@ -1,4 +1,5 @@
 using backend.Data;
+using backend.Models;
 using backend.Services;
 using backend.Startup;
 using backend.Tests.Integration.Fixtures;
@@ -78,6 +79,87 @@ public class MigrateCommandTests(PostgresIntegrationFixture fixture)
             .ToListAsync(ct));
         // Fails while the role still has a grant on anything.
         await ExecuteAsync(connectionString, $"DROP ROLE {role}", ct);
+    }
+
+    /// <summary>
+    /// What boards show was one choice per user, in UserPreferences, and is now one per user and workspace. Raw SQL,
+    /// because the model no longer matches the old tables.
+    /// </summary>
+    [Fact]
+    public async Task ExistingBoardChoices_AreCopiedToEveryWorkspaceTheUserIsIn()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var services = CreateServices(await CreateEmptyDatabaseAsync(ct));
+        await using var scope = services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<DataContext>();
+        await context.Database.MigrateAsync("20261226201716_DropPurgeFunctions", ct);
+
+        // Changed three of them, and owns a private workspace without an access row.
+        var changed = await AddUserAsync("changed", itemCount: false, descriptions: true, striped: false, table: true);
+        // Never changed any of them.
+        var unchanged = await AddUserAsync("unchanged", itemCount: true, descriptions: true, striped: true, table: false);
+        // The row is only created when the app is first opened.
+        var withoutPreferences = await AddUserAsync("new");
+        var own = await AddWorkspaceAsync(changed);
+        var shared = await AddWorkspaceAsync(unchanged, unchanged, changed, withoutPreferences);
+        await AddWorkspaceAsync(unchanged);
+
+        Assert.Equal(0, await MigrateCommand.RunAsync(services, NullLogger.Instance, ct));
+
+        var copied = await context.UserWorkspaceSettings.AsNoTracking().ToListAsync(ct);
+        Assert.Equal(
+            new[] { own, shared }.Order(),
+            copied.Select(s => s.WorkspaceId).Order());
+        Assert.All(copied, settings =>
+        {
+            Assert.Equal(changed, settings.UserId);
+            Assert.False(settings.ShowItemCount);
+            Assert.True(settings.ShowBoardDescriptions);
+            Assert.False(settings.StripedBoards);
+            Assert.True(settings.ShowBoardTableSwitch);
+        });
+
+        async Task<Guid> AddUserAsync(
+            string name, bool? itemCount = null, bool descriptions = true, bool striped = true, bool table = false)
+        {
+            var user = new User { Id = Guid.NewGuid() };
+            var crypto = services.GetRequiredService<ICryptoService>();
+            UserProfileCrypto.InitializeProfile(user, name, $"{name}@example.com", crypto);
+            await context.Database.ExecuteSqlAsync($"""
+                INSERT INTO "AspNetUsers" ("Id", "UserName", "NormalizedUserName", "Email", "NormalizedEmail",
+                                           "EmailConfirmed", "PhoneNumberConfirmed", "TwoFactorEnabled",
+                                           "LockoutEnabled", "AccessFailedCount", "DataKey", "DisplayName",
+                                           "DisplayNameHash")
+                VALUES ({user.Id}, {user.UserName}, {user.UserName!.ToUpperInvariant()}, {user.Email},
+                        {user.NormalizedEmail}, TRUE, FALSE, FALSE, TRUE, 0,
+                        {user.DataKey}, {user.DisplayName}, {user.DisplayNameHash})
+                """, ct);
+            if (itemCount is not null)
+                await context.Database.ExecuteSqlAsync($"""
+                    INSERT INTO "UserPreferences" ("Id", "OwnerId", "ShowItemCount", "ShowBoardDescriptions",
+                                                   "StripedBoards", "EnableBoardTableView")
+                    VALUES ({Guid.NewGuid()}, {user.Id}, {itemCount.Value}, {descriptions}, {striped}, {table})
+                    """, ct);
+            return user.Id;
+        }
+
+        async Task<Guid> AddWorkspaceAsync(Guid ownerId, params Guid[] members)
+        {
+            var id = Guid.NewGuid();
+            var dataKey = services.GetRequiredService<ICryptoService>().CreateDataKey();
+            await context.Database.ExecuteSqlAsync($"""
+                INSERT INTO "Workspaces" ("Id", "OwnerId", "Name", "DataKey") VALUES ({id}, {ownerId}, 'x', {dataKey})
+                """, ct);
+            foreach (var userId in members)
+            {
+                var permission = (int)(userId == ownerId ? WorkspacePermission.Owner : WorkspacePermission.Read);
+                await context.Database.ExecuteSqlAsync($"""
+                    INSERT INTO "WorkspaceAccesses" ("UserId", "WorkspaceId", "Permission")
+                    VALUES ({userId}, {id}, {permission})
+                    """, ct);
+            }
+            return id;
+        }
     }
 
     [Fact]

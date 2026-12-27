@@ -6,7 +6,7 @@ namespace backend.Features;
 
 /// <summary>
 /// What <see cref="IWorkspacePublicityService.ChangeAsync"/> did. Closed, so a <c>switch</c> over it must handle
-/// every case, and only <see cref="Changed"/> carries data.
+/// every case.
 /// </summary>
 public closed record class PublicityChange
 {
@@ -21,11 +21,8 @@ public closed record class PublicityChange
     /// <summary>The workspace already had the requested publicity.</summary>
     public sealed record class Unchanged : PublicityChange;
 
-    /// <param name="Publicity">The new publicity.</param>
-    public sealed record class Changed(WorkspacePublicity Publicity) : PublicityChange
-    {
-        public bool BecamePrivate => Publicity == WorkspacePublicity.Private;
-    }
+    /// <summary>The workspace now has the requested publicity.</summary>
+    public sealed record class Changed : PublicityChange;
 }
 
 public interface IWorkspacePublicityService
@@ -138,6 +135,6 @@ public class WorkspacePublicityService(DataContext context) : IWorkspacePublicit
         }
 
         await transaction.CommitAsync(CancellationToken.None);
-        return new PublicityChange.Changed(target);
+        return new PublicityChange.Changed();
     }
 }

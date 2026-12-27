@@ -46,10 +46,12 @@ public sealed class NotificationService(
 
             await using var transaction = await context.Database.BeginTransactionAsync(ct);
             // Any of these accounts may just have been deleted. That must not cost the others their notification.
-            var accounts = await context.LockAccountsAsync([.. recipients, actorUserId ?? Guid.Empty], ct);
+            List<Guid> people = [.. recipients];
+            if (actorUserId is Guid actorId) people.Add(actorId);
+            var accounts = await context.LockAccountsAsync([.. people], ct);
             recipients.RemoveAll(id => !accounts.Contains(id));
             if (recipients.Count == 0) return;
-            var actor = accounts.Contains(actorUserId ?? Guid.Empty) ? actorUserId : null;
+            Guid? actor = actorUserId is Guid id && accounts.Contains(id) ? id : null;
 
             foreach (var recipient in recipients)
             {

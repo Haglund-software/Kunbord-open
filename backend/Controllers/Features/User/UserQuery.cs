@@ -310,94 +310,86 @@ public sealed class UserQuery(
         public async Task<DeletedUserAccountResult> DeleteUserAccountAsync(Guid userId, CancellationToken ct)
         {
             await using var transaction = await context.Database.BeginTransactionAsync(ct);
-            try
-            {
-                // Everything that adds a reference to the account, also inside a log entry (AccountLock), either has
-                // committed once this lock is ours, or waits for it and then finds the account gone. So what is read below
-                // stays complete. Read Committed, to see what was added while waiting for the lock: Serializable would
-                // abort the deletion instead.
-                await context.Database.ExecuteSqlAsync(
-                    $"SELECT 1 FROM \"AspNetUsers\" WHERE \"Id\" = {userId} FOR UPDATE", ct);
+            // Everything that adds a reference to the account, also inside a log entry (AccountLock), either has
+            // committed once this lock is ours, or waits for it and then finds the account gone. So what is read below
+            // stays complete. Read Committed, to see what was added while waiting for the lock: Serializable would
+            // abort the deletion instead.
+            await context.Database.ExecuteSqlAsync(
+                $"SELECT 1 FROM \"AspNetUsers\" WHERE \"Id\" = {userId} FOR UPDATE", ct);
 
-                var ownedWorkspaceIds = await context.Workspaces
-                    .Where(w => w.OwnerId == userId)
-                    .Select(w => w.Id)
-                    .ToListAsync(ct);
+            var ownedWorkspaceIds = await context.Workspaces
+                .Where(w => w.OwnerId == userId)
+                .Select(w => w.Id)
+                .ToListAsync(ct);
 
-                var ownedWorkspaceMembers = await context.WorkspaceAccesses
-                    .AsNoTracking()
-                    .Where(wa => wa.Workspace.OwnerId == userId && wa.UserId != userId)
-                    .Select(wa => new WorkspaceMemberRef(wa.WorkspaceId, wa.UserId))
-                    .ToListAsync(ct);
+            var ownedWorkspaceMembers = await context.WorkspaceAccesses
+                .AsNoTracking()
+                .Where(wa => wa.Workspace.OwnerId == userId && wa.UserId != userId)
+                .Select(wa => new WorkspaceMemberRef(wa.WorkspaceId, wa.UserId))
+                .ToListAsync(ct);
 
-                // Other owners' workspaces this user is still visible in: as a member, an invite creator,
-                // an assignee, or the person who archived an item. A user removed earlier can still be assigned.
-                var otherWorkspaceIds = new HashSet<Guid>();
-                otherWorkspaceIds.UnionWith(await context.WorkspaceAccesses
-                    .AsNoTracking()
-                    .Where(wa => wa.UserId == userId && wa.Workspace.OwnerId != userId)
-                    .Select(wa => wa.WorkspaceId)
-                    .ToListAsync(ct));
-                otherWorkspaceIds.UnionWith(await context.WorkspaceInvites
-                    .AsNoTracking()
-                    .Where(i => i.OwnerId == userId && i.Workspace.OwnerId != userId)
-                    .Select(i => i.WorkspaceId)
-                    .ToListAsync(ct));
-                otherWorkspaceIds.UnionWith(await context.Items
-                    .AsNoTracking()
-                    .Where(i => i.AssigneeUserId == userId && i.Board.Workspace.OwnerId != userId)
-                    .Select(i => i.Board.WorkspaceId)
-                    .ToListAsync(ct));
-                otherWorkspaceIds.UnionWith(await context.ArchivedItems
-                    .AsNoTracking()
-                    .Where(a => (a.AssigneeUserId == userId || a.ArchivedByUserId == userId)
-                                && a.Archive.Workspace.OwnerId != userId)
-                    .Select(a => a.Archive.WorkspaceId)
-                    .ToListAsync(ct));
+            // Other owners' workspaces this user is still visible in: as a member, an invite creator,
+            // an assignee, or the person who archived an item. A user removed earlier can still be assigned.
+            var otherWorkspaceIds = new HashSet<Guid>();
+            otherWorkspaceIds.UnionWith(await context.WorkspaceAccesses
+                .AsNoTracking()
+                .Where(wa => wa.UserId == userId && wa.Workspace.OwnerId != userId)
+                .Select(wa => wa.WorkspaceId)
+                .ToListAsync(ct));
+            otherWorkspaceIds.UnionWith(await context.WorkspaceInvites
+                .AsNoTracking()
+                .Where(i => i.OwnerId == userId && i.Workspace.OwnerId != userId)
+                .Select(i => i.WorkspaceId)
+                .ToListAsync(ct));
+            otherWorkspaceIds.UnionWith(await context.Items
+                .AsNoTracking()
+                .Where(i => i.AssigneeUserId == userId && i.Board.Workspace.OwnerId != userId)
+                .Select(i => i.Board.WorkspaceId)
+                .ToListAsync(ct));
+            otherWorkspaceIds.UnionWith(await context.ArchivedItems
+                .AsNoTracking()
+                .Where(a => (a.AssigneeUserId == userId || a.ArchivedByUserId == userId)
+                            && a.Archive.Workspace.OwnerId != userId)
+                .Select(a => a.Archive.WorkspaceId)
+                .ToListAsync(ct));
 
-                // Activity-log entries in other owners' workspaces stay, but anonymous. Before the user row goes: finding
-                // the encrypted ones relies on the ids that clears.
-                await EraseLoggedAssigneeAsync(userId, otherWorkspaceIds, ct);
+            // Activity-log entries in other owners' workspaces stay, but anonymous. Before the user row goes: finding
+            // the encrypted ones relies on the ids that clears.
+            await EraseLoggedAssigneeAsync(userId, otherWorkspaceIds, ct);
 
-                // AI tokens the user drew from other owners' pools move to that owner's anonymous row for the
-                // workspace and month, so the owner's total (and quota) stays the same and the user's id goes. Rows
-                // in the user's own pool go with the user row (cascade). One statement: the moved rows have distinct
-                // (payer, month, workspace) keys.
-                await context.Database.ExecuteSqlAsync($"""
-                    WITH moved AS (
-                      DELETE FROM "AiUsageCounters"
-                      WHERE "ActorUserId" = {userId} AND "PayerUserId" <> {userId}
-                      RETURNING "PayerUserId", "PeriodStart", "WorkspaceId", "InputTokens", "OutputTokens", "UpdatedAt"
-                    )
-                    INSERT INTO "AiUsageCounters" ("PayerUserId", "PeriodStart", "WorkspaceId", "ActorUserId",
-                                                   "InputTokens", "OutputTokens", "UpdatedAt")
-                    SELECT "PayerUserId", "PeriodStart", "WorkspaceId", {AiUsageCounter.DeletedAccountsActorId},
-                           "InputTokens", "OutputTokens", "UpdatedAt"
-                    FROM moved
-                    ON CONFLICT ("PayerUserId", "PeriodStart", "WorkspaceId", "ActorUserId") DO UPDATE SET
-                      "InputTokens" = "AiUsageCounters"."InputTokens" + EXCLUDED."InputTokens",
-                      "OutputTokens" = "AiUsageCounters"."OutputTokens" + EXCLUDED."OutputTokens",
-                      "UpdatedAt" = GREATEST("AiUsageCounters"."UpdatedAt", EXCLUDED."UpdatedAt")
-                    """, ct);
+            // AI tokens the user drew from other owners' pools move to that owner's anonymous row for the
+            // workspace and month, so the owner's total (and quota) stays the same and the user's id goes. Rows
+            // in the user's own pool go with the user row (cascade). One statement: the moved rows have distinct
+            // (payer, month, workspace) keys.
+            await context.Database.ExecuteSqlAsync($"""
+                WITH moved AS (
+                  DELETE FROM "AiUsageCounters"
+                  WHERE "ActorUserId" = {userId} AND "PayerUserId" <> {userId}
+                  RETURNING "PayerUserId", "PeriodStart", "WorkspaceId", "InputTokens", "OutputTokens", "UpdatedAt"
+                )
+                INSERT INTO "AiUsageCounters" ("PayerUserId", "PeriodStart", "WorkspaceId", "ActorUserId",
+                                               "InputTokens", "OutputTokens", "UpdatedAt")
+                SELECT "PayerUserId", "PeriodStart", "WorkspaceId", {AiUsageCounter.DeletedAccountsActorId},
+                       "InputTokens", "OutputTokens", "UpdatedAt"
+                FROM moved
+                ON CONFLICT ("PayerUserId", "PeriodStart", "WorkspaceId", "ActorUserId") DO UPDATE SET
+                  "InputTokens" = "AiUsageCounters"."InputTokens" + EXCLUDED."InputTokens",
+                  "OutputTokens" = "AiUsageCounters"."OutputTokens" + EXCLUDED."OutputTokens",
+                  "UpdatedAt" = GREATEST("AiUsageCounters"."UpdatedAt", EXCLUDED."UpdatedAt")
+                """, ct);
 
-                await context.Workspaces
-                    .Where(w => w.OwnerId == userId)
-                    .ExecuteDeleteAsync(ct);
+            await context.Workspaces
+                .Where(w => w.OwnerId == userId)
+                .ExecuteDeleteAsync(ct);
 
-                // Takes the profile with it (it is on this row). The foreign keys do the rest.
-                await context.Users
-                    .Where(u => u.Id == userId)
-                    .ExecuteDeleteAsync(ct);
+            // Takes the profile with it (it is on this row). The foreign keys do the rest.
+            await context.Users
+                .Where(u => u.Id == userId)
+                .ExecuteDeleteAsync(ct);
 
-                // Never cancel a commit: the caller must know it happened, to forget what is cached (UserAccountDeletion).
-                await transaction.CommitAsync(CancellationToken.None);
-                return new DeletedUserAccountResult(ownedWorkspaceIds, ownedWorkspaceMembers, otherWorkspaceIds.ToList());
-            }
-            catch
-            {
-                await transaction.RollbackAsync(ct);
-                throw;
-            }
+            // Never cancel a commit: the caller must know it happened, to forget what is cached (UserAccountDeletion).
+            await transaction.CommitAsync(CancellationToken.None);
+            return new DeletedUserAccountResult(ownedWorkspaceIds, ownedWorkspaceMembers, otherWorkspaceIds.ToList());
         }
 
         /// <summary>

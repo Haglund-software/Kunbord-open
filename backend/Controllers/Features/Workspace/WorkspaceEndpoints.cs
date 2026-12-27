@@ -224,9 +224,6 @@ public class WorkspaceEndpoints : WorkspaceScopedController
         var error = await RenameCoreAsync(auth.Member, trimmed, ct);
         if (error != null) return error;
 
-
-        // broadcast to all clients 
-
         return await BuildDtoAsync(id, userId, ct);
     }
 
@@ -331,8 +328,8 @@ public class WorkspaceEndpoints : WorkspaceScopedController
         Guid id, Guid userId, WorkspacePublicity target, CancellationToken ct)
     {
         var change = await _publicity.ChangeAsync(id, userId, target, ct);
-        if (change is PublicityChange.Changed changed)
-            await PublishPublicityChangeAsync(id, userId, changed);
+        if (change is PublicityChange.Changed)
+            await PublishPublicityChangeAsync(id, userId, target);
 
         // PublicityChange is closed: a new case is a compile-time warning here until it is handled.
         return change switch
@@ -352,15 +349,16 @@ public class WorkspaceEndpoints : WorkspaceScopedController
     /// Side effects run after commit so no lock is held while talking to the cache or SignalR. Not tied to the request: the
     /// client going away must not leave the old publicity cached.
     /// </summary>
-    private async Task PublishPublicityChangeAsync(Guid id, Guid userId, PublicityChange.Changed changed)
+    private async Task PublishPublicityChangeAsync(Guid id, Guid userId, WorkspacePublicity publicity)
     {
+        var becamePrivate = publicity == WorkspacePublicity.Private;
         List<Task> invalidations =
         [
             _workspaceQuery.InvalidateWorkspacesAsync(userId),
             _workspaceQuery.InvalidateWorkspaceAccessAsync(id),
         ];
 
-        if (changed.BecamePrivate)
+        if (becamePrivate)
         {
             invalidations.Add(_workspaceQuery.InvalidateWorkspaceInvitesAsync(id));
             // Going private reset LogRetentionDays to 0.
@@ -371,7 +369,7 @@ public class WorkspaceEndpoints : WorkspaceScopedController
 
         await _realtime.NotifyAsync(id, WorkspaceRealtimeTopic.Workspace, SignalRConnectionIdToExclude);
         await _realtime.NotifyAsync(id, WorkspaceRealtimeTopic.Access, SignalRConnectionIdToExclude);
-        if (changed.BecamePrivate)
+        if (becamePrivate)
         {
             await _realtime.NotifyAsync(id, WorkspaceRealtimeTopic.Invites, SignalRConnectionIdToExclude);
             await _realtime.NotifyAsync(id, WorkspaceRealtimeTopic.Settings, SignalRConnectionIdToExclude);

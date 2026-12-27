@@ -35,10 +35,6 @@ public sealed class WorkspaceCapability
         nameof(ManageInvites), WorkspacePermission.Admin,
         "Only workspace owners and admins can manage invite links.");
 
-    /// <summary>
-    /// Changing an existing collaborator's level. Admins may move people between read, edit and delete;
-    /// <see cref="WorkspaceRules.CanChangeCollaboratorPermission"/> keeps them away from admin.
-    /// </summary>
     public static readonly WorkspaceCapability ViewLogs = new(
         nameof(ViewLogs), WorkspacePermission.Admin,
         "Only workspace owners and admins can view the activity log.");
@@ -53,6 +49,10 @@ public sealed class WorkspaceCapability
         nameof(ManageAiLimits), WorkspacePermission.Admin,
         "Only workspace owners and admins can set AI limits.");
 
+    /// <summary>
+    /// Changing an existing collaborator's level. Admins may move people between read, edit and delete;
+    /// <see cref="WorkspaceRules.CanChangeCollaboratorPermission"/> keeps them away from admin.
+    /// </summary>
     public static readonly WorkspaceCapability ManagePermissions = new(
         nameof(ManagePermissions), WorkspacePermission.Admin,
         "Only workspace owners and admins can change collaborator permissions.");

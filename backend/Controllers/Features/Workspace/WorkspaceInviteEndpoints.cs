@@ -269,21 +269,27 @@ public class WorkspaceInviteEndpoints : WorkspaceScopedController
             .Where(i => i.Id == request.Id)
             .Select(i => new { i.WorkspaceId, i.Workspace.OwnerId, i.Workspace.Publicity })
             .FirstOrDefaultAsync(ct);
+        if (preview is null)
+            return NotFound(new { error = "Invite not found." });
 
         // The joiner is the actor. They are not a member until the join commits, so their WorkspaceMember is
         // built from the invite. Prime before the transaction so RecordAsync does no reads inside it.
-        if (preview != null)
-        {
-            await _activityLog.PrimeAsync(
-                new WorkspaceMember(callerId, preview.WorkspaceId, preview.OwnerId, preview.Publicity,
-                    WorkspacePermission.Read),
-                ct);
-        }
+        await _activityLog.PrimeAsync(
+            new WorkspaceMember(callerId, preview.WorkspaceId, preview.OwnerId, preview.Publicity,
+                WorkspacePermission.Read),
+            ct);
 
         await using var transaction = await _context.Database.BeginTransactionAsync(
             IsolationLevel.Serializable, ct);
         try
         {
+            // Keeps the workspace shared until the join commits. Making it private (WorkspacePublicityService) updates
+            // this row, so it waits for the join and then finds the new member. The other way around, the join waits
+            // here and ends in the 409 below. Without the lock both can succeed, and the joiner keeps an access row in
+            // a private workspace.
+            await _context.Database.ExecuteSqlAsync(
+                $"SELECT 1 FROM \"Workspaces\" WHERE \"Id\" = {preview.WorkspaceId} FOR SHARE", ct);
+
             var invite = await _context.WorkspaceInvites
                 .Include(i => i.Workspace)
                 .FirstOrDefaultAsync(i => i.Id == request.Id, ct);

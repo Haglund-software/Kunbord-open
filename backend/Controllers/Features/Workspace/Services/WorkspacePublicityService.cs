@@ -108,7 +108,8 @@ public class WorkspacePublicityService(DataContext context) : IWorkspacePublicit
 
         if (target == WorkspacePublicity.Private)
         {
-            // Checked after the guarded update so the row lock is held while counting.
+            // Checked after the guarded update, which holds the row lock: a join that is still running has committed by
+            // now, and a new one waits for this transaction (WorkspaceInviteEndpoints.JoinWorkspace).
             var hasMembers = await context.WorkspaceAccesses
                 .AnyAsync(wa => wa.WorkspaceId == workspaceId && wa.UserId != ownerId, ct);
             if (hasMembers)
@@ -117,7 +118,7 @@ public class WorkspacePublicityService(DataContext context) : IWorkspacePublicit
                 return new PublicityChange.HasMembers();
             }
 
-            // Safety net for a join that commits between the check above and this commit.
+            // A safety net: with that lock, nobody is left to remove here.
             removed = await context.WorkspaceAccesses
                 .Where(wa => wa.WorkspaceId == workspaceId && wa.UserId != ownerId)
                 .Select(wa => wa.UserId)

@@ -152,7 +152,8 @@ public class CategoryEndpoints : WorkspaceScopedController
         if (outcome.Failure is not null) return outcome.Failure;
         var category = outcome.Value!;
 
-        await _categoryQuery.InvalidateCategoriesAsync(workspaceId, ct);
+        // Not tied to the request: the client going away must not leave the old categories cached.
+        await _categoryQuery.InvalidateCategoriesAsync(workspaceId, CancellationToken.None);
         await _realtime.NotifyAsync(workspaceId, WorkspaceRealtimeTopic.BoardData, SignalRConnectionIdToExclude);
 
         return Created((string?)null, new CategoryDto
@@ -245,7 +246,8 @@ public class CategoryEndpoints : WorkspaceScopedController
         if (outcome.Failure is not null) return outcome.Failure;
         var category = outcome.Value!;
 
-        await _categoryQuery.InvalidateCategoriesAsync(workspaceId, ct);
+        // Not tied to the request: the client going away must not leave the old categories cached.
+        await _categoryQuery.InvalidateCategoriesAsync(workspaceId, CancellationToken.None);
         await _realtime.NotifyAsync(workspaceId, WorkspaceRealtimeTopic.BoardData, SignalRConnectionIdToExclude);
 
         return Ok(new CategoryDto
@@ -302,7 +304,8 @@ public class CategoryEndpoints : WorkspaceScopedController
                 await transaction.CommitAsync(CancellationToken.None);
             }
 
-            await _categoryQuery.InvalidateCategoriesAsync(workspaceId, ct);
+            // Not tied to the request: the client going away must not leave the old categories cached.
+            await _categoryQuery.InvalidateCategoriesAsync(workspaceId, CancellationToken.None);
             await _realtime.NotifyAsync(workspaceId, WorkspaceRealtimeTopic.BoardData, SignalRConnectionIdToExclude);
         }
         catch (Exception)

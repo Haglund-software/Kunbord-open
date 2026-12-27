@@ -123,8 +123,9 @@ public class BoardEndpoints : WorkspaceScopedController
                         s => s.SetProperty(p => p.CompletedOnboarding, true),
                         cancellationToken: ct);
 
-                await transaction.CommitAsync(ct);
-                await _workspaceQuery.InvalidateWorkspaceSettingsAsync(safeWorkspaceId, ct);
+                // Not tied to the request: the client going away must not leave the old settings cached.
+                await transaction.CommitAsync(CancellationToken.None);
+                await _workspaceQuery.InvalidateWorkspaceSettingsAsync(safeWorkspaceId, CancellationToken.None);
                 await _realtime.NotifyAsync(safeWorkspaceId, WorkspaceRealtimeTopic.BoardData, SignalRConnectionIdToExclude);
                 await _realtime.NotifyAsync(safeWorkspaceId, WorkspaceRealtimeTopic.Settings, SignalRConnectionIdToExclude);
                 return Ok(Array.Empty<BoardDto>());
@@ -177,10 +178,11 @@ public class BoardEndpoints : WorkspaceScopedController
                 .Where(b => boardIds.Contains(b.Id))
                 .ToDictionaryAsync(b => b.Id, ct);
 
-            await transaction.CommitAsync(ct);
-            await _workspaceQuery.InvalidateWorkspaceListsForMembersAsync(safeWorkspaceId, ct);
-            await _boardQuery.InvalidateBoardDetailsAsync(safeWorkspaceId, ct);
-            await _workspaceQuery.InvalidateWorkspaceSettingsAsync(safeWorkspaceId, ct);
+            // Not tied to the request: the client going away must not leave the old boards cached.
+            await transaction.CommitAsync(CancellationToken.None);
+            await _workspaceQuery.InvalidateWorkspaceListsForMembersAsync(safeWorkspaceId, CancellationToken.None);
+            await _boardQuery.InvalidateBoardDetailsAsync(safeWorkspaceId, CancellationToken.None);
+            await _workspaceQuery.InvalidateWorkspaceSettingsAsync(safeWorkspaceId, CancellationToken.None);
             await _realtime.NotifyAsync(safeWorkspaceId, WorkspaceRealtimeTopic.BoardData, SignalRConnectionIdToExclude);
             await _realtime.NotifyAsync(safeWorkspaceId, WorkspaceRealtimeTopic.Workspace, SignalRConnectionIdToExclude);
             await _realtime.NotifyAsync(safeWorkspaceId, WorkspaceRealtimeTopic.Settings, SignalRConnectionIdToExclude);
@@ -411,9 +413,10 @@ public class BoardEndpoints : WorkspaceScopedController
                     new NameLogPayload(trimmedName), ct);
 
             await _context.SaveChangesAsync(ct);
-            await transaction.CommitAsync(ct);
-            await _workspaceQuery.InvalidateWorkspaceListsForMembersAsync(safeWorkspaceId, ct);
-            await _boardQuery.InvalidateBoardDetailsAsync(safeWorkspaceId, ct);
+            // Not tied to the request: the client going away must not leave the old boards cached.
+            await transaction.CommitAsync(CancellationToken.None);
+            await _workspaceQuery.InvalidateWorkspaceListsForMembersAsync(safeWorkspaceId, CancellationToken.None);
+            await _boardQuery.InvalidateBoardDetailsAsync(safeWorkspaceId, CancellationToken.None);
             await _realtime.NotifyAsync(safeWorkspaceId, WorkspaceRealtimeTopic.BoardData, SignalRConnectionIdToExclude);
             await _realtime.NotifyAsync(safeWorkspaceId, WorkspaceRealtimeTopic.Workspace, SignalRConnectionIdToExclude);
 
@@ -557,8 +560,9 @@ public class BoardEndpoints : WorkspaceScopedController
                     new BoardUpdatedLogPayload(newName, changes), ct);
         }
 
-        await _context.SaveChangesAsync(ct);
-        await _boardQuery.InvalidateBoardDetailsAsync(safeWorkspaceId, ct);
+        // Not tied to the request: the client going away must not leave the old boards cached.
+        await _context.SaveChangesAsync(CancellationToken.None);
+        await _boardQuery.InvalidateBoardDetailsAsync(safeWorkspaceId, CancellationToken.None);
         await _realtime.NotifyAsync(safeWorkspaceId, WorkspaceRealtimeTopic.BoardData, SignalRConnectionIdToExclude);
 
         return Ok(new BoardDto
@@ -624,9 +628,9 @@ public class BoardEndpoints : WorkspaceScopedController
                 await _context.SaveChangesAsync(ct);
             }
 
+            // Not tied to the request: the client going away must not leave the old boards cached.
             await transaction.CommitAsync(CancellationToken.None);
-
-            await _boardQuery.InvalidateBoardDetailsAsync(request.WorkspaceId, ct);
+            await _boardQuery.InvalidateBoardDetailsAsync(request.WorkspaceId, CancellationToken.None);
             await _realtime.NotifyAsync(request.WorkspaceId, WorkspaceRealtimeTopic.BoardData, SignalRConnectionIdToExclude);
             return Ok();
         }
@@ -773,9 +777,10 @@ public class BoardEndpoints : WorkspaceScopedController
             _context.Boards.Remove(board);
 
             await _context.SaveChangesAsync(ct);
-            await transaction.CommitAsync(ct);
-            await _workspaceQuery.InvalidateWorkspaceListsForMembersAsync(safeWorkspaceId, ct);
-            await _boardQuery.InvalidateBoardDetailsAsync(safeWorkspaceId, ct);
+            // Not tied to the request: the client going away must not leave the old boards cached.
+            await transaction.CommitAsync(CancellationToken.None);
+            await _workspaceQuery.InvalidateWorkspaceListsForMembersAsync(safeWorkspaceId, CancellationToken.None);
+            await _boardQuery.InvalidateBoardDetailsAsync(safeWorkspaceId, CancellationToken.None);
             await _realtime.NotifyAsync(safeWorkspaceId, WorkspaceRealtimeTopic.BoardData, SignalRConnectionIdToExclude);
             await _realtime.NotifyAsync(safeWorkspaceId, WorkspaceRealtimeTopic.Workspace, SignalRConnectionIdToExclude);
         }

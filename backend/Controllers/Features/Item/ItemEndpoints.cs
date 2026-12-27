@@ -172,12 +172,13 @@ public class ItemEndpoints : WorkspaceScopedController
         if (outcome.Failure is not null) return outcome.Failure;
         var created = outcome.Value!;
 
-        await _boardQuery.InvalidateBoardDetailsAsync(request.WorkspaceId, ct);
-        await _workspaceQuery.InvalidateWorkspacesAsync(auth.Member.UserId, ct);
+        // Not tied to the request: the client going away must not leave the old boards cached.
+        await _boardQuery.InvalidateBoardDetailsAsync(request.WorkspaceId, CancellationToken.None);
+        await _workspaceQuery.InvalidateWorkspacesAsync(auth.Member.UserId, CancellationToken.None);
         await _realtime.NotifyAsync(request.WorkspaceId, WorkspaceRealtimeTopic.BoardData, SignalRConnectionIdToExclude);
         await NotifyAssigneeAsync(
             auth.Member, created.Id, previousAssignee: null, created.AssigneeUserId, request.BoardId,
-            created.Name, dataKey, ct);
+            created.Name, dataKey);
 
         var dto = new ItemDto
         {
@@ -284,7 +285,7 @@ public class ItemEndpoints : WorkspaceScopedController
                     afterItemId: null,
                     ct);
                 _context.Entry(item).State = EntityState.Detached;
-                await transaction.CommitAsync(ct);
+                await transaction.CommitAsync(CancellationToken.None);
             }
             catch (DbUpdateException ex)
             {
@@ -308,7 +309,8 @@ public class ItemEndpoints : WorkspaceScopedController
             {
                 if (updatePayload is not null)
                     await RecordItemUpdateAsync(auth.Member, id, updatePayload, ct);
-                await _context.SaveChangesAsync(ct);
+                // Without a transaction the save is the commit.
+                await _context.SaveChangesAsync(transaction is null ? CancellationToken.None : ct);
                 if (transaction is not null)
                     await transaction.CommitAsync(CancellationToken.None);
             }
@@ -318,12 +320,13 @@ public class ItemEndpoints : WorkspaceScopedController
             }
         }
 
+        // Not tied to the request: the client going away must not leave the old boards cached.
         if (moveTarget is not null)
-            await _boardQuery.InvalidateBoardDetailsAsync(request.WorkspaceId, ct);
+            await _boardQuery.InvalidateBoardDetailsAsync(request.WorkspaceId, CancellationToken.None);
         await _realtime.NotifyAsync(request.WorkspaceId, WorkspaceRealtimeTopic.BoardData, SignalRConnectionIdToExclude);
         await NotifyAssigneeAsync(
             auth.Member!, id, before.AssigneeUserId, item.AssigneeUserId, moveTarget ?? before.BoardId,
-            item.Name, dataKey, ct);
+            item.Name, dataKey);
 
         var memberIds = await _workspaceQuery.GetVisibleMemberIdsAsync(auth.Member, ct);
         return Ok(ItemResponse(item, dataKey, memberIds, moveTarget));
@@ -464,7 +467,8 @@ public class ItemEndpoints : WorkspaceScopedController
 
     /// <summary>
     /// Tells the new assignee they were assigned. Call after the change has committed. Unassigning, keeping
-    /// the same assignee and assigning yourself notify nobody. Best-effort: never fails the request.
+    /// the same assignee and assigning yourself notify nobody. Best-effort: never fails the request, and not
+    /// cancelled with it either.
     /// </summary>
     private async Task NotifyAssigneeAsync(
         WorkspaceMember actor,
@@ -473,8 +477,7 @@ public class ItemEndpoints : WorkspaceScopedController
         Guid? assignee,
         Guid boardId,
         string encryptedItemName,
-        byte[] dataKey,
-        CancellationToken ct)
+        byte[] dataKey)
     {
         if (assignee is not Guid assigneeId || assignee == previousAssignee || assigneeId == actor.UserId) return;
 
@@ -484,7 +487,7 @@ public class ItemEndpoints : WorkspaceScopedController
                 .AsNoTracking()
                 .Where(b => b.Id == boardId && b.WorkspaceId == actor.WorkspaceId)
                 .Select(b => new { Board = b.Name, Workspace = b.Workspace.Name })
-                .FirstOrDefaultAsync(ct);
+                .FirstOrDefaultAsync();
 
             // Plain text here; the notification service encrypts the names with the workspace data key.
             await _notifications.CreateAsync(
@@ -499,10 +502,9 @@ public class ItemEndpoints : WorkspaceScopedController
                     BoardId = boardId,
                     BoardName = names is null ? null : _crypto.Decrypt(names.Board, dataKey),
                     ItemName = _crypto.Decrypt(encryptedItemName, dataKey),
-                },
-                ct: ct);
+                });
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
             _logger.LogWarning(ex, "Failed to notify the assignee of item {ItemId}", itemId);
         }
@@ -628,9 +630,9 @@ public class ItemEndpoints : WorkspaceScopedController
                 await _context.SaveChangesAsync(ct);
             }
 
+            // Not tied to the request: the client going away must not leave the old boards cached.
             await transaction.CommitAsync(CancellationToken.None);
-
-            await _boardQuery.InvalidateBoardDetailsAsync(request.WorkspaceId, ct);
+            await _boardQuery.InvalidateBoardDetailsAsync(request.WorkspaceId, CancellationToken.None);
             await _realtime.NotifyAsync(request.WorkspaceId, WorkspaceRealtimeTopic.BoardData, SignalRConnectionIdToExclude);
             return Ok();
         }
@@ -712,8 +714,9 @@ public class ItemEndpoints : WorkspaceScopedController
                 await _context.SaveChangesAsync(ct);
             }
 
-            await transaction.CommitAsync(ct);
-            await _boardQuery.InvalidateBoardDetailsAsync(request.WorkspaceId, ct);
+            // Not tied to the request: the client going away must not leave the old boards cached.
+            await transaction.CommitAsync(CancellationToken.None);
+            await _boardQuery.InvalidateBoardDetailsAsync(request.WorkspaceId, CancellationToken.None);
             await _realtime.NotifyAsync(request.WorkspaceId, WorkspaceRealtimeTopic.BoardData, SignalRConnectionIdToExclude);
             return Ok();
         }

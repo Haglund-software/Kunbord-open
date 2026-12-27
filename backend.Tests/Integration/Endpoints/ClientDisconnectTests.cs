@@ -80,6 +80,108 @@ public class ClientDisconnectTests(PostgresIntegrationFixture fixture)
             .GetProperty("logRetentionDays").GetInt32();
     }
 
+    [Fact]
+    public async Task EveryBoardAndCategoryChange_IsSeen_WhenTheClientLeavesRightAfterIt()
+    {
+        var (_, owner) = NewUser("owner");
+        var (memberId, member) = NewUser("member");
+        using var _ = owner;
+        using var __ = member;
+        var id = await CreateSharedWorkspaceAsync(owner, memberId);
+
+        await ChangeAsync(owner, HttpMethod.Post, "/api/board", new CreateBoardRequest { WorkspaceId = id, Name = "First" },
+            seenAs: true, () => HasBoardAsync("First"));
+        // With boards already there, a template only marks the onboarding as done.
+        var template = new CreateBoardTemplateRequest { WorkspaceId = id, TemplateId = "three" };
+        await ChangeAsync(owner, HttpMethod.Post, "/api/board/template", template, seenAs: true, async () =>
+            (await JsonAsync(await owner.GetAsync($"/api/workspacesettings?workspaceId={id}", Ct)))
+            .GetProperty("completedOnboarding").GetBoolean());
+        await ChangeAsync(owner, HttpMethod.Post, "/api/board", new CreateBoardRequest { WorkspaceId = id, Name = "Last" },
+            seenAs: true, () => HasBoardAsync("Last"));
+        var boards = await BoardsAsync(member, id);
+        var (first, last) = (boards["First"].Id, boards["Last"].Id);
+        await ChangeAsync(owner, HttpMethod.Patch, $"/api/board/{first}",
+            new UpdateBoardRequest { WorkspaceId = id, Name = "Renamed" }, seenAs: true, () => HasBoardAsync("Renamed"));
+        await ChangeAsync(owner, HttpMethod.Put, $"/api/board/move/{first}",
+            new MoveBoardRequest { WorkspaceId = id, AfterBoardId = last },
+            seenAs: last, async () => (await BoardsAsync(member, id))["Renamed"].PreviousBoard);
+        await ChangeAsync(owner, HttpMethod.Delete, $"/api/board/{first}?workspaceId={id}", null,
+            seenAs: false, () => HasBoardAsync("Renamed"));
+        await ChangeAsync(owner, HttpMethod.Delete, $"/api/board/{last}?workspaceId={id}", null,
+            seenAs: false, () => HasBoardAsync("Last"));
+        await ChangeAsync(owner, HttpMethod.Post, "/api/board/template", template,
+            seenAs: 3, async () => (await BoardsAsync(member, id)).Count);
+
+        var categories = $"/api/category?workspaceId={id}";
+        await ChangeAsync(owner, HttpMethod.Post, categories, new CategoryRequest { Name = "Bugs" },
+            seenAs: "Bugs", CategoryAsync);
+        var category = (await JsonAsync(await owner.GetAsync(categories, Ct)))[0].GetProperty("id").GetGuid();
+        await ChangeAsync(owner, HttpMethod.Patch, $"/api/category/{category}?workspaceId={id}",
+            new CategoryRequest { Name = "Defects" }, seenAs: "Defects", CategoryAsync);
+        await ChangeAsync(owner, HttpMethod.Delete, $"/api/category/{category}?workspaceId={id}", null,
+            seenAs: null, CategoryAsync);
+
+        async Task<bool> HasBoardAsync(string name) => (await BoardsAsync(member, id)).ContainsKey(name);
+
+        async Task<string?> CategoryAsync() =>
+            (await JsonAsync(await member.GetAsync(categories, Ct))).EnumerateArray()
+            .Select(c => c.GetProperty("name").GetString()).SingleOrDefault();
+    }
+
+    [Fact]
+    public async Task EveryItemChange_IsSeen_WhenTheClientLeavesRightAfterIt()
+    {
+        var (_, owner) = NewUser("owner");
+        var (memberId, member) = NewUser("member");
+        using var _ = owner;
+        using var __ = member;
+        var id = await CreateSharedWorkspaceAsync(owner, memberId);
+        (await owner.PostAsJsonAsync("/api/board", new CreateBoardRequest { WorkspaceId = id, Name = "A" }, Ct))
+            .EnsureSuccessStatusCode();
+        (await owner.PostAsJsonAsync("/api/board", new CreateBoardRequest { WorkspaceId = id, Name = "B" }, Ct))
+            .EnsureSuccessStatusCode();
+        var boards = await BoardsAsync(member, id);
+        var (a, b) = (boards["A"].Id, boards["B"].Id);
+        var item = Guid.CreateVersion7();
+
+        await ChangeAsync(owner, HttpMethod.Post, "/api/item",
+            new CreateItemRequest { Id = item, Name = "Item", WorkspaceId = id, BoardId = a }, seenAs: (1, 0), ItemCountsAsync);
+        await ChangeAsync(owner, HttpMethod.Put, $"/api/item/{item}/move",
+            new MoveUserItemRequest { WorkspaceId = id, TargetBoardId = b }, seenAs: (0, 1), ItemCountsAsync);
+        await ChangeAsync(owner, HttpMethod.Patch, $"/api/item/{item}",
+            new UpdateItemRequest { WorkspaceId = id, TargetBoardId = a }, seenAs: (1, 0), ItemCountsAsync);
+        await ChangeAsync(owner, HttpMethod.Put, "/api/item/move/bulk",
+            new BulkMoveRequest { WorkspaceId = id, Moves = [new BulkMoveItem { ItemId = item, TargetBoardId = b }] },
+            seenAs: (0, 1), ItemCountsAsync);
+        // Not a cache, but it also comes after the save: the assignee is told.
+        await ChangeAsync(owner, HttpMethod.Patch, $"/api/item/{item}",
+            new UpdateItemRequest { WorkspaceId = id, AssigneeUserId = memberId, AssigneeUserIdSpecified = true },
+            seenAs: 1, async () =>
+                (await member.GetFromJsonAsync<NotificationListDto>("/api/notifications", Ct))!.Items
+                .Count(n => n.Kind == NotificationKind.ItemAssigned));
+
+        async Task<(int A, int B)> ItemCountsAsync()
+        {
+            var now = await BoardsAsync(member, id);
+            return (now["A"].ItemCount, now["B"].ItemCount);
+        }
+    }
+
+    private async Task<Guid> CreateSharedWorkspaceAsync(HttpClient owner, Guid memberId)
+    {
+        var id = (await JsonAsync(await owner.PostAsJsonAsync(
+            "/api/workspace",
+            new CreateWorkspaceRequest { Name = "Shared", Publicity = WorkspacePublicity.Shared }, Ct)))
+            .GetProperty("id").GetGuid();
+        await fixture.AddCollaboratorAsync(owner, id, memberId, ct: Ct);
+        return id;
+    }
+
+    /// <summary>The boards by name, from the cached details.</summary>
+    private static async Task<Dictionary<string, BoardSummaryDto>> BoardsAsync(HttpClient client, Guid workspaceId) =>
+        (await client.GetFromJsonAsync<List<BoardSummaryDto>>($"/api/board/details?workspaceId={workspaceId}", Ct))!
+        .ToDictionary(b => b.Name);
+
     /// <summary>
     /// Sends the change and disconnects as soon as it is saved. <paramref name="read"/> goes through the cache, first to fill
     /// it, and then until it gives <paramref name="seenAs"/>, because the server goes on after the client is gone.

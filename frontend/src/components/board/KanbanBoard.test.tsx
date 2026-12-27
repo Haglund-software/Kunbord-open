@@ -29,6 +29,7 @@ import {
 	selectedItemIdsAtom,
 } from "@/utils/jotai/Multiselect";
 import { BoardSettingsProvider } from "./BoardSettings";
+import { BoardToolbar } from "./BoardToolbar";
 import { KanbanBoard } from "./KanbanBoard";
 import { makeBoard } from "./state/testBoards";
 
@@ -64,7 +65,7 @@ let stop: () => void;
 
 beforeAll(() => {
 	// jsdom has no matchMedia; Chakra's breakpoints read it.
-	window.matchMedia ??= ((query: string) => ({
+	window.matchMedia ??= (query) => ({
 		matches: false,
 		media: query,
 		onchange: null,
@@ -73,7 +74,7 @@ beforeAll(() => {
 		addListener: () => {},
 		removeListener: () => {},
 		dispatchEvent: () => false,
-	})) as unknown as typeof window.matchMedia;
+	});
 });
 
 beforeEach(() => {
@@ -107,16 +108,28 @@ function renderBoard() {
 			<QueryClientProvider client={queryClient}>
 				<JotaiProvider store={store}>
 					<BoardSettingsProvider>
+						<BoardToolbar view="board" />
 						<KanbanBoard />
 					</BoardSettingsProvider>
 				</JotaiProvider>
 			</QueryClientProvider>
 		</ChakraProvider>,
 	);
-	const board = (name: string) =>
-		screen.getByRole("heading", { name }).closest("div") as HTMLElement;
+	const board = (name: string) => {
+		const column = screen.getByRole("heading", { name }).closest("div");
+		if (!column) throw new Error(`No column around the heading "${name}"`);
+		return column;
+	};
 	return { todo: board("todo"), done: board("done") };
 }
+
+const searchBox = () =>
+	screen.getByRole<HTMLInputElement>("textbox", {
+		name: t.itemSearchPlaceholder,
+	});
+
+const searchFor = (value: string) =>
+	fireEvent.change(searchBox(), { target: { value } });
 
 const cards = (board: HTMLElement) =>
 	[...board.querySelectorAll("li")].map((card) => card.textContent);
@@ -128,25 +141,45 @@ describe("KanbanBoard", () => {
 		expect(cards(done)).toEqual(["Bread"]);
 	});
 
-	it("filters one board by its search until it closes", async () => {
+	it("filters every board by one search until it is cleared", () => {
 		const { todo, done } = renderBoard();
-		fireEvent.click(
-			within(todo).getByRole("button", { name: t.searchItemsEnterAria }),
-		);
-		fireEvent.change(
-			await within(todo).findByPlaceholderText(t.itemSearchPlaceholder),
-			{
-				target: { value: "pea" },
-			},
-		);
-
+		searchFor("ea");
 		expect(cards(todo)).toEqual(["Pears"]);
 		expect(cards(done)).toEqual(["Bread"]);
 
-		fireEvent.click(
-			within(todo).getByRole("button", { name: t.searchItemsExitAria }),
-		);
+		searchFor("apples");
+		expect(cards(todo)).toEqual(["Apples"]);
+		expect(cards(done)).toEqual([]);
+
+		fireEvent.click(screen.getByRole("button", { name: t.clearItemSearch }));
 		expect(cards(todo)).toEqual(["Apples", "Pears"]);
+		expect(cards(done)).toEqual(["Bread"]);
+		expect(document.activeElement).toBe(searchBox());
+		expect(screen.queryByRole("button", { name: t.clearItemSearch })).toBe(
+			null,
+		);
+	});
+
+	it("clears the search on Escape before it leaves focus mode", () => {
+		const { todo } = renderBoard();
+		fireEvent.click(
+			within(todo).getByRole("button", { name: t.focusBoardAria }),
+		);
+		searchFor("apples");
+
+		fireEvent.keyDown(searchBox(), { key: "Escape" });
+		expect(searchBox().value).toBe("");
+		expect(screen.queryByRole("heading", { name: "done" })).toBeNull();
+
+		fireEvent.keyDown(searchBox(), { key: "Escape" });
+		expect(screen.getByRole("heading", { name: "done" })).toBeTruthy();
+	});
+
+	it("keeps the search on an Escape that ends an input composition", () => {
+		renderBoard();
+		searchFor("apples");
+		fireEvent.keyDown(searchBox(), { key: "Escape", isComposing: true });
+		expect(searchBox().value).toBe("apples");
 	});
 
 	it("shows one board alone in focus mode, on a small screen too", () => {
@@ -159,6 +192,41 @@ describe("KanbanBoard", () => {
 
 		fireEvent.click(screen.getByRole("button", { name: t.exitFocusBoardAria }));
 		expect(screen.getByRole("heading", { name: "done" })).toBeTruthy();
+	});
+
+	it("selects a card by its check box, and deselects it again", async () => {
+		const { todo } = renderBoard();
+		act(() => store.set(multiselectModeAtom, true));
+
+		const checkbox = within(todo).getAllByRole("checkbox")[1];
+		// What a mouse clicks: the label around the hidden input.
+		const label = checkbox.closest("label");
+		if (!label) throw new Error("The check box has no label");
+
+		for (const target of [checkbox, label]) {
+			await act(async () => {
+				fireEvent.click(target);
+			});
+			expect(store.get(selectedItemIdsAtom)).toEqual(new Set(["todo-1"]));
+			await act(async () => {
+				fireEvent.click(target);
+			});
+			expect(store.get(selectedItemIdsAtom)).toEqual(new Set());
+		}
+	});
+
+	it("tells an empty board from one with no matches", () => {
+		queryClient.setQueryData(queryKeys.boards(WORKSPACE), [
+			makeBoard("todo", ["Apples"]),
+			makeBoard("done", []),
+		]);
+		const { todo, done } = renderBoard();
+		expect(within(done).getByText(t.emptyHeading)).toBeTruthy();
+		expect(within(todo).queryByText(t.searchNoMatchesHeading)).toBeNull();
+
+		searchFor("zzz");
+		expect(within(todo).getByText(t.searchNoMatchesHeading)).toBeTruthy();
+		expect(within(done).queryByText(t.searchNoMatchesHeading)).toBeNull();
 	});
 
 	it("selects a card on click, and a board's cards with select all", () => {

@@ -254,7 +254,6 @@ export interface ISettingsLayout {
 	account: string;
 	workspaces: string;
 	manageBoards: string;
-	boardLayout: string;
 	/** Language, theme, display and accessibility on one page. */
 	preferences: string;
 	/** Account-wide AI: the token pool, usage by workspace, and which workspaces have AI on. */
@@ -362,11 +361,9 @@ export interface ISettingsUserPreferences {
 	saveFailed: string;
 	tryAgain: string;
 	pages: {
-		boardLayout: ISettingsPreferencePage;
 		preferences: ISettingsPreferencePage;
 	};
 	sections: {
-		boardLayout: string;
 		display: string;
 		appearance: string;
 		accessibility: string;
@@ -442,7 +439,7 @@ export interface ISettingsBoard {
 	};
 	editDialog: {
 		title: (name: string) => string;
-		editTooltip: string;
+		triggerLabel: string;
 		nameLabel: string;
 		namePlaceholder: string;
 		descLabel: string;
@@ -455,11 +452,11 @@ export interface ISettingsBoard {
 		saveBtn: string;
 	};
 	clearDialog: {
-		destructiveLabel: string;
+		actionLabel: string;
 		title: (name: string) => string;
 		body: string;
-		countWillBeErased: (n: number) => string;
-		noUndo: string;
+		countWillBeArchived: (n: number) => string;
+		restoreHint: string;
 		confirmPrompt: string;
 		confirmWord: string;
 		confirmSuffix: string;
@@ -481,20 +478,29 @@ export interface ISettingsBoard {
 		deleteBtn: string;
 		cancelBtn: string;
 		requireEmptyTooltip: string;
-		deleteTooltip: string;
+		triggerLabel: string;
 	};
-	table: {
+	layout: {
 		heading: string;
 		subheading: string;
-		loadingBoards: string;
-		colNum: string;
-		colName: string;
-		colDesc: string;
-		colColor: string;
-		colItems: string;
-		colActions: string;
-		moveUp: string;
-		moveDown: string;
+		reorderBoard: (name: string) => string;
+		/** Read by screen readers on a board that can be dragged. */
+		dragInstructions: string;
+		/** Above the preview on a phone, where the board page ignores the column settings. */
+		phoneNote: string;
+		ownerOnlyHint: string;
+		/** The made-up cards in the preview. */
+		example: {
+			name: string;
+			otherName: string;
+			description: string;
+		};
+	};
+	actions: {
+		heading: string;
+		searchPlaceholder: string;
+		clearSearch: string;
+		noMatches: string;
 	};
 	toasts: {
 		updated: string;
@@ -1104,12 +1110,9 @@ export interface IItemContainer {
 	searchNoMatchesHeading: string;
 	searchNoMatchesBody: string;
 	itemSearchPlaceholder: string;
-	searchItemsEnterAria: string;
-	searchItemsExitAria: string;
+	clearItemSearch: string;
 	focusBoardAria: string;
 	exitFocusBoardAria: string;
-	searchPanelDragPausedHint: string;
-	searchBlocksDropBadge: string;
 	itemCountBadgeTitle: string;
 	addNewItemButtonAria: string;
 }

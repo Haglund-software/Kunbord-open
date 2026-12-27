@@ -161,7 +161,6 @@ export const no: ITranslations = {
 			account: "Konto",
 			workspaces: "Arbeidsområder",
 			manageBoards: "Administrer tavler",
-			boardLayout: "Tavleoppsett",
 			preferences: "Preferanser",
 			aiUsage: "KI",
 			aiUsageWorkspace: "KI-bruk",
@@ -264,11 +263,6 @@ export const no: ITranslations = {
 			saveFailed: "Kunne ikke lagre innstillinger.",
 			tryAgain: "Prøv igjen.",
 			pages: {
-				boardLayout: {
-					title: "Tavleoppsett",
-					description:
-						"Kolonneantall, korttetthet og brytatferd for tavler i dette arbeidsområdet.",
-				},
 				preferences: {
 					title: "Preferanser",
 					description:
@@ -276,7 +270,6 @@ export const no: ITranslations = {
 				},
 			},
 			sections: {
-				boardLayout: "Tavleoppsett",
 				display: "Visning",
 				appearance: "Utseende",
 				accessibility: "Tilgjengelighet",
@@ -368,7 +361,7 @@ export const no: ITranslations = {
 			},
 			editDialog: {
 				title: (name: string) => `Rediger ${name}`,
-				editTooltip: "Rediger tavle",
+				triggerLabel: "Rediger",
 				nameLabel: "Navn",
 				namePlaceholder: "f.eks. Pågår",
 				descLabel: "Beskrivelse",
@@ -381,64 +374,71 @@ export const no: ITranslations = {
 				saveBtn: "Lagre endringer",
 			},
 			clearDialog: {
-				destructiveLabel: "Destruktiv handling",
-				title: (name: string) => `Tøm alle elementer fra ${name}?`,
-				body: "Alle elementer på denne tavlen vil bli permanent slettet. Denne handlingen kan ikke angres.",
-				countWillBeErased: (n: number) =>
-					`${n} ${n === 1 ? "element" : "elementer"} vil bli permanent slettet`,
-				noUndo:
-					"Ingen papirkurv, ingen angring, ingen historikk. Borte er borte.",
+				actionLabel: "Flytt til arkiv",
+				title: (name: string) => `Arkiver alle elementer fra ${name}?`,
+				body: "Alle elementer på denne tavlen vil bli flyttet til arbeidsområdets arkiv. Selve tavlen beholdes.",
+				countWillBeArchived: (n: number) =>
+					`${n} ${n === 1 ? "element" : "elementer"} vil bli flyttet til arkivet`,
+				restoreHint:
+					"Du kan gjenopprette arkiverte elementer til en tavle, eller slette dem permanent, på Arkiv-siden.",
 				confirmPrompt: "Skriv",
-				confirmWord: "Tøm tavle",
+				confirmWord: "Arkiver elementer",
 				confirmSuffix: "for å bekrefte",
-				confirmHint:
-					"Dette bekrefter at du forstår at handlingen ikke kan angres.",
+				confirmHint: "Dette hindrer at en tavle blir tømt ved et uhell.",
 				shortcutConfirm: "for å bekrefte",
 				shortcutCancel: "Avbryt",
-				clearBtn: "Tøm elementer",
+				clearBtn: "Arkiver elementer",
 				cancelBtn: "Avbryt",
 				alreadyEmpty: "Tavlen er allerede tom",
-				triggerLabel: "Tøm alle elementer fra tavle",
-				clearBoardAriaLabel: "Skriv Tøm tavle for å bekrefte",
+				triggerLabel: "Arkiver",
+				clearBoardAriaLabel: "Skriv Arkiver elementer for å bekrefte",
 			},
 			deleteDialog: {
 				destructiveLabel: "Destruktiv handling",
 				title: (name: string) => `Slett ${name}?`,
 				body: "Denne tavlen vil bli permanent slettet sammen med alle innstillinger og konfigurasjoner. Denne handlingen kan ikke angres.",
 				bulletRemoved: "Tavlen vil bli permanent fjernet.",
-				requireEmpty:
-					"Kun tomme tavler kan slettes. Elementer må tømmes først.",
+				requireEmpty: "Kun tomme tavler kan slettes. Arkiver elementene først.",
 				deleteBtn: "Slett tavle",
 				cancelBtn: "Avbryt",
-				requireEmptyTooltip: "Tøm alle elementer før du sletter tavlen",
-				deleteTooltip: "Slett tavle",
+				requireEmptyTooltip: "Arkiver alle elementer før du sletter tavlen",
+				triggerLabel: "Slett",
 			},
-			table: {
-				heading: "Dine tavler",
-				subheading:
-					"Tavler i dette arbeidsområdet, i visningsrekkefølge fra venstre til høyre.",
-				loadingBoards: "Laster tavler…",
-				colNum: "#",
-				colName: "Tavle",
-				colDesc: "Beskrivelse",
-				colColor: "Farge",
-				colItems: "Elementer",
-				colActions: "Handlinger",
-				moveUp: "Flytt opp",
-				moveDown: "Flytt ned",
+			layout: {
+				heading: "Oppsett",
+				subheading: "Dra tavlene i den rekkefølgen du vil vise dem.",
+				reorderBoard: (name: string) => `Endre plasseringen til ${name}`,
+				dragInstructions:
+					"Trykk på mellomrom for å løfte tavlen. Flytt den med piltastene, trykk på mellomrom igjen for å slippe den, eller Escape for å avbryte.",
+				phoneNote:
+					"Slik ser tavlene ut på en datamaskin. Telefoner viser alltid én tavle per rad.",
+				ownerOnlyHint:
+					"Bare eieren av arbeidsområdet kan endre disse innstillingene.",
+				example: {
+					name: "Eksempel",
+					otherName: "Enda et eksempel",
+					description: "Med beskrivelse",
+				},
+			},
+			actions: {
+				heading: "Tavlehandlinger",
+				searchPlaceholder: "Søk på navn, beskrivelse eller farge",
+				clearSearch: "Tøm søk",
+				noMatches: "Ingen tavler matcher søket.",
 			},
 			toasts: {
 				updated: "Tavle oppdatert.",
 				updatedDesc: "Endringer lagret.",
-				cleared: "Tavlen ble tømt.",
-				clearedDesc: (n: number) => `Fjernet ${n} elementer fra tavlen.`,
+				cleared: "Elementene ble arkivert.",
+				clearedDesc: (n: number) =>
+					`Flyttet ${n} ${n === 1 ? "element" : "elementer"} til arkivet.`,
 				deleted: "Tavlen ble slettet.",
 				deletedDesc: (name: string) => `Fjernet «${name}».`,
 				moved: "Tavle flyttet.",
 				movedDesc: "Rekkefølge oppdatert.",
 				createFailed: "Kunne ikke opprette tavle",
 				updateFailed: "Kunne ikke oppdatere tavle",
-				clearFailed: "Kunne ikke tømme tavle",
+				clearFailed: "Kunne ikke arkivere elementer",
 				deleteFailed: "Kunne ikke slette tavle",
 				moveFailed: "Kunne ikke flytte tavle",
 				tryAgain: "Prøv igjen.",
@@ -1104,13 +1104,9 @@ export const no: ITranslations = {
 		searchNoMatchesHeading: "Ingen treff",
 		searchNoMatchesBody: "Prøv et annet søkeord",
 		itemSearchPlaceholder: "Søk i elementer…",
-		searchItemsEnterAria: "Søk i elementer",
-		searchItemsExitAria: "Lukk søk",
+		clearItemSearch: "Tøm søk",
 		focusBoardAria: "Vis bare denne tavlen",
 		exitFocusBoardAria: "Vis alle tavler",
-		searchPanelDragPausedHint:
-			"Søk er åpent i denne kolonnen — dra og slipp er satt på pause her til du lukker søket.",
-		searchBlocksDropBadge: "Søk",
 		itemCountBadgeTitle: "Antall elementer",
 		addNewItemButtonAria: "Legg til nytt element",
 	},

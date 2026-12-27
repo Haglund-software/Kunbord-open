@@ -20,7 +20,10 @@ public class BoardEndpoints : WorkspaceScopedController
     private readonly DataContext _context;
     private readonly WorkspaceQuery _workspaceQuery;
     private readonly BoardQuery _boardQuery;
+    private readonly CategoryQuery _categoryQuery;
+    private readonly ArchiveQuery _archiveQuery;
     private readonly ColorQuery _colorQuery;
+    private readonly ItemArchiver _itemArchiver;
     private readonly ICryptoService _crypto;
     private readonly IWorkspaceRealtimeNotifier _realtime;
     private readonly IWorkspaceActivityLog _activityLog;
@@ -30,7 +33,10 @@ public class BoardEndpoints : WorkspaceScopedController
         DataContext context,
         WorkspaceQuery workspaceQuery,
         BoardQuery boardQuery,
+        CategoryQuery categoryQuery,
+        ArchiveQuery archiveQuery,
         ColorQuery colorQuery,
+        ItemArchiver itemArchiver,
         ICryptoService crypto,
         IWorkspaceRealtimeNotifier realtime,
         IWorkspaceActivityLog activityLog,
@@ -42,7 +48,10 @@ public class BoardEndpoints : WorkspaceScopedController
         _context = context;
         _workspaceQuery = workspaceQuery;
         _boardQuery = boardQuery;
+        _categoryQuery = categoryQuery;
+        _archiveQuery = archiveQuery;
         _colorQuery = colorQuery;
+        _itemArchiver = itemArchiver;
         _crypto = crypto;
         _realtime = realtime;
         _activityLog = activityLog;
@@ -638,70 +647,83 @@ public class BoardEndpoints : WorkspaceScopedController
     }
 
     /// <summary>
-    /// Delete all items in a board (only if its workspace is owned by authenticated user).
+    /// Move all items on a board into the workspace archive (only if its workspace is owned by authenticated user).
     /// </summary>
     [HttpDelete("{id:guid}/items")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult> ClearBoardItems(
         Guid id, [FromQuery] Guid workspaceId, CancellationToken ct = default)
     {
         var auth = await AuthorizeAsync(workspaceId, WorkspaceCapability.ManageBoards, ct);
         if (!auth.Succeeded) return Reject(auth);
-        var safeWorkspaceId = workspaceId;
 
         var logging = await _activityLog.PrimeAsync(auth.Member, ct);
-        var dataKey = logging ? await _workspaceQuery.GetWorkspaceDataKeyAsync(safeWorkspaceId, ct) : null;
+        var dataKey = logging ? await _workspaceQuery.GetWorkspaceDataKeyAsync(workspaceId, ct) : null;
 
-        // One transaction, so the items are never deleted without their log entry.
-        await using (var transaction = await _context.Database.BeginTransactionAsync(ct))
+        TxOutcome<bool>? outcome;
+        try
         {
-            var boardName = await _context.Boards
-                .AsNoTracking()
-                .Where(b => b.Id == id && b.WorkspaceId == safeWorkspaceId)
-                .Select(b => b.Name)
-                .FirstOrDefaultAsync(ct);
-
-            if (boardName is null)
-                return NotFound(new { error = "Board not found." });
-
-            var itemNames = dataKey is null ? [] : await BoardItemNamesAsync(id, ct);
-
-            var deleted = await _context.Items
-                .Where(i => i.BoardId == id)
-                .ExecuteDeleteAsync(ct);
-
-            if (dataKey is not null)
+            outcome = await SerializableTransaction.RunAsync(_context, _logger, "Clear board", async () =>
             {
-                await _activityLog.RecordAsync(
-                    auth.Member, WorkspaceLogAction.BoardCleared, WorkspaceLogEntityType.Board, id,
-                    new BoardItemsRemovedLogPayload(
-                        _crypto.Decrypt(boardName, dataKey),
-                        deleted,
-                        itemNames.Select(n => _crypto.Decrypt(n, dataKey)).ToList()),
-                    ct);
-                await _context.SaveChangesAsync(ct);
-            }
+                var boardName = await _context.Boards
+                    .Where(b => b.Id == id && b.WorkspaceId == workspaceId)
+                    .Select(b => b.Name)
+                    .FirstOrDefaultAsync(ct);
+                if (boardName is null)
+                    return TxOutcome<bool>.Fail(NotFound(new { error = "Board not found." }));
 
-            await transaction.CommitAsync(CancellationToken.None);
+                // None stays on the board, so there is nothing to relink.
+                var items = await _context.Items
+                    .Where(i => i.BoardId == id)
+                    .OrderBy(i => i.Id)
+                    .ToListAsync(ct);
+                await _itemArchiver.ArchiveAsync(
+                    workspaceId, auth.Member.UserId, items.Select(i => (i, boardName)).ToList(), ct);
+
+                if (dataKey is not null)
+                    await _activityLog.RecordAsync(
+                        auth.Member, WorkspaceLogAction.BoardCleared, WorkspaceLogEntityType.Board, id,
+                        new BoardClearedLogPayload(
+                            _crypto.Decrypt(boardName, dataKey),
+                            items.Count,
+                            WorkspaceActivityLog.FirstNames(items.Select(i => _crypto.Decrypt(i.Name, dataKey)))),
+                        ct);
+
+                await _context.SaveChangesAsync(ct);
+                return TxOutcome<bool>.Ok(true);
+            }, ct);
+        }
+        catch (DbUpdateException)
+        {
+            return BadRequest(new { error = "Failed to clear board." });
         }
 
-        await _boardQuery.InvalidateBoardDetailsAsync(safeWorkspaceId, ct);
-        await _workspaceQuery.InvalidateWorkspacesAsync(auth.Member.UserId, ct);
-        await _realtime.NotifyAsync(safeWorkspaceId, WorkspaceRealtimeTopic.BoardData, SignalRConnectionIdToExclude);
+        if (outcome is null) return Conflict(new { error = "Concurrent update detected. Please retry." });
+        if (outcome.Failure is not null) return outcome.Failure;
+
+        // Not cancelled with the request: the items have moved already.
+        await _archiveQuery.InvalidateArchivedItemsAsync(workspaceId, CancellationToken.None);
+        await _boardQuery.InvalidateBoardDetailsAsync(workspaceId, CancellationToken.None);
+        await _categoryQuery.InvalidateCategoriesAsync(workspaceId, CancellationToken.None);
+        await _workspaceQuery.InvalidateWorkspacesAsync(auth.Member.UserId, CancellationToken.None);
+        await _realtime.NotifyAsync(workspaceId, WorkspaceRealtimeTopic.BoardData, SignalRConnectionIdToExclude);
         return NoContent();
     }
 
     /// <summary>
-    /// Delete a board (only if its workspace is owned by authenticated user).
+    /// Delete an empty board (only if its workspace is owned by authenticated user).
     /// </summary>
     [HttpDelete("{id:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult> DeleteBoard(
         Guid id, [FromQuery] Guid workspaceId, CancellationToken ct = default)
     {
@@ -728,6 +750,13 @@ public class BoardEndpoints : WorkspaceScopedController
                 return NotFound();
             }
 
+            // The items would be deleted with the board, and only archived items may be deleted for good.
+            if (await _context.Items.AnyAsync(i => i.BoardId == id, ct))
+            {
+                await transaction.RollbackAsync(ct);
+                return Conflict(new { error = "Only empty boards can be deleted. Clear the board first." });
+            }
+
             // Stitch the linked list back together
             var successor = involvedBoards.FirstOrDefault(b => b.PreviousBoard == id);
             if (successor != null)
@@ -737,15 +766,9 @@ public class BoardEndpoints : WorkspaceScopedController
 
             if (dataKey is not null)
             {
-                // The cascade deletes the items without EF knowing, so read them first.
-                var itemCount = await _context.Items.CountAsync(i => i.BoardId == id, ct);
-                var itemNames = await BoardItemNamesAsync(id, ct);
                 await _activityLog.RecordAsync(
                     auth.Member, WorkspaceLogAction.BoardDeleted, WorkspaceLogEntityType.Board, id,
-                    new BoardItemsRemovedLogPayload(
-                        _crypto.Decrypt(board.Name, dataKey),
-                        itemCount,
-                        itemNames.Select(n => _crypto.Decrypt(n, dataKey)).ToList()),
+                    new NameLogPayload(_crypto.Decrypt(board.Name, dataKey)),
                     ct);
             }
 
@@ -771,16 +794,6 @@ public class BoardEndpoints : WorkspaceScopedController
 
         return NoContent();
     }
-
-    /// <summary>Encrypted names of the first items on a board, for a log payload.</summary>
-    private Task<List<string>> BoardItemNamesAsync(Guid boardId, CancellationToken ct) =>
-        _context.Items
-            .AsNoTracking()
-            .Where(i => i.BoardId == boardId)
-            .OrderBy(i => i.Id)
-            .Select(i => i.Name)
-            .Take(WorkspaceActivityLog.MaxNames)
-            .ToListAsync(ct);
 }
 
 public class CreateBoardRequest

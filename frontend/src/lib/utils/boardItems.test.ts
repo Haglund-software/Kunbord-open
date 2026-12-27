@@ -122,11 +122,11 @@ describe("insertItemAt", () => {
 
 describe("moveItem", () => {
 	it("moves an item down within a board", () => {
-		const [board] = moveItem(
-			[abc()],
-			{ boardId: "board-1", index: 0 },
-			{ boardId: "board-1", index: 2 },
-		);
+		const [board] = moveItem([abc()], {
+			itemId: "a",
+			boardId: "board-1",
+			afterItemId: "c",
+		});
 		expect(links(board)).toEqual([
 			["b", null],
 			["c", "b"],
@@ -135,11 +135,11 @@ describe("moveItem", () => {
 	});
 
 	it("moves an item up within a board", () => {
-		const [board] = moveItem(
-			[abc()],
-			{ boardId: "board-1", index: 2 },
-			{ boardId: "board-1", index: 0 },
-		);
+		const [board] = moveItem([abc()], {
+			itemId: "c",
+			boardId: "board-1",
+			afterItemId: null,
+		});
 		expect(links(board)).toEqual([
 			["c", null],
 			["a", "c"],
@@ -149,11 +149,11 @@ describe("moveItem", () => {
 
 	it("moves an item to another board and sets its board", () => {
 		const target = makeBoard([makeItem("x", null)], "board-2");
-		const [source, moved] = moveItem(
-			[abc(), target],
-			{ boardId: "board-1", index: 1 },
-			{ boardId: "board-2", index: 1 },
-		);
+		const [source, moved] = moveItem([abc(), target], {
+			itemId: "b",
+			boardId: "board-2",
+			afterItemId: "x",
+		});
 		expect(links(source)).toEqual([
 			["a", null],
 			["c", "a"],
@@ -166,21 +166,33 @@ describe("moveItem", () => {
 	});
 
 	it("moves an item to an empty board", () => {
-		const [, moved] = moveItem(
-			[abc(), makeBoard([], "board-2")],
-			{ boardId: "board-1", index: 0 },
-			{ boardId: "board-2", index: 0 },
-		);
+		const [, moved] = moveItem([abc(), makeBoard([], "board-2")], {
+			itemId: "a",
+			boardId: "board-2",
+			afterItemId: null,
+		});
 		expect(links(moved)).toEqual([["a", null]]);
 	});
 
-	it("changes nothing when the target board doesn't exist", () => {
+	it("goes on top when the item to follow isn't on the target board", () => {
+		const target = makeBoard([makeItem("x", null)], "board-2");
+		const [, moved] = moveItem([abc(), target], {
+			itemId: "b",
+			boardId: "board-2",
+			afterItemId: "a",
+		});
+		expect(links(moved)).toEqual([
+			["b", null],
+			["x", "b"],
+		]);
+	});
+
+	it.each([
+		{ itemId: "a", boardId: "missing", afterItemId: null },
+		{ itemId: "missing", boardId: "board-1", afterItemId: null },
+	])("changes nothing without the item or its board: %o", (move) => {
 		const boards = [abc()];
-		const [board] = moveItem(
-			boards,
-			{ boardId: "board-1", index: 0 },
-			{ boardId: "missing", index: 0 },
-		);
+		const [board] = moveItem(boards, move);
 		expect(board).toBe(boards[0]);
 	});
 });

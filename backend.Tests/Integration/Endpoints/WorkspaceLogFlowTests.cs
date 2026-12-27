@@ -145,7 +145,7 @@ public class WorkspaceLogFlowTests(PostgresIntegrationFixture fixture)
     }
 
     [Fact]
-    public async Task ClearBoard_LogsTheDeletedItems()
+    public async Task ClearBoard_LogsTheArchivedItems()
     {
         var (client, workspaceId, boardId) = await CreateWorkspaceAsync(shared: true, retentionDays: 7);
         await CreateItemAsync(client, workspaceId, boardId, "One");
@@ -157,6 +157,7 @@ public class WorkspaceLogFlowTests(PostgresIntegrationFixture fixture)
         var page = await GetLogsAsync(client, workspaceId);
         var entry = Assert.Single(page.Items, e => e.Action == WorkspaceLogAction.BoardCleared);
         Assert.Equal(2, entry.Payload.GetProperty("itemCount").GetInt32());
+        Assert.Equal(["One", "Two"], entry.Payload.GetProperty("names").EnumerateArray().Select(n => n.GetString()).Order());
     }
 
     [Fact]

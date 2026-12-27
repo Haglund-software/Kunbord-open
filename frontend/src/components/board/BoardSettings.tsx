@@ -22,10 +22,10 @@ import { useWorkspaceItemAccess } from "@/utils/hooks/useWorkspaceItemAccess";
 import { multiselectModeAtom } from "@/utils/jotai/Multiselect";
 
 /**
- * What every board and card on the kanban board shares: the workspace's and
- * the user's settings and access. Read once, for the whole
- * board, instead of in every board and card. They change rarely; state that
- * changes as the user works (drag, search, selection) lives in jotai.
+ * What the toolbar, the boards and their cards, and the table share: the
+ * workspace's and the user's settings and access. Read once for all of them.
+ * They change rarely; state that changes as the user works (drag, search,
+ * selection) lives in jotai.
  */
 export interface BoardSettings {
 	canEditItems: boolean;

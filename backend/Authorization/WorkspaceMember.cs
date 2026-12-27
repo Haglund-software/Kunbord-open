@@ -3,8 +3,9 @@ using backend.Models;
 namespace backend.Authorization;
 
 /// <summary>
-/// The caller's standing in one workspace. Only the account owner or a user with an access row is a member.
+/// The caller's standing in one workspace. Everyone with an access row is a member, the account owner included.
 /// </summary>
+/// <param name="Permission">Owner for the account owner (<see cref="WorkspaceRules.EffectivePermission"/>).</param>
 public sealed record WorkspaceMember(
     Guid UserId,
     Guid WorkspaceId,

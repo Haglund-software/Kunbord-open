@@ -55,7 +55,7 @@ public class WorkspaceInviteEndpoints : WorkspaceScopedController
             .AsNoTracking()
             .FirstOrDefaultAsync(wa => wa.WorkspaceId == invite.WorkspaceId && wa.UserId == callerId, ct);
         if (existing != null)
-            return Ok(WorkspaceUtil.ToDto(existing));
+            return Ok(WorkspaceUtil.ToDto(existing, invite.Workspace.OwnerId));
 
         if (invite.RedeemedAt != null)
             return BadRequest(new { error = "Invite has already been used." });
@@ -68,13 +68,8 @@ public class WorkspaceInviteEndpoints : WorkspaceScopedController
         if (invite.DefaultPermission != WorkspacePermission.Read)
             return BadRequest(new { error = "Invite is no longer valid." });
 
-        var workspace = invite.Workspace;
-
-        if (workspace.Publicity != WorkspacePublicity.Shared)
+        if (invite.Workspace.Publicity != WorkspacePublicity.Shared)
             return BadRequest(new { error = "Workspace is not accepting collaborators." });
-
-        if (workspace.OwnerId == callerId)
-            return Conflict(new { error = "Workspace owner already has access." });
 
         return null;
     }
@@ -338,7 +333,7 @@ public class WorkspaceInviteEndpoints : WorkspaceScopedController
             await _realtime.NotifyAsync(invite.WorkspaceId, WorkspaceRealtimeTopic.Access, SignalRConnectionIdToExclude);
             await _realtime.NotifyAsync(invite.WorkspaceId, WorkspaceRealtimeTopic.Invites, SignalRConnectionIdToExclude);
 
-            return Created((string?)null, WorkspaceUtil.ToDto(access));
+            return Created((string?)null, WorkspaceUtil.ToDto(access, invite.Workspace.OwnerId));
         }
         catch (Exception ex) when (PostgresConcurrency.IsSerializationFailure(ex))
         {

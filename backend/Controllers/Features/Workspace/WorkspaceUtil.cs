@@ -1,3 +1,4 @@
+using backend.Authorization;
 using backend.Models;
 
 namespace backend.Features;
@@ -6,13 +7,13 @@ namespace backend.Features;
 public static class WorkspaceUtil
 {
     /// <summary>
-    /// A collaborator access row as the access and invite endpoints return it. The username is not loaded here.
+    /// An access row as the access and invite endpoints return it. The username is not loaded here.
     /// </summary>
-    internal static WorkspaceAccessDto ToDto(WorkspaceAccess access) => new()
+    internal static WorkspaceAccessDto ToDto(WorkspaceAccess access, Guid ownerId) => new()
     {
         UserId = access.UserId,
         WorkspaceId = access.WorkspaceId,
-        Permission = access.Permission,
+        Permission = WorkspaceRules.EffectivePermission(access.UserId, ownerId, access.Permission),
         Username = string.Empty,
     };
 }

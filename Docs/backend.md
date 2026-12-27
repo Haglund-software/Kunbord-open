@@ -192,6 +192,10 @@ they are today, and the integration tests build their database from it. EF doesn
 or changing one, add a migration with a copy of its SQL. It has to be a copy, as in `Migrations/InitialCreateSql.cs`, or
 the next change would also change a released migration. A test fails if the migrations and the list end up different.
 
+One of those constraints, between `Workspaces` and `WorkspaceAccesses`, is checked at commit. A migration that has
+inserted into one of them, deleted from it or changed an id there can't alter the two tables afterwards ("pending trigger
+events"). Run `SET CONSTRAINTS ALL IMMEDIATE;` in between.
+
 Enums with a fixed set of values, such as `ItemPriority` and `WorkspacePermission`, have a check constraint
 (`AllowOnlyDefinedValues` in `Data/DataContext.cs`), so adding a value to one needs a migration. A request that sets one
 must refuse other numbers itself, with `[EnumDataType]`, or the constraint makes it a 500.
@@ -234,8 +238,8 @@ Accounts are ASP.NET Core Identity users in `AspNetUsers`. Every other table and
 - Items refer to the account, not the membership, so someone who leaves a workspace stays on their items as a former
   member.
 - If a database already had a workspace whose owner was gone when the keys were added, the workspace is kept,
-  PostgreSQL's log has a warning about it, and `FK_Workspaces_AspNetUsers_OwnerId` stays `NOT VALID`. New rows are
-  checked either way.
+  PostgreSQL's log has a warning about it, and `FK_Workspaces_AspNetUsers_OwnerId` and
+  `FK_Workspaces_WorkspaceAccesses_OwnerId_Id` stay `NOT VALID`. New rows are checked either way.
 - Signing in sets the `kunbord_session` cookie (`Startup/AuthSetup.cs`). Every endpoint needs a signed-in user unless it
   is marked `[AllowAnonymous]`. Controllers read the id as `CurrentUserId` (`Guid?`).
 - Every write needs the `X-Kunbord-Request` header (`Startup/CsrfSetup.cs`). The frontend's API client sends it.
@@ -270,6 +274,21 @@ allows no more than one. No role opens other people's workspaces.
   the app needs one to show.
 - Changing a column of `AspNetUsers` outside Identity must set a new `ConcurrencyStamp`. Identity saves every column, so
   one that loaded the account earlier would otherwise put the old value back.
+
+## Workspace members
+
+- Everyone in a workspace has one row in `WorkspaceAccesses`, the owner too, also in a private workspace. "Who is in
+  this workspace" is therefore only that table.
+- `Workspaces.OwnerId` is the only record of who owns a workspace. The owner's own row says `Admin`, and a check
+  constraint refuses `Owner` there. `WorkspaceRules.EffectivePermission` compares with `OwnerId` and gives the permission
+  that authorization and the API use, so never return or compare the stored one directly.
+- The owner's row can't be removed while they own the workspace, and only a member can become the owner: `(OwnerId, Id)`
+  refers to that row (`Data/WorkspaceOwnerConstraint.cs`). It is checked at commit, so save a new workspace and its
+  owner's row (`WorkspaceOwnerAccess.CreateOwnerRow`) in one transaction.
+- What someone chose or was given in one workspace belongs to their row and goes with it when they leave: how often they
+  get emails (on the row itself), their board settings (`UserWorkspaceSettings`) and their AI limit
+  (`AiTokenAllocations`).
+- The member list of a private workspace is empty in the API. A private workspace shows no people.
 
 ## Code layout
 

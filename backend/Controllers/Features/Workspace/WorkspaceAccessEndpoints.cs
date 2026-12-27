@@ -37,7 +37,7 @@ public class WorkspaceAccessEndpoints : WorkspaceScopedController
     }
 
     /// <summary>
-    /// List all collaborator access rows for a workspace
+    /// List everyone in a shared workspace, the owner included. Empty for a private one, which shows no people.
     /// </summary>
     [HttpGet]
     [ProducesResponseType(StatusCodes.Status200OK)]
@@ -50,10 +50,9 @@ public class WorkspaceAccessEndpoints : WorkspaceScopedController
         var auth = await AuthorizeAsync(workspaceId, WorkspaceCapability.View, ct);
         if (!auth.Succeeded) return Reject(auth);
 
-        await _workspaceQuery.EnsureWorkspaceOwnerAccessAsync(auth.Member, ct);
-        var accessList = await _workspaceQuery.GetWorkspaceAccessListAsync(workspaceId, ct);
-
-        return Ok(accessList);
+        return Ok(auth.Member.IsShared
+            ? await _workspaceQuery.GetWorkspaceAccessListAsync(workspaceId, ct)
+            : []);
     }
 
     /// <summary>
@@ -138,7 +137,7 @@ public class WorkspaceAccessEndpoints : WorkspaceScopedController
         await _workspaceQuery.InvalidateWorkspacesAsync(userId, ct);
         await _realtime.NotifyAsync(workspaceId, WorkspaceRealtimeTopic.Access, SignalRConnectionIdToExclude);
 
-        return Ok(WorkspaceUtil.ToDto(access));
+        return Ok(WorkspaceUtil.ToDto(access, workspace.OwnerId));
     }
 
     /// <summary>
@@ -281,8 +280,6 @@ public class WorkspaceAccessEndpoints : WorkspaceScopedController
 
         if (!member.IsShared)
             return BadRequest(new { error = "Only shared workspaces have notification emails." });
-
-        await _workspaceQuery.EnsureWorkspaceOwnerAccessAsync(member, ct);
 
         var mine = _context.WorkspaceAccesses.Where(wa => wa.WorkspaceId == workspaceId && wa.UserId == member.UserId);
         var now = DateTime.UtcNow;

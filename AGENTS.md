@@ -67,6 +67,9 @@ development the backend listens on `:5282` and the frontend on `:3000` with `VIT
   because a released migration must not change: never call `backend/Data` from one.
 - A new column with a user id needs a foreign key to `AspNetUsers`, and an index if deleting an account has to look it
   up. A new value in an enum with a check constraint (`AllowOnlyDefinedValues` in `DataContext`) needs a migration.
+- Everyone in a workspace has a row in `WorkspaceAccesses`, the owner included, but only `Workspaces.OwnerId` says who
+  owns it: the owner's row says `Admin`. Get a permission through `WorkspaceRules.EffectivePermission`, and add the
+  owner's row in the same transaction as a new workspace. See "Workspace members" in `Docs/backend.md`.
 - SQL can't encrypt, so a migration can't fill an encrypted column. Add that step to `Startup/MigrateCommand.cs`.
 - `Item.Props`, `Notification.Data` and `WorkspaceSettings.Preferences` are JSON columns: a new nullable or defaulted
   property there needs no migration. `Notification.Data` refers to people by user id only, never by name.

@@ -22,9 +22,7 @@ public closed record class PublicityChange
     public sealed record class Unchanged : PublicityChange;
 
     /// <param name="Publicity">The new publicity.</param>
-    /// <param name="RemovedCollaboratorIds">Collaborators who lost access; empty unless it became private.</param>
-    public sealed record class Changed(WorkspacePublicity Publicity, IReadOnlyList<Guid> RemovedCollaboratorIds)
-        : PublicityChange
+    public sealed record class Changed(WorkspacePublicity Publicity) : PublicityChange
     {
         public bool BecamePrivate => Publicity == WorkspacePublicity.Private;
     }
@@ -104,8 +102,6 @@ public class WorkspacePublicityService(DataContext context) : IWorkspacePublicit
             return new PublicityChange.Conflict();
         }
 
-        var removed = new List<Guid>();
-
         if (target == WorkspacePublicity.Private)
         {
             // Checked after the guarded update, which holds the row lock: a join that is still running has committed by
@@ -118,15 +114,12 @@ public class WorkspacePublicityService(DataContext context) : IWorkspacePublicit
                 return new PublicityChange.HasMembers();
             }
 
-            // A safety net: with that lock, nobody is left to remove here.
-            removed = await context.WorkspaceAccesses
-                .Where(wa => wa.WorkspaceId == workspaceId && wa.UserId != ownerId)
-                .Select(wa => wa.UserId)
-                .ToListAsync(ct);
-
+            // A private workspace has no notification emails. Sharing it again starts with them off.
             await context.WorkspaceAccesses
-                .Where(wa => wa.WorkspaceId == workspaceId)
-                .ExecuteDeleteAsync(ct);
+                .Where(wa => wa.WorkspaceId == workspaceId && wa.UserId == ownerId)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(wa => wa.EmailInterval, EmailNotificationInterval.Off)
+                    .SetProperty(wa => wa.LastNotificationEmailAt, (DateTime?)null), ct);
 
             await context.WorkspaceInvites
                 .Where(i => i.WorkspaceId == workspaceId)
@@ -145,20 +138,14 @@ public class WorkspacePublicityService(DataContext context) : IWorkspacePublicit
         }
         else
         {
-            var ownerRowExists = await context.WorkspaceAccesses.AnyAsync(
-                wa => wa.WorkspaceId == workspaceId
-                      && wa.UserId == ownerId
-                      && wa.Permission == WorkspacePermission.Owner,
-                ct);
-
-            if (!ownerRowExists)
-            {
-                context.WorkspaceAccesses.Add(WorkspaceOwnerAccess.CreateOwnerRow(ownerId, workspaceId));
-                await context.SaveChangesAsync(ct);
-            }
+            // Up to 0.2.0, someone could join at the moment the workspace was made private and keep a row there. It gave
+            // them nothing while the workspace was private, and must not let them in now.
+            await context.WorkspaceAccesses
+                .Where(wa => wa.WorkspaceId == workspaceId && wa.UserId != ownerId)
+                .ExecuteDeleteAsync(ct);
         }
 
         await transaction.CommitAsync(ct);
-        return new PublicityChange.Changed(target, removed);
+        return new PublicityChange.Changed(target);
     }
 }

@@ -153,11 +153,7 @@ public class WorkspaceEndpoints : WorkspaceScopedController
             };
 
             await _context.Workspaces.AddAsync(workspace, ct);
-
-            if (requestedPublicity == WorkspacePublicity.Shared)
-            {
-                _context.WorkspaceAccesses.Add(WorkspaceOwnerAccess.CreateOwnerRow(userId, workspaceId));
-            }
+            _context.WorkspaceAccesses.Add(WorkspaceOwnerAccess.CreateOwnerRow(userId, workspaceId));
 
             await _context.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
@@ -376,7 +372,6 @@ public class WorkspaceEndpoints : WorkspaceScopedController
     private async Task PublishPublicityChangeAsync(
         Guid id, Guid userId, PublicityChange.Changed changed, CancellationToken ct)
     {
-        var removed = changed.RemovedCollaboratorIds;
         List<Task> invalidations =
         [
             _workspaceQuery.InvalidateWorkspacesAsync(userId, ct),
@@ -388,11 +383,6 @@ public class WorkspaceEndpoints : WorkspaceScopedController
             invalidations.Add(_workspaceQuery.InvalidateWorkspaceInvitesAsync(id, ct));
             // Going private reset LogRetentionDays to 0.
             invalidations.Add(_workspaceQuery.InvalidateWorkspaceSettingsAsync(id, ct));
-            foreach (var collaboratorId in removed)
-            {
-                invalidations.Add(_workspaceQuery.InvalidateWorkspacesAsync(collaboratorId, ct));
-                invalidations.Add(_workspaceQuery.InvalidateCanViewUserInfoAsync(collaboratorId, ct));
-            }
         }
 
         await Task.WhenAll(invalidations);
@@ -403,7 +393,6 @@ public class WorkspaceEndpoints : WorkspaceScopedController
         {
             await _realtime.NotifyAsync(id, WorkspaceRealtimeTopic.Invites, SignalRConnectionIdToExclude);
             await _realtime.NotifyAsync(id, WorkspaceRealtimeTopic.Settings, SignalRConnectionIdToExclude);
-            await Task.WhenAll(removed.Select(c => _realtime.RemoveUserFromWorkspaceAsync(c, id)));
         }
     }
 
@@ -473,7 +462,7 @@ public class WorkspaceEndpoints : WorkspaceScopedController
                 return Conflict(new { error = "Cannot delete the last workspace for a user." });
             }
 
-            var collaboratorIds = await _context.WorkspaceAccesses
+            var memberIds = await _context.WorkspaceAccesses
                 .AsNoTracking()
                 .Where(wa => wa.WorkspaceId == id)
                 .Select(wa => wa.UserId)
@@ -487,12 +476,10 @@ public class WorkspaceEndpoints : WorkspaceScopedController
 
             // First, and not tied to the request: the client going away must not leave the key cached.
             await _workspaceQuery.InvalidateWorkspaceDataKeyAsync(id, CancellationToken.None);
-            await _workspaceQuery.InvalidateWorkspacesAsync(userId, ct);
-            await _workspaceQuery.InvalidateCanViewUserInfoAsync(userId, ct);
-            foreach (var collaboratorId in collaboratorIds)
+            foreach (var memberId in memberIds)
             {
-                await _workspaceQuery.InvalidateWorkspacesAsync(collaboratorId, ct);
-                await _workspaceQuery.InvalidateCanViewUserInfoAsync(collaboratorId, ct);
+                await _workspaceQuery.InvalidateWorkspacesAsync(memberId, ct);
+                await _workspaceQuery.InvalidateCanViewUserInfoAsync(memberId, ct);
             }
             await _categoryQuery.InvalidateCategoriesAsync(id, ct);
             await _boardQuery.InvalidateBoardDetailsAsync(id, ct);
@@ -501,10 +488,10 @@ public class WorkspaceEndpoints : WorkspaceScopedController
             await _workspaceQuery.InvalidateWorkspaceAccessAsync(id, ct);
 
             await _realtime.NotifyAsync(id, WorkspaceRealtimeTopic.Workspace, SignalRConnectionIdToExclude);
-            foreach (var collaboratorId in collaboratorIds)
+            foreach (var memberId in memberIds)
             {
-                if (collaboratorId == userId) continue;
-                await _realtime.RemoveUserFromWorkspaceAsync(collaboratorId, id);
+                if (memberId == userId) continue;
+                await _realtime.RemoveUserFromWorkspaceAsync(memberId, id);
             }
 
             return NoContent();

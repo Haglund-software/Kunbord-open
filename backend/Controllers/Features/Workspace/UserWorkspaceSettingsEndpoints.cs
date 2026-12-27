@@ -81,7 +81,7 @@ public class UserWorkspaceSettingsEndpoints(DataContext context, IWorkspaceAutho
         }
         catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.ForeignKeyViolation)
         {
-            // The workspace or the account was deleted after the access check.
+            // The caller lost access after the check: they left, were removed, or the workspace is gone.
             return NotFound(new { error = "Workspace not found." });
         }
     }

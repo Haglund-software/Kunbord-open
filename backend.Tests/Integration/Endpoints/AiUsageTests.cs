@@ -605,6 +605,28 @@ public class AiUsageTests(PostgresIntegrationFixture fixture)
     }
 
     [Fact]
+    public async Task NobodyLimitsTheOwner_WhoseAccessRowSaysAdmin()
+    {
+        var ownerId = TestUsers.Id($"user_ai_owner_limit_{Guid.NewGuid():N}");
+        using var owner = fixture.CreateClientForUser(ownerId);
+        var workspaceId = await CreateAiWorkspaceAsync(owner);
+        var adminId = TestUsers.Id($"user_ai_owner_limit_admin_{Guid.NewGuid():N}");
+        using var admin = fixture.CreateClientForUser(adminId);
+        await fixture.AddCollaboratorAsync(
+            owner, workspaceId, adminId, WorkspacePermission.Admin, TestContext.Current.CancellationToken);
+
+        foreach (var client in (HttpClient[])[owner, admin])
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, (await SetLimit(client, workspaceId, ownerId, 5_000)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await SetLimit(client, workspaceId, ownerId, null)).StatusCode);
+            var row = (await GetWorkspaceUsage(client, workspaceId)).Members.Single(m => m.UserId == ownerId);
+            Assert.Equal((false, null), (row.CanSetLimit, row.MonthlyTokenLimit));
+        }
+        // The owner limits an admin, so it is not the caller who is refused above.
+        Assert.Equal(HttpStatusCode.OK, (await SetLimit(owner, workspaceId, adminId, 5_000)).StatusCode);
+    }
+
+    [Fact]
     public async Task SetLimit_InAPrivateWorkspace_Returns400()
     {
         var ownerId = TestUsers.Id($"user_ai_private_limit_{Guid.NewGuid():N}");

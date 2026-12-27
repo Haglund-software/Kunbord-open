@@ -23,6 +23,7 @@ namespace backend.Tests.Integration.Infrastructure;
 public class MigrateCommandTests(PostgresIntegrationFixture fixture)
 {
     private const string BeforeUserReferences = "20261227145029_AddGlobalPermissions";
+    private const string BeforeOwnerMemberships = "20261227170307_AddUserReferences";
 
     [Fact]
     public async Task EmptyDatabase_GetsEveryMigration_AndASecondRunChangesNothing()
@@ -46,7 +47,9 @@ public class MigrateCommandTests(PostgresIntegrationFixture fixture)
         var constraints = await context.Database
             .SqlQuery<string>($"SELECT conname::text AS \"Value\" FROM pg_constraint WHERE condeferrable")
             .ToListAsync(ct);
-        Assert.Equal([BoardChainConstraint.Name, ItemChainConstraint.Name], constraints.Order());
+        Assert.Equal(
+            new[] { BoardChainConstraint.Name, ItemChainConstraint.Name, WorkspaceOwnerConstraint.Name }.Order(),
+            constraints.Order());
         Assert.Equal([DataContext.EmailEncryptedConstraint], await UnvalidatedConstraintsAsync(context, ct));
 
         Assert.Equal(0, await MigrateCommand.RunAsync(services, NullLogger.Instance, ct));
@@ -271,7 +274,10 @@ public class MigrateCommandTests(PostgresIntegrationFixture fixture)
             },
             await context.Workspaces.AsNoTracking().ToDictionaryAsync(w => w.Id, w => w.Publicity, ct));
 
-        var accesses = await context.WorkspaceAccesses.AsNoTracking().ToDictionaryAsync(a => (a.WorkspaceId, a.UserId), ct);
+        // Besides the owner's own.
+        var accesses = await context.WorkspaceAccesses.AsNoTracking()
+            .Where(a => a.UserId != owner)
+            .ToDictionaryAsync(a => (a.WorkspaceId, a.UserId), ct);
         Assert.Equal(2, accesses.Count);
         var access = accesses[(workspace, member)];
         Assert.Equal((2, 24), ((int)access.Permission, (int)access.EmailInterval));
@@ -373,8 +379,122 @@ public class MigrateCommandTests(PostgresIntegrationFixture fixture)
     }
 
     /// <summary>
-    /// It still holds people's work, so it is neither deleted nor allowed to stop the update. Its key is left unvalidated,
-    /// which still refuses new ones.
+    /// The owner is now a member like everyone else, and only OwnerId says who owns a workspace. Before, the owner's row
+    /// could be missing or say something else, and someone else's could say Owner.
+    /// </summary>
+    [Fact]
+    public async Task ExistingOwners_BecomeMembers_AndNoRowSaysOwner()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var services = CreateServices(await CreateEmptyDatabaseAsync(ct));
+        await using var scope = services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<DataContext>();
+        await context.Database.MigrateAsync(BeforeOwnerMemberships, ct);
+
+        var owner = await AddUserAsync(scope.ServiceProvider, "owner");
+        var member = await AddUserAsync(scope.ServiceProvider, "member");
+        var created = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
+        var joined = new DateTime(2026, 5, 1, 12, 0, 0, DateTimeKind.Utc);
+        // Private, so without an owner's row, and with a row left by someone who joined as it was made private.
+        var personal = await AddWorkspaceAsync(scope.ServiceProvider, owner);
+        await AddAccessAsync(personal, member, permission: 1);
+        // The owner's row says Read, and a member's says Owner.
+        var odd = await AddWorkspaceAsync(scope.ServiceProvider, owner, publicity: 1);
+        await AddAccessAsync(odd, owner, permission: 0, emailInterval: 24);
+        await AddAccessAsync(odd, member, permission: 4);
+        // Shared the way the app does it.
+        var normal = await AddWorkspaceAsync(scope.ServiceProvider, owner, publicity: 1);
+        await AddAccessAsync(normal, owner, permission: 4, emailInterval: 6);
+        await AddAccessAsync(normal, member, permission: 2);
+        var other = await AddWorkspaceAsync(scope.ServiceProvider, member);
+        await context.Database.ExecuteSqlAsync($"""UPDATE "Workspaces" SET "CreatedAt" = {created}""", ct);
+
+        var ownerInvite = await AddInviteAsync(permission: 4);
+        var editInvite = await AddInviteAsync(permission: 1);
+        await AddSettingsAsync(owner, personal);
+        await AddSettingsAsync(owner, odd);
+        await AddSettingsAsync(member, normal);
+        // Not a member there.
+        await AddSettingsAsync(owner, other);
+
+        Assert.Equal(0, await MigrateCommand.RunAsync(services, NullLogger.Instance, ct));
+
+        // The new rows date from the workspace's creation. The others keep everything but a wrong permission.
+        Assert.Equal(
+            new Dictionary<(Guid, Guid), (WorkspacePermission, DateTime, int)>
+            {
+                [(personal, owner)] = (WorkspacePermission.Admin, created, 0),
+                [(personal, member)] = (WorkspacePermission.Edit, joined, 0),
+                [(odd, owner)] = (WorkspacePermission.Admin, joined, 24),
+                [(odd, member)] = (WorkspacePermission.Admin, joined, 0),
+                [(normal, owner)] = (WorkspacePermission.Admin, joined, 6),
+                [(normal, member)] = (WorkspacePermission.Delete, joined, 0),
+                [(other, member)] = (WorkspacePermission.Admin, created, 0),
+            },
+            await context.WorkspaceAccesses.AsNoTracking().ToDictionaryAsync(
+                a => (a.WorkspaceId, a.UserId), a => (a.Permission, a.JoinedAt, (int)a.EmailInterval), ct));
+        Assert.Equal(
+            new Dictionary<Guid, Guid> { [personal] = owner, [odd] = owner, [normal] = owner, [other] = member },
+            await context.Workspaces.AsNoTracking().ToDictionaryAsync(w => w.Id, w => w.OwnerId, ct));
+        Assert.Equal(
+            new Dictionary<Guid, WorkspacePermission>
+            {
+                [ownerInvite] = WorkspacePermission.Read,
+                [editInvite] = WorkspacePermission.Edit,
+            },
+            await context.WorkspaceInvites.AsNoTracking().ToDictionaryAsync(i => i.Id, i => i.DefaultPermission, ct));
+        Assert.Equal(
+            new HashSet<(Guid, Guid)> { (owner, personal), (owner, odd), (member, normal) },
+            (await context.UserWorkspaceSettings.AsNoTracking().ToListAsync(ct))
+                .Select(s => (s.UserId, s.WorkspaceId)).ToHashSet());
+        Assert.Equal([DataContext.EmailEncryptedConstraint], await UnvalidatedConstraintsAsync(context, ct));
+
+        foreach (var sql in (FormattableString[])
+            [
+                $"""UPDATE "WorkspaceAccesses" SET "Permission" = 4 WHERE "UserId" = {owner}""",
+                $"""UPDATE "WorkspaceInvites" SET "DefaultPermission" = 4""",
+            ])
+        {
+            var refused = await Assert.ThrowsAsync<PostgresException>(() => context.Database.ExecuteSqlAsync(sql, ct));
+            Assert.Equal(PostgresErrorCodes.CheckViolation, refused.SqlState);
+        }
+
+        // Back to the older version, which looks for the Owner permission, and forward again.
+        await context.Database.MigrateAsync(BeforeOwnerMemberships, ct);
+        Assert.Equal(
+            new HashSet<(Guid, Guid)> { (personal, owner), (odd, owner), (normal, owner), (other, member) },
+            (await context.WorkspaceAccesses.AsNoTracking()
+                .Where(a => a.Permission == WorkspacePermission.Owner).ToListAsync(ct))
+                .Select(a => (a.WorkspaceId, a.UserId)).ToHashSet());
+        Assert.Equal(0, await MigrateCommand.RunAsync(services, NullLogger.Instance, ct));
+        Assert.False(await context.WorkspaceAccesses.AnyAsync(a => a.Permission == WorkspacePermission.Owner, ct));
+
+        Task AddAccessAsync(Guid workspaceId, Guid userId, int permission, int emailInterval = 0) =>
+            context.Database.ExecuteSqlAsync($"""
+                INSERT INTO "WorkspaceAccesses" ("UserId", "WorkspaceId", "Permission", "EmailInterval", "JoinedAt")
+                VALUES ({userId}, {workspaceId}, {permission}, {emailInterval}, {joined})
+                """, ct);
+
+        async Task<Guid> AddInviteAsync(int permission)
+        {
+            var id = Guid.NewGuid();
+            await context.Database.ExecuteSqlAsync($"""
+                INSERT INTO "WorkspaceInvites" ("Id", "OwnerId", "WorkspaceId", "DefaultPermission", "Hash", "Expiration")
+                VALUES ({id}, {owner}, {normal}, {permission}, {id.ToString("N")}, now() + interval '1 day')
+                """, ct);
+            return id;
+        }
+
+        Task AddSettingsAsync(Guid userId, Guid workspaceId) => context.Database.ExecuteSqlAsync($"""
+            INSERT INTO "UserWorkspaceSettings" ("UserId", "WorkspaceId", "ShowItemCount", "ShowBoardDescriptions",
+                                                 "StripedBoards", "ShowBoardTableSwitch")
+            VALUES ({userId}, {workspaceId}, FALSE, FALSE, FALSE, TRUE)
+            """, ct);
+    }
+
+    /// <summary>
+    /// It still holds people's work, so it is neither deleted nor allowed to stop the update. Its two keys, to the account
+    /// and to the owner's access row, are left unvalidated, which still refuses new ones.
     /// </summary>
     [Fact]
     public async Task AWorkspaceWhoseOwnerIsGone_IsKept_AndDoesNotStopTheUpdate()
@@ -388,25 +508,41 @@ public class MigrateCommandTests(PostgresIntegrationFixture fixture)
         var gone = Guid.NewGuid();
         var ownerless = await AddWorkspaceAsync(scope.ServiceProvider, gone);
         var member = await AddUserAsync(scope.ServiceProvider, "member");
+        var newMember = await AddUserAsync(scope.ServiceProvider, "new");
+        await context.Database.ExecuteSqlAsync($"""
+            INSERT INTO "WorkspaceAccesses" ("UserId", "WorkspaceId", "Permission") VALUES ({member}, {ownerless}, 1)
+            """, ct);
 
         Assert.Equal(0, await MigrateCommand.RunAsync(services, NullLogger.Instance, ct));
 
         var kept = await context.Workspaces.AsNoTracking().SingleAsync(ct);
         Assert.Equal((ownerless, gone), (kept.Id, kept.OwnerId));
         Assert.Equal(
-            new[] { DataContext.EmailEncryptedConstraint, ownerKey }.Order(),
+            new[] { DataContext.EmailEncryptedConstraint, ownerKey, WorkspaceOwnerConstraint.Name }.Order(),
             (await UnvalidatedConstraintsAsync(context, ct)).Order());
 
-        // Its members can go on using it.
+        Assert.Equal(member, (await context.WorkspaceAccesses.AsNoTracking().SingleAsync(ct)).UserId);
+
+        // Its members can go on using it, and come and go.
         Assert.Equal(1, await context.Database.ExecuteSqlAsync($"""
             UPDATE "Workspaces" SET "Name" = 'y' WHERE "Id" = {ownerless}
             """, ct));
         await context.Database.ExecuteSqlAsync($"""
-            INSERT INTO "WorkspaceAccesses" ("UserId", "WorkspaceId", "Permission") VALUES ({member}, {ownerless}, 0)
+            INSERT INTO "WorkspaceAccesses" ("UserId", "WorkspaceId", "Permission") VALUES ({newMember}, {ownerless}, 0)
             """, ct);
+        await context.Database.ExecuteSqlAsync($"""DELETE FROM "WorkspaceAccesses" WHERE "UserId" = {newMember}""", ct);
 
         var refused = await Assert.ThrowsAsync<PostgresException>(() => AddWorkspaceAsync(scope.ServiceProvider, Guid.NewGuid()));
         Assert.Equal((PostgresErrorCodes.ForeignKeyViolation, ownerKey), (refused.SqlState, refused.ConstraintName));
+        // An owner who exists, but without an access row.
+        refused = await Assert.ThrowsAsync<PostgresException>(() => AddWorkspaceAsync(scope.ServiceProvider, member));
+        Assert.Equal(
+            (PostgresErrorCodes.ForeignKeyViolation, WorkspaceOwnerConstraint.Name),
+            (refused.SqlState, refused.ConstraintName));
+
+        // One of its members can take it over.
+        await context.Database.ExecuteSqlAsync($"""UPDATE "Workspaces" SET "OwnerId" = {member}""", ct);
+        Assert.Equal(member, (await context.Workspaces.AsNoTracking().SingleAsync(ct)).OwnerId);
     }
 
     [Fact]

@@ -16,7 +16,7 @@ partial class DataContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227170307_AddUserReferences";
+    public override string LastMigrationId => "20261227172214_AddOwnerMemberships";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -789,8 +789,6 @@ partial class DataContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("UserId", "WorkspaceId");
 
-                b.HasIndex("WorkspaceId");
-
                 b.ToTable("UserWorkspaceSettings");
             });
 
@@ -862,17 +860,13 @@ partial class DataContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("UserId", "WorkspaceId");
 
-                b.HasIndex("WorkspaceId")
-                    .IsUnique()
-                    .HasFilter("\"Permission\" = 4");
-
                 b.HasIndex("WorkspaceId", "UserId");
 
                 b.ToTable("WorkspaceAccesses", t =>
                     {
                         t.HasCheckConstraint("CK_WorkspaceAccesses_EmailInterval", "\"EmailInterval\" IN (0, 1, 6, 24, 72, 168, 720)");
 
-                        t.HasCheckConstraint("CK_WorkspaceAccesses_Permission", "\"Permission\" IN (0, 1, 2, 3, 4)");
+                        t.HasCheckConstraint("CK_WorkspaceAccesses_Permission", "\"Permission\" IN (0, 1, 2, 3)");
                     });
             });
 
@@ -929,7 +923,7 @@ partial class DataContextModelSnapshot : ModelSnapshot
 
                 b.ToTable("WorkspaceInvites", t =>
                     {
-                        t.HasCheckConstraint("CK_WorkspaceInvites_DefaultPermission", "\"DefaultPermission\" IN (0, 1, 2, 3, 4)");
+                        t.HasCheckConstraint("CK_WorkspaceInvites_DefaultPermission", "\"DefaultPermission\" IN (0, 1, 2, 3)");
                     });
             });
 
@@ -1280,15 +1274,9 @@ partial class DataContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("backend.Models.UserWorkspaceSettings", b =>
             {
-                b.HasOne("backend.Models.User", null)
-                    .WithMany()
-                    .HasForeignKey("UserId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-
-                b.HasOne("backend.Models.Workspace", null)
-                    .WithMany()
-                    .HasForeignKey("WorkspaceId")
+                b.HasOne("backend.Models.WorkspaceAccess", null)
+                    .WithOne()
+                    .HasForeignKey("backend.Models.UserWorkspaceSettings", "UserId", "WorkspaceId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

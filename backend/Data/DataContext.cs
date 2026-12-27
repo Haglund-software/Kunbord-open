@@ -146,6 +146,7 @@ public class DataContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>, ID
 
         // Restrict: an account's workspaces are deleted on purpose (UserQuery), never as a side effect. NOT VALID in a
         // database that already had a workspace without an owner when AddUserReferences added the key.
+        // The owner is also a member: see WorkspaceOwnerConstraint, a key that can't be in this model.
         modelBuilder.Entity<Workspace>()
             .HasOne<User>()
             .WithMany()
@@ -205,15 +206,12 @@ public class DataContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>, ID
             .HasIndex(wa => new { wa.WorkspaceId, wa.UserId });
 
         modelBuilder.Entity<WorkspaceAccess>()
-            .HasIndex(wa => wa.WorkspaceId)
-            .IsUnique()
-            .HasFilter($"\"Permission\" = {(int)WorkspacePermission.Owner}");
-
-        modelBuilder.Entity<WorkspaceAccess>()
             .Property(wa => wa.JoinedAt)
             .HasDefaultValueSql("now()");
 
-        AllowOnlyDefinedValues(modelBuilder.Entity<WorkspaceAccess>(), wa => wa.Permission);
+        // Who owns a workspace is only in Workspace.OwnerId.
+        AllowOnlyDefinedValues(
+            modelBuilder.Entity<WorkspaceAccess>(), wa => wa.Permission, except: WorkspacePermission.Owner);
         AllowOnlyDefinedValues(modelBuilder.Entity<WorkspaceAccess>(), wa => wa.EmailInterval);
 
         modelBuilder.Entity<WorkspaceInvite>()
@@ -228,7 +226,8 @@ public class DataContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>, ID
             .HasForeignKey(i => i.OwnerId)
             .OnDelete(DeleteBehavior.Cascade);
 
-        AllowOnlyDefinedValues(modelBuilder.Entity<WorkspaceInvite>(), i => i.DefaultPermission);
+        AllowOnlyDefinedValues(
+            modelBuilder.Entity<WorkspaceInvite>(), i => i.DefaultPermission, except: WorkspacePermission.Owner);
 
         modelBuilder.Entity<WorkspaceInvite>()
             .HasIndex(i => i.WorkspaceId);
@@ -265,16 +264,11 @@ public class DataContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>, ID
         modelBuilder.Entity<UserWorkspaceSettings>()
             .HasKey(s => new { s.UserId, s.WorkspaceId });
 
+        // Hangs off the access row, like AiTokenAllocation: whoever loses access and joins again starts with the defaults.
         modelBuilder.Entity<UserWorkspaceSettings>()
-            .HasOne<User>()
-            .WithMany()
-            .HasForeignKey(s => s.UserId)
-            .OnDelete(DeleteBehavior.Cascade);
-
-        modelBuilder.Entity<UserWorkspaceSettings>()
-            .HasOne<Workspace>()
-            .WithMany()
-            .HasForeignKey(s => s.WorkspaceId)
+            .HasOne<WorkspaceAccess>()
+            .WithOne()
+            .HasForeignKey<UserWorkspaceSettings>(s => new { s.UserId, s.WorkspaceId })
             .OnDelete(DeleteBehavior.Cascade);
 
         // ---------- Board config -------------
@@ -491,8 +485,8 @@ public class DataContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>, ID
         modelBuilder.Entity<AiTokenAllocation>()
             .HasKey(a => new { a.WorkspaceId, a.MemberUserId });
 
-        // Hangs off the member's access row, so every way of losing access (leaving, removal, the workspace going
-        // private, account or workspace deletion) takes the limit with it.
+        // Hangs off the member's access row, so every way of losing access (leaving, removal, account or workspace
+        // deletion) takes the limit with it.
         modelBuilder.Entity<AiTokenAllocation>()
             .HasOne<WorkspaceAccess>()
             .WithMany()
@@ -530,16 +524,20 @@ public class DataContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>, ID
 
     /// <summary>
     /// A check constraint that refuses numbers the enum doesn't have. A new value in the enum then needs a migration, so
-    /// this is not for enums meant to grow, such as <see cref="NotificationKind"/>.
+    /// this is not for enums meant to grow, such as <see cref="NotificationKind"/>. <paramref name="except"/> is a value
+    /// that is never stored.
     /// </summary>
     private static void AllowOnlyDefinedValues<TEntity, TEnum>(
         EntityTypeBuilder<TEntity> entity,
-        Expression<Func<TEntity, TEnum>> property)
+        Expression<Func<TEntity, TEnum>> property,
+        TEnum? except = null)
         where TEntity : class
         where TEnum : struct, Enum
     {
         var column = entity.Property(property).Metadata.Name;
-        var values = string.Join(", ", Enum.GetValues<TEnum>().Select(value => value.ToString("D")));
+        var values = string.Join(", ", Enum.GetValues<TEnum>()
+            .Where(value => !value.Equals(except))
+            .Select(value => value.ToString("D")));
 
         entity.ToTable(t => t.HasCheckConstraint(
             $"CK_{entity.Metadata.GetTableName()}_{column}",

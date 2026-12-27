@@ -9,6 +9,13 @@ namespace backend.Authorization;
 /// </summary>
 public static class WorkspaceRules
 {
+    /// <summary>
+    /// The permission that authorization and API responses use: Owner for whoever owns the workspace, and otherwise what
+    /// their access row says.
+    /// </summary>
+    public static WorkspacePermission EffectivePermission(Guid userId, Guid ownerId, WorkspacePermission stored) =>
+        userId == ownerId ? WorkspacePermission.Owner : stored;
+
     public static bool IsValidCollaboratorPermission(WorkspacePermission permission) =>
         Enum.IsDefined(permission) && permission != WorkspacePermission.Owner;
 

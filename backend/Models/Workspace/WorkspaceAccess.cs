@@ -19,6 +19,10 @@ public enum WorkspacePermission
     [JsonStringEnumMemberName("admin")]
     Admin,
 
+    /// <summary>
+    /// Never stored: <see cref="Workspace.OwnerId"/> says who owns a workspace. See
+    /// <see cref="backend.Authorization.WorkspaceRules.EffectivePermission"/>.
+    /// </summary>
     [JsonStringEnumMemberName("owner")]
     Owner,
 
@@ -54,6 +58,10 @@ public enum EmailNotificationInterval : short
     Monthly = 720,
 }
 
+/// <summary>
+/// One person's membership of one workspace. Everyone in a workspace has exactly one, the owner too, also in a private
+/// workspace. The database keeps the owner's row for as long as they own it (<c>WorkspaceOwnerConstraint</c>).
+/// </summary>
 public class WorkspaceAccess
 {
     public Guid UserId { get; set; }
@@ -61,6 +69,11 @@ public class WorkspaceAccess
     [Required]
     public Guid WorkspaceId { get; set; }
 
+    /// <summary>
+    /// What the person may do, unless they own the workspace. The owner's row says Admin, which would be their level if
+    /// someone else became the owner, so never read this without comparing <see cref="Workspace.OwnerId"/>:
+    /// <see cref="backend.Authorization.WorkspaceRules.EffectivePermission"/> does.
+    /// </summary>
     public WorkspacePermission Permission { get; set; } = WorkspacePermission.Read;
 
     /// <summary>

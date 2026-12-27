@@ -176,15 +176,20 @@ public class WorkspaceEncryptionTests(PostgresIntegrationFixture fixture)
 
     private HttpClient NewClient() => fixture.CreateClientForUser($"user_encryption_{Guid.NewGuid():N}");
 
-    private static Models.Workspace NewWorkspace(Guid ownerId, byte[] dataKey) => new()
+    private static Models.Workspace NewWorkspace(Guid ownerId, byte[] dataKey)
     {
-        Id = Guid.CreateVersion7(),
-        OwnerId = ownerId,
-        Name = "seed",
-        DataKey = dataKey,
-        CreatedAt = DateTime.UtcNow,
-        UpdatedAt = DateTime.UtcNow,
-    };
+        var id = Guid.CreateVersion7();
+        return new Models.Workspace
+        {
+            Id = id,
+            OwnerId = ownerId,
+            Name = "seed",
+            DataKey = dataKey,
+            CreatedAt = DateTime.UtcNow,
+            UpdatedAt = DateTime.UtcNow,
+            WorkspaceAccess = [WorkspaceOwnerAccess.CreateOwnerRow(ownerId, id)],
+        };
+    }
 
     private static async Task<WorkspaceDto> CreateWorkspaceAsync(HttpClient client)
     {

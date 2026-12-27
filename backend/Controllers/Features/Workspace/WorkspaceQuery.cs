@@ -88,7 +88,7 @@ public sealed class WorkspaceQuery(
                 .Select(w => new WorkspaceEmailNotificationsDto(
                     w.Id,
                     w.Name,
-                    // An owner can lack an access row until something creates it. Emails are off until then.
+                    // The cached list can still have a workspace they just left.
                     intervals.GetValueOrDefault(w.Id, EmailNotificationInterval.Off)))
         ];
     }
@@ -130,17 +130,6 @@ public sealed class WorkspaceQuery(
     {
         foreach (var workspaceId in await _db.GetAccessWorkspaceIdsForUserAsync(userId, ct))
             await InvalidateWorkspaceAccessAsync(workspaceId, ct);
-    }
-
-    public async Task EnsureWorkspaceOwnerAccessAsync(WorkspaceMember member, CancellationToken ct = default)
-    {
-        if (!member.IsShared)
-            return;
-
-        var created = await _db.EnsureWorkspaceOwnerAccessAsync(member, ct);
-
-        if (created)
-            await InvalidateWorkspaceAccessAsync(member.WorkspaceId, ct);
     }
 
     // ---- Invites, per workspace ----
@@ -253,7 +242,8 @@ public sealed class WorkspaceQuery(
                         .Select(wa => (WorkspacePermission?)wa.Permission)
                         .FirstOrDefault(),
                     BoardCount = w.Boards!.Count,
-                    NumberOfMembers = w.WorkspaceAccess!.Count(wa => wa.Permission != WorkspacePermission.Owner),
+                    // The owner is not counted.
+                    NumberOfMembers = w.WorkspaceAccess!.Count(wa => wa.UserId != w.OwnerId),
                     w.CreatedAt,
                     w.UpdatedAt
                 })
@@ -266,7 +256,7 @@ public sealed class WorkspaceQuery(
                     Id = w.Id,
                     Name = crypto.Decrypt(w.Name, w.DataKey),
                     Publicity = w.Publicity,
-                    Access = w.Access ?? (w.OwnerId == userId ? WorkspacePermission.Owner : WorkspacePermission.Read),
+                    Access = WorkspaceRules.EffectivePermission(userId, w.OwnerId, w.Access ?? WorkspacePermission.Read),
                     BoardCount = w.BoardCount,
                     NumberOfMembers = w.NumberOfMembers,
                     CreatedAt = w.CreatedAt,
@@ -328,6 +318,7 @@ public sealed class WorkspaceQuery(
                     wa.UserId,
                     wa.WorkspaceId,
                     wa.Permission,
+                    wa.Workspace.OwnerId,
                     user.DisplayName,
                     user.DataKey,
                     user.AvatarColor,
@@ -340,7 +331,7 @@ public sealed class WorkspaceQuery(
                 Id = row.UserId,
                 UserId = row.UserId,
                 WorkspaceId = row.WorkspaceId,
-                Permission = row.Permission,
+                Permission = WorkspaceRules.EffectivePermission(row.UserId, row.OwnerId, row.Permission),
                 Username = UserProfileCrypto.DecryptDisplayName(row.DisplayName, row.DataKey, crypto),
                 AvatarColor = row.AvatarColor != null ? ColorDto.FromEntity(row.AvatarColor) : null,
             }).ToList();
@@ -371,9 +362,6 @@ public sealed class WorkspaceQuery(
                 .ThenBy(i => i.Expiration)
                 .ToList();
         }
-
-        public async Task<bool> EnsureWorkspaceOwnerAccessAsync(WorkspaceMember member, CancellationToken ct) =>
-            await WorkspaceOwnerAccess.EnsureOwnerAccessAsync(context, member.OwnerId, member.WorkspaceId, ct);
 
         public async Task<string?> FetchWorkspaceNameFromDbAsync(Guid workspaceId, CancellationToken ct)
         {
@@ -497,6 +485,7 @@ public sealed class WorkspaceQuery(
                 CreatedAt = DateTime.UtcNow,
                 UpdatedAt = DateTime.UtcNow,
             }, ct);
+            context.WorkspaceAccesses.Add(WorkspaceOwnerAccess.CreateOwnerRow(userId, workspaceId));
 
             await context.WorkspaceSettings.AddAsync(new WorkspaceSettings
             {

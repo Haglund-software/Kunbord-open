@@ -14,5 +14,6 @@ public static class DatabaseObjects
         BoardChainConstraint.UpSql,
         BoardMoveFunction.UpSql,
         ItemMoveFunction.UpSql,
+        WorkspaceOwnerConstraint.UpSql,
     ];
 }

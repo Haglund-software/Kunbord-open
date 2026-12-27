@@ -11,18 +11,10 @@ export interface UserPreferences {
 	locale: Locale;
 	theme: AppTheme;
 	animationsEnabled: boolean;
-	showItemCount: boolean;
-	showBoardDescriptions: boolean;
-	stripedBoards: boolean;
-	enableBoardTableView: boolean;
 }
 
 export const DEFAULT_USER_PREFERENCES: UserPreferences = {
 	locale: "en",
 	theme: AppTheme.System,
 	animationsEnabled: true,
-	showItemCount: true,
-	showBoardDescriptions: true,
-	stripedBoards: true,
-	enableBoardTableView: false,
 };

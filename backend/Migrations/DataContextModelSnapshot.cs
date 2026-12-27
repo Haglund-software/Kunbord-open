@@ -16,7 +16,7 @@ partial class DataContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227102252_AddUserWorkspaceSettings";
+    public override string LastMigrationId => "20261227102901_DropGlobalBoardChoices";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -680,11 +680,6 @@ partial class DataContextModelSnapshot : ModelSnapshot
                     .HasColumnType("boolean")
                     .HasDefaultValue(true);
 
-                b.Property<bool>("EnableBoardTableView")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("boolean")
-                    .HasDefaultValue(false);
-
                 b.Property<int>("Locale")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("integer")
@@ -692,21 +687,6 @@ partial class DataContextModelSnapshot : ModelSnapshot
 
                 b.Property<Guid>("OwnerId")
                     .HasColumnType("uuid");
-
-                b.Property<bool>("ShowBoardDescriptions")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("boolean")
-                    .HasDefaultValue(true);
-
-                b.Property<bool>("ShowItemCount")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("boolean")
-                    .HasDefaultValue(true);
-
-                b.Property<bool>("StripedBoards")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("boolean")
-                    .HasDefaultValue(true);
 
                 b.Property<int>("Theme")
                     .ValueGeneratedOnAdd()

@@ -48,6 +48,9 @@ public class UserWorkspaceSettingsTests(PostgresIntegrationFixture fixture)
 
         Assert.Equal(expected, await GetAsync(owner, workspaceId));
         Assert.Equal(Defaults, await GetAsync(owner, otherId));
+        // A new workspace doesn't take over the choices either.
+        var newId = await CreateWorkspaceAsync(owner, WorkspacePublicity.Private);
+        Assert.Equal(Defaults, await GetAsync(owner, newId));
     }
 
     [Fact]
@@ -159,7 +162,7 @@ public class UserWorkspaceSettingsTests(PostgresIntegrationFixture fixture)
     private static async Task<Guid> CreateWorkspaceAsync(HttpClient owner, WorkspacePublicity publicity)
     {
         var created = await owner.PostAsJsonAsync(
-            "/api/workspace", new CreateWorkspaceRequest { Name = $"View {publicity}", Publicity = publicity }, Ct);
+            "/api/workspace", new CreateWorkspaceRequest { Name = $"View {Guid.NewGuid():N}"[..20], Publicity = publicity }, Ct);
         created.EnsureSuccessStatusCode();
         return (await created.Content.ReadFromJsonAsync<WorkspaceDto>(Ct))!.Id;
     }

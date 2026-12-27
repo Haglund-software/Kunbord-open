@@ -45,22 +45,9 @@ public sealed class UserQuery(
         WorkspaceLocale? locale,
         AppTheme? theme,
         bool? animationsEnabled,
-        bool? showItemCount,
-        bool? showBoardDescriptions,
-        bool? stripedBoards,
-        bool? enableBoardTableView,
         CancellationToken ct = default)
     {
-        var dto = await _db.UpdateUserPreferencesAsync(
-            ownerId,
-            locale,
-            theme,
-            animationsEnabled,
-            showItemCount,
-            showBoardDescriptions,
-            stripedBoards,
-            enableBoardTableView,
-            ct);
+        var dto = await _db.UpdateUserPreferencesAsync(ownerId, locale, theme, animationsEnabled, ct);
 
         await cache.SetAsync(
             UserPreferencesKey(ownerId),
@@ -152,10 +139,6 @@ public sealed class UserQuery(
                     Locale = l.Locale,
                     Theme = l.Theme,
                     AnimationsEnabled = l.AnimationsEnabled,
-                    ShowItemCount = l.ShowItemCount,
-                    ShowBoardDescriptions = l.ShowBoardDescriptions,
-                    StripedBoards = l.StripedBoards,
-                    EnableBoardTableView = l.EnableBoardTableView,
                 })
                 .FirstOrDefaultAsync(ct);
 
@@ -184,10 +167,6 @@ public sealed class UserQuery(
                         Locale = l.Locale,
                         Theme = l.Theme,
                         AnimationsEnabled = l.AnimationsEnabled,
-                        ShowItemCount = l.ShowItemCount,
-                        ShowBoardDescriptions = l.ShowBoardDescriptions,
-                        StripedBoards = l.StripedBoards,
-                        EnableBoardTableView = l.EnableBoardTableView,
                     })
                     .FirstOrDefaultAsync(ct);
                 if (raced != null)
@@ -203,10 +182,6 @@ public sealed class UserQuery(
             WorkspaceLocale? locale,
             AppTheme? theme,
             bool? animationsEnabled,
-            bool? showItemCount,
-            bool? showBoardDescriptions,
-            bool? stripedBoards,
-            bool? enableBoardTableView,
             CancellationToken ct)
         {
             var entity = await context.UserPreferences
@@ -224,14 +199,7 @@ public sealed class UserQuery(
                 inserted = true;
             }
 
-            entity.Apply(
-                locale,
-                theme,
-                animationsEnabled,
-                showItemCount,
-                showBoardDescriptions,
-                stripedBoards,
-                enableBoardTableView);
+            entity.Apply(locale, theme, animationsEnabled);
 
             try
             {
@@ -248,14 +216,7 @@ public sealed class UserQuery(
                     throw;
                 }
 
-                entity.Apply(
-                    locale,
-                    theme,
-                    animationsEnabled,
-                    showItemCount,
-                    showBoardDescriptions,
-                    stripedBoards,
-                    enableBoardTableView);
+                entity.Apply(locale, theme, animationsEnabled);
 
                 try
                 {

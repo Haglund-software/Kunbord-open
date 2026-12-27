@@ -189,18 +189,6 @@ public class DataContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>, ID
             .Property(p => p.AnimationsEnabled).HasDefaultValue(true);
 
         modelBuilder.Entity<UserPreferences>()
-            .Property(p => p.ShowItemCount).HasDefaultValue(true);
-
-        modelBuilder.Entity<UserPreferences>()
-            .Property(p => p.ShowBoardDescriptions).HasDefaultValue(true);
-
-        modelBuilder.Entity<UserPreferences>()
-            .Property(p => p.StripedBoards).HasDefaultValue(true);
-
-        modelBuilder.Entity<UserPreferences>()
-            .Property(p => p.EnableBoardTableView).HasDefaultValue(false);
-
-        modelBuilder.Entity<UserPreferences>()
             .HasIndex(e => e.OwnerId)
             .IsUnique();
 

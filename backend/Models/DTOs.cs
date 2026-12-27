@@ -70,23 +70,11 @@ public class UserPreferencesDto
 
     public bool AnimationsEnabled { get; set; } = true;
 
-    public bool ShowItemCount { get; set; } = true;
-
-    public bool ShowBoardDescriptions { get; set; } = true;
-
-    public bool StripedBoards { get; set; } = true;
-
-    public bool EnableBoardTableView { get; set; } = false;
-
     public static UserPreferencesDto FromEntity(UserPreferences entity) => new()
     {
         Locale = entity.Locale,
         Theme = entity.Theme,
         AnimationsEnabled = entity.AnimationsEnabled,
-        ShowItemCount = entity.ShowItemCount,
-        ShowBoardDescriptions = entity.ShowBoardDescriptions,
-        StripedBoards = entity.StripedBoards,
-        EnableBoardTableView = entity.EnableBoardTableView,
     };
 }
 

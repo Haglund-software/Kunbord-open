@@ -929,6 +929,7 @@ public class CreateItemRequest
     [MaxLength(200)]
     public string? Description { get; set; }
 
+    [EnumDataType(typeof(ItemPriority))]
     public ItemPriority Priority { get; set; } = ItemPriority.None; // Default to 0
 
     public Guid? CategoryId { get; set; }
@@ -956,6 +957,7 @@ public class UpdateItemRequest
 
     public Guid? CategoryId { get; set; }
 
+    [EnumDataType(typeof(ItemPriority))]
     public ItemPriority? Priority { get; set; }
 
     public Guid? AssigneeUserId { get; set; }
@@ -985,6 +987,7 @@ public class BulkChangePrio
     public Guid WorkspaceId { get; set; }
     [Required]
     public List<Guid> ItemIds { get; set; } = [];
+    [EnumDataType(typeof(ItemPriority))]
     public ItemPriority NewPriority { get; set; } = ItemPriority.None;
 }
 

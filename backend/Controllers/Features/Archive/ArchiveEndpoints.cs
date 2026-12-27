@@ -767,6 +767,7 @@ public class CreateArchivedItemRequest
     [MaxLength(200)]
     public string? Description { get; set; }
 
+    [EnumDataType(typeof(ItemPriority))]
     public ItemPriority Priority { get; set; } = ItemPriority.None;
 
     public Guid? CategoryId { get; set; }

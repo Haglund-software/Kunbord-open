@@ -210,7 +210,7 @@ public class ItemEndpoints : WorkspaceScopedController
             return null;
 
         var memberIds = member.IsShared
-            ? await _workspaceQuery.GetWorkspaceMemberIdsAsync(member.WorkspaceId, member.OwnerId, ct)
+            ? await _workspaceQuery.GetWorkspaceMemberIdsAsync(member.WorkspaceId, ct)
             : null;
         return Ok(ItemResponse(existing, dataKey, memberIds, moveTarget: null));
     }
@@ -327,7 +327,7 @@ public class ItemEndpoints : WorkspaceScopedController
             item.Name, dataKey, ct);
 
         var memberIds = auth.Member!.IsShared
-            ? await _workspaceQuery.GetWorkspaceMemberIdsAsync(request.WorkspaceId, auth.Member.OwnerId, ct)
+            ? await _workspaceQuery.GetWorkspaceMemberIdsAsync(request.WorkspaceId, ct)
             : null;
         return Ok(ItemResponse(item, dataKey, memberIds, moveTarget));
     }

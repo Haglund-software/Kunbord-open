@@ -178,7 +178,7 @@ public class BoardEndpoints : WorkspaceScopedController
                 .ToDictionaryAsync(b => b.Id, ct);
 
             await transaction.CommitAsync(ct);
-            await _workspaceQuery.InvalidateWorkspaceListsForMembersAsync(safeWorkspaceId, auth.Member.UserId, ct);
+            await _workspaceQuery.InvalidateWorkspaceListsForMembersAsync(safeWorkspaceId, ct);
             await _boardQuery.InvalidateBoardDetailsAsync(safeWorkspaceId, ct);
             await _workspaceQuery.InvalidateWorkspaceSettingsAsync(safeWorkspaceId, ct);
             await _realtime.NotifyAsync(safeWorkspaceId, WorkspaceRealtimeTopic.BoardData, SignalRConnectionIdToExclude);
@@ -227,7 +227,7 @@ public class BoardEndpoints : WorkspaceScopedController
 
         // Private workspaces show no assignees; shared ones hide former members' ids.
         var memberIds = auth.Member!.IsShared
-            ? await _workspaceQuery.GetWorkspaceMemberIdsAsync(workspaceId, auth.Member.OwnerId, ct)
+            ? await _workspaceQuery.GetWorkspaceMemberIdsAsync(workspaceId, ct)
             : null;
         var safeWorkspaceId = workspaceId;
 
@@ -414,7 +414,7 @@ public class BoardEndpoints : WorkspaceScopedController
 
             await _context.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
-            await _workspaceQuery.InvalidateWorkspaceListsForMembersAsync(safeWorkspaceId, auth.Member.UserId, ct);
+            await _workspaceQuery.InvalidateWorkspaceListsForMembersAsync(safeWorkspaceId, ct);
             await _boardQuery.InvalidateBoardDetailsAsync(safeWorkspaceId, ct);
             await _realtime.NotifyAsync(safeWorkspaceId, WorkspaceRealtimeTopic.BoardData, SignalRConnectionIdToExclude);
             await _realtime.NotifyAsync(safeWorkspaceId, WorkspaceRealtimeTopic.Workspace, SignalRConnectionIdToExclude);
@@ -776,7 +776,7 @@ public class BoardEndpoints : WorkspaceScopedController
 
             await _context.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
-            await _workspaceQuery.InvalidateWorkspaceListsForMembersAsync(safeWorkspaceId, auth.Member.UserId, ct);
+            await _workspaceQuery.InvalidateWorkspaceListsForMembersAsync(safeWorkspaceId, ct);
             await _boardQuery.InvalidateBoardDetailsAsync(safeWorkspaceId, ct);
             await _realtime.NotifyAsync(safeWorkspaceId, WorkspaceRealtimeTopic.BoardData, SignalRConnectionIdToExclude);
             await _realtime.NotifyAsync(safeWorkspaceId, WorkspaceRealtimeTopic.Workspace, SignalRConnectionIdToExclude);

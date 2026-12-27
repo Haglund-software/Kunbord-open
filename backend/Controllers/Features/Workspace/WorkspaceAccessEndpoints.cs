@@ -175,7 +175,6 @@ public class WorkspaceAccessEndpoints : WorkspaceScopedController
         // One SaveChangesAsync, so the deletes, the revoked invites and the log row commit together.
         _context.WorkspaceAccesses.Remove(access);
         await RevokeOpenInvitesAsync(workspaceId, userId, ct);
-        await RemoveUserSettingsAsync(workspaceId, userId, ct);
         await _activityLog.RecordAsync(
             workspace, WorkspaceLogAction.MemberRemoved, WorkspaceLogEntityType.Member, null,
             new MemberLogPayload([access.Permission, null]), ct, subjectUserId: userId);
@@ -224,7 +223,6 @@ public class WorkspaceAccessEndpoints : WorkspaceScopedController
         // One SaveChangesAsync, so the deletes, the revoked invites and the log row commit together.
         _context.WorkspaceAccesses.Remove(access);
         await RevokeOpenInvitesAsync(workspaceId, member.UserId, ct);
-        await RemoveUserSettingsAsync(workspaceId, member.UserId, ct);
         await _activityLog.RecordAsync(
             member, WorkspaceLogAction.MemberLeft, WorkspaceLogEntityType.Member, null,
             new MemberLogPayload([access.Permission, null]), ct, subjectUserId: member.UserId);
@@ -308,15 +306,6 @@ public class WorkspaceAccessEndpoints : WorkspaceScopedController
             .Where(i => i.WorkspaceId == workspaceId && i.OwnerId == userId && i.RedeemedAt == null)
             .ToListAsync(ct);
         _context.WorkspaceInvites.RemoveRange(openInvites);
-    }
-
-    /// <summary>Someone who joins again starts with the defaults. Tracked, like the revoked invites.</summary>
-    private async Task RemoveUserSettingsAsync(Guid workspaceId, Guid userId, CancellationToken ct)
-    {
-        var settings = await _context.UserWorkspaceSettings
-            .Where(s => s.WorkspaceId == workspaceId && s.UserId == userId)
-            .ToListAsync(ct);
-        _context.UserWorkspaceSettings.RemoveRange(settings);
     }
 
     private async Task OnAccessRemovedAsync(WorkspaceMember workspace, Guid userId, CancellationToken ct)

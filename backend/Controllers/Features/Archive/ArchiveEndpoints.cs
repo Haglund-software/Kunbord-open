@@ -691,7 +691,7 @@ public class ArchiveEndpoints : WorkspaceScopedController
     /// <summary>Current members of a shared workspace, or null for a private one, which shows no people.</summary>
     private async Task<IReadOnlySet<Guid>?> MemberIdsAsync(WorkspaceMember member, CancellationToken ct) =>
         member.IsShared
-            ? await _workspaceQuery.GetWorkspaceMemberIdsAsync(member.WorkspaceId, member.OwnerId, ct)
+            ? await _workspaceQuery.GetWorkspaceMemberIdsAsync(member.WorkspaceId, ct)
             : null;
 
     private static ArchivedItemDto ToDto(

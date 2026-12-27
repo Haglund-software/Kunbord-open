@@ -233,7 +233,6 @@ public class WorkspaceSettingsEndpoints : WorkspaceScopedController
             .Where(wa => wa.WorkspaceId == actor.WorkspaceId)
             .Select(wa => wa.UserId)
             .ToListAsync(ct);
-        recipients.Add(actor.OwnerId);
 
         var encryptedName = await _context.Workspaces
             .AsNoTracking()

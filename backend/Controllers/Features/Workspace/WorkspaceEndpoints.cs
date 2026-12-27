@@ -341,7 +341,7 @@ public class WorkspaceEndpoints : WorkspaceScopedController
             return Conflict(new { error = "Workspace was modified concurrently. Please retry." });
         }
 
-        await _workspaceQuery.InvalidateWorkspaceListsForMembersAsync(id, userId, ct);
+        await _workspaceQuery.InvalidateWorkspaceListsForMembersAsync(id, ct);
         await _realtime.NotifyAsync(id, WorkspaceRealtimeTopic.Workspace, SignalRConnectionIdToExclude);
         return null;
     }

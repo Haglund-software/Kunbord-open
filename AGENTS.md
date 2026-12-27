@@ -63,8 +63,8 @@ development the backend listens on `:5282` and the frontend on `:3000` with `VIT
 - Compose applies new migrations on every start, on databases with real data and without anyone reading them first.
   A migration must be safe for that. Never edit or squash a migration once it is released.
 - Functions and constraints that EF can't express live in `backend/Data/` and are listed in
-  `Data/DatabaseObjects.cs`. `InitialCreate` runs them all; after changing one, add a migration that runs its SQL
-  again, because EF doesn't notice the change.
+  `Data/DatabaseObjects.cs`. EF doesn't notice a change there, so add a migration with a copy of the new SQL. A copy,
+  because a released migration must not change: never call `backend/Data` from one.
 - A new column with a user id needs a foreign key to `AspNetUsers`, and an index if deleting an account has to look it
   up. A new value in an enum with a check constraint (`AllowOnlyDefinedValues` in `DataContext`) needs a migration.
 - SQL can't encrypt, so a migration can't fill an encrypted column. Add that step to `Startup/MigrateCommand.cs`.

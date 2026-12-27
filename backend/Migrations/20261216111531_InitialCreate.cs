@@ -1,5 +1,4 @@
 using System;
-using backend.Data;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 
@@ -745,7 +744,7 @@ public partial class _20261216111531_InitialCreate : Migration
             table: "Workspaces",
             column: "OwnerId");
 
-        foreach (var sql in DatabaseObjects.UpSql)
+        foreach (var sql in InitialCreateSql.All)
             migrationBuilder.Sql(sql);
     }
 

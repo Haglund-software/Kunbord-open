@@ -187,8 +187,10 @@ applies the migrations before it accepts requests, and exits if one fails. Only 
 `migrate` and `MIGRATE_ON_START` check the settings first, so an invalid one, such as a `RETENTION_*` value out of range,
 leaves the database unchanged.
 
-Functions and constraints that EF can't express live in `Data/` and are listed in `Data/DatabaseObjects.cs`.
-`InitialCreate` runs them all. After changing one, add a migration that runs its SQL again: EF doesn't notice the change.
+Functions and constraints that EF can't express live in `Data/` and are listed in `Data/DatabaseObjects.cs`. That is how
+they are today, and the integration tests build their database from it. EF doesn't notice a change there, so after adding
+or changing one, add a migration with a copy of its SQL. It has to be a copy, as in `Migrations/InitialCreateSql.cs`, or
+the next change would also change a released migration. A test fails if the migrations and the list end up different.
 
 Enums with a fixed set of values, such as `ItemPriority` and `WorkspacePermission`, have a check constraint
 (`AllowOnlyDefinedValues` in `Data/DataContext.cs`), so adding a value to one needs a migration. A request that sets one

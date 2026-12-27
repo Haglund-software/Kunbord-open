@@ -54,6 +54,38 @@ public class MigrateCommandTests(PostgresIntegrationFixture fixture)
     }
 
     /// <summary>
+    /// The migrations have their own copies of the SQL in DatabaseObjects, and only the tests run that list. So a change to it
+    /// without a migration would reach no real database.
+    /// </summary>
+    [Fact]
+    public async Task DatabaseObjects_ChangeNothingInAMigratedDatabase()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var services = CreateServices(await CreateEmptyDatabaseAsync(ct));
+        await using var scope = services.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<DataContext>().Database;
+        await database.MigrateAsync(ct);
+        var migrated = await DefinitionsAsync();
+
+        foreach (var sql in DatabaseObjects.UpSql)
+            await database.ExecuteSqlRawAsync(sql, ct);
+
+        Assert.Equal(migrated, await DefinitionsAsync());
+
+        Task<List<string>> DefinitionsAsync() => database
+            .SqlQuery<string>($"""
+                SELECT pg_get_functiondef(oid) AS "Value" FROM pg_proc WHERE pronamespace = 'public'::regnamespace
+                UNION ALL
+                SELECT conname || ' ' || pg_get_constraintdef(oid) FROM pg_constraint
+                WHERE connamespace = 'public'::regnamespace
+                UNION ALL
+                SELECT indexdef FROM pg_indexes WHERE schemaname = 'public'
+                ORDER BY 1
+                """)
+            .ToListAsync(ct);
+    }
+
+    /// <summary>
     /// Up to 0.1.0, InitialCreate also created the functions that jobs/ called. It no longer does, so this creates them the
     /// way an existing installation has them, with the role's grant.
     /// </summary>

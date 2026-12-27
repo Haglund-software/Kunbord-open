@@ -102,7 +102,7 @@ public class UserInfoDto
 /// <summary>An account in the list of every account on this Kunbord.</summary>
 public class UserListEntryDto : UserInfoDto
 {
-    /// <summary>The instance role, <c>Owner</c> or <c>Member</c> (see <see cref="backend.Authorization.InstanceRoles"/>).</summary>
+    /// <summary>The instance role, <c>Owner</c>, <c>Admin</c> or <c>Member</c> (see <see cref="backend.Authorization.InstanceRoles"/>).</summary>
     public required string Role { get; set; }
 }
 

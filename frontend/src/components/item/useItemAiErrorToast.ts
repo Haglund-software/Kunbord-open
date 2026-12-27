@@ -2,19 +2,17 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
 import { openSettingsMenu } from "@/components/settings/SettingsMenuOverlayViewport";
 import { aiErrorToast } from "@/components/ui/common/aiErrorToast";
-import { AI_DISABLED_CODE } from "@/lib/aiUsage";
 import {
 	SelectedWorkspaceIdAtom,
 	useSelectedWorkspace,
 } from "@/lib/workspace/selectedWorkspace";
 import { isWorkspaceAccountOwner } from "@/lib/workspaceAccess";
-import { queryKeys } from "@/queries";
+import { refetchIfAiTurnedOff } from "@/queries";
 import { LocaleAtom } from "@/utils/jotai/Locale";
 
 /**
- * Toasts a failed AI request in the new-item dialog, saying why when the quota, a cap, the rate limit or a
- * turned-off workspace refused it. Turned off since the settings loaded, it refetches them, which hides the
- * AI buttons.
+ * Toasts a failed AI request in the new-item dialog, saying why when the quota, a cap, the rate limit or AI being
+ * turned off refused it. Turned off since the page loaded, the AI buttons disappear.
  */
 export function useItemAiErrorToast(tryAgain: string) {
 	const locale = useAtomValue(LocaleAtom);
@@ -31,10 +29,6 @@ export function useItemAiErrorToast(tryAgain: string) {
 			viewerIsOwner: isWorkspaceAccountOwner(workspace),
 			onViewUsage: () => void openSettingsMenu("workspace-ai-usage"),
 		});
-		if (code === AI_DISABLED_CODE) {
-			void queryClient.invalidateQueries({
-				queryKey: queryKeys.workspaceSettings(selectedWorkspaceId),
-			});
-		}
+		refetchIfAiTurnedOff(queryClient, code, selectedWorkspaceId);
 	};
 }

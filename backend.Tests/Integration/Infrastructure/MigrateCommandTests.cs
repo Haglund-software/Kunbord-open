@@ -163,6 +163,48 @@ public class MigrateCommandTests(PostgresIntegrationFixture fixture)
         }
     }
 
+    /// <summary>
+    /// People who had an account before the global permissions keep AI and creating workspaces; the columns' defaults are
+    /// for new accounts.
+    /// </summary>
+    [Fact]
+    public async Task ExistingAccounts_KeepAiAndCreatingWorkspaces_WhileNewOnesStartWithoutAi()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var services = CreateServices(await CreateEmptyDatabaseAsync(ct));
+        await using var scope = services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<DataContext>();
+        await context.Database.MigrateAsync("20261227102901_DropGlobalBoardChoices", ct);
+        var existing = await AddUserAsync("existing");
+
+        Assert.Equal(0, await MigrateCommand.RunAsync(services, NullLogger.Instance, ct));
+        // The same insert, which doesn't name the new columns.
+        var added = await AddUserAsync("added");
+
+        var accounts = await context.Users.AsNoTracking()
+            .ToDictionaryAsync(u => u.Id, u => (u.CanUseAi, u.CanCreateWorkspaces), ct);
+        Assert.Equal((true, true), accounts[existing]);
+        Assert.Equal((false, true), accounts[added]);
+        Assert.True((await context.InstanceSettings.AsNoTracking().SingleAsync(ct)).AiEnabled);
+
+        async Task<Guid> AddUserAsync(string name)
+        {
+            var user = new User { Id = Guid.NewGuid() };
+            var crypto = services.GetRequiredService<ICryptoService>();
+            UserProfileCrypto.InitializeProfile(user, name, $"{name}@example.com", crypto);
+            await context.Database.ExecuteSqlAsync($"""
+                INSERT INTO "AspNetUsers" ("Id", "UserName", "NormalizedUserName", "Email", "NormalizedEmail",
+                                           "EmailConfirmed", "PhoneNumberConfirmed", "TwoFactorEnabled",
+                                           "LockoutEnabled", "AccessFailedCount", "DataKey", "DisplayName",
+                                           "DisplayNameHash")
+                VALUES ({user.Id}, {user.UserName}, {user.UserName!.ToUpperInvariant()}, {user.Email},
+                        {user.NormalizedEmail}, TRUE, FALSE, FALSE, TRUE, 0,
+                        {user.DataKey}, {user.DisplayName}, {user.DisplayNameHash})
+                """, ct);
+            return user.Id;
+        }
+    }
+
     [Fact]
     public async Task FailedMigration_ReturnsAnErrorExitCode()
     {

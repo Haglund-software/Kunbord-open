@@ -31,14 +31,13 @@ import { Tooltip } from "@/components/ui/common/tooltip";
 import type { CategoryPromptPresetId } from "@/config/categoryPromptPresets";
 import { CATEGORY_PROMPT_PRESETS } from "@/config/categoryPromptPresets";
 import { translations } from "@/i18n/translations";
-import { AI_DISABLED_CODE } from "@/lib/aiUsage";
 import type { SuggestedCategory } from "@/lib/types/category";
 import {
 	SelectedWorkspaceIdAtom,
 	useSelectedWorkspace,
 } from "@/lib/workspace/selectedWorkspace";
 import { isWorkspaceAccountOwner } from "@/lib/workspaceAccess";
-import { generateCategoriesMutation, queryKeys } from "@/queries";
+import { generateCategoriesMutation, refetchIfAiTurnedOff } from "@/queries";
 import { useAiAllowance } from "@/utils/hooks/useAiAllowance";
 import { LocaleAtom } from "@/utils/jotai/Locale";
 
@@ -104,12 +103,9 @@ export function GenerateCategoriesPrompt({
 				viewerIsOwner: isWorkspaceAccountOwner(workspace),
 				onViewUsage: () => requestSettingsTab("workspace-ai-usage"),
 			});
-			// Turned off since the settings loaded: refetching hides the generate button.
-			if (code === AI_DISABLED_CODE) {
+			// Turned off since the page loaded: the generate button disappears.
+			if (refetchIfAiTurnedOff(queryClient, code, selectedWorkspaceId)) {
 				closeDialog();
-				void queryClient.invalidateQueries({
-					queryKey: queryKeys.workspaceSettings(selectedWorkspaceId),
-				});
 			}
 		},
 	});

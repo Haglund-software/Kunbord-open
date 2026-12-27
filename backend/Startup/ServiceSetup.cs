@@ -28,6 +28,9 @@ public static class ServiceSetup
         services.AddScoped<UserQuery>();
         services.AddScoped<UserAccountDeletion>();
 
+        // Instance
+        services.AddScoped<IInstanceAuthorizer, InstanceAuthorizer>();
+
         // Workspaces
         services.AddScoped<WorkspaceQuery>();
         services.AddScoped<IWorkspaceAuthorizer, WorkspaceAuthorizer>();

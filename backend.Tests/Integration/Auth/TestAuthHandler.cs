@@ -39,7 +39,8 @@ public sealed class TestAuthHandler(
 
     /// <summary>
     /// One statement, so concurrent first requests (and a request after the account was deleted) all end with the
-    /// one row. Like sign-up, it gives the account a profile: its display name is the test user's name.
+    /// one row. Like sign-up, it gives the account a profile: its display name is the test user's name. Unlike sign-up,
+    /// the account may use AI, so only tests of that permission have to think about it.
     /// </summary>
     private async Task EnsureUserRowAsync(Guid userId, string name)
     {
@@ -55,10 +56,10 @@ public sealed class TestAuthHandler(
             INSERT INTO "AspNetUsers" ("Id", "UserName", "NormalizedUserName", "Email", "NormalizedEmail",
                                        "EmailConfirmed", "SecurityStamp", "ConcurrencyStamp", "PhoneNumberConfirmed",
                                        "TwoFactorEnabled", "LockoutEnabled", "AccessFailedCount",
-                                       "DataKey", "DisplayName", "DisplayNameHash")
+                                       "DataKey", "DisplayName", "DisplayNameHash", "CanUseAi")
             VALUES ({userId}, {profile.UserName}, {profile.UserName!.ToUpperInvariant()}, {profile.Email}, {profile.NormalizedEmail},
                     TRUE, {Guid.NewGuid().ToString()}, {Guid.NewGuid().ToString()}, FALSE, FALSE, FALSE, 0,
-                    {profile.DataKey}, {profile.DisplayName}, {profile.DisplayNameHash})
+                    {profile.DataKey}, {profile.DisplayName}, {profile.DisplayNameHash}, TRUE)
             ON CONFLICT ("Id") DO NOTHING
             """, Context.RequestAborted);
     }

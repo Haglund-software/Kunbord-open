@@ -86,8 +86,8 @@ public sealed class UserQuery(
     }
 
     /// <summary>
-    /// Every account on this Kunbord, the Owner first and then by name. One entry for all callers: the list is the
-    /// same for everyone.
+    /// Every account on this Kunbord, the Owner first, then the Admins, then everyone else, each by name. One entry for
+    /// all callers: the list is the same for everyone, so it says nothing about what each person may do.
     /// </summary>
     public Task<List<UserListEntryDto>> GetAllUsersAsync(CancellationToken ct = default) =>
         cache.GetOrSetAsync<List<UserListEntryDto>>(
@@ -105,7 +105,7 @@ public sealed class UserQuery(
     }
 
     /// <summary>
-    /// Call after creating an account or changing who has the Owner role; profile changes and deletions go through
+    /// Call after creating an account or changing someone's instance role; profile changes and deletions go through
     /// <see cref="InvalidateUserInfoAsync"/>.
     /// </summary>
     public Task InvalidateAllUsersAsync(CancellationToken ct = default) =>
@@ -253,7 +253,7 @@ public sealed class UserQuery(
 
         public async Task<List<UserListEntryDto>> FetchAllUsersFromDbAsync(CancellationToken ct)
         {
-            // Only the profile columns, as in FetchUserInfoFromDbAsync, and who the Owner is.
+            // Only the profile columns, as in FetchUserInfoFromDbAsync, and the instance role.
             var rows = await context.Users
                 .AsNoTracking()
                 .Select(u => new
@@ -263,6 +263,7 @@ public sealed class UserQuery(
                     u.DataKey,
                     u.AvatarColor,
                     IsOwner = context.UserRoles.Any(r => r.UserId == u.Id && r.RoleId == InstanceRoles.OwnerId),
+                    IsAdmin = context.UserRoles.Any(r => r.UserId == u.Id && r.RoleId == InstanceRoles.AdminId),
                 })
                 .ToListAsync(ct);
 
@@ -273,9 +274,10 @@ public sealed class UserQuery(
                     Id = row.Id,
                     Username = UserProfileCrypto.DecryptDisplayName(row.DisplayName, row.DataKey, crypto),
                     AvatarColor = row.AvatarColor != null ? ColorDto.FromEntity(row.AvatarColor) : null,
-                    Role = row.IsOwner ? InstanceRoles.Owner : InstanceRoles.Member,
+                    Role = InstanceRoles.NameOf(row.IsOwner, row.IsAdmin),
                 })
                 .OrderByDescending(u => u.Role == InstanceRoles.Owner)
+                .ThenByDescending(u => u.Role == InstanceRoles.Admin)
                 .ThenBy(u => u.Username, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(u => u.Id)
                 .ToList();

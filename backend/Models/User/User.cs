@@ -48,4 +48,16 @@ public class User : IdentityUser<Guid>
     public Guid? AvatarColorId { get; set; }
 
     public Color? AvatarColor { get; set; }
+
+    /// <summary>
+    /// The account may ask for AI suggestions, in any workspace. Off for a new account until the Owner or an Admin
+    /// turns it on. The Owner always may, so read it through <see cref="backend.Authorization.InstanceMember"/>.
+    /// </summary>
+    public bool CanUseAi { get; set; }
+
+    /// <summary>
+    /// The account may create workspaces. Without it, someone who has no workspace at all still gets the automatic
+    /// private one. The Owner always may, so read it through <see cref="backend.Authorization.InstanceMember"/>.
+    /// </summary>
+    public bool CanCreateWorkspaces { get; set; } = true;
 }

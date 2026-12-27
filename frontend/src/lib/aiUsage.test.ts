@@ -1,4 +1,4 @@
-import { HTTPError } from "ky";
+import ky, { HTTPError } from "ky";
 import { describe, expect, it } from "vitest";
 import {
 	aiUsageLevel,
@@ -100,6 +100,21 @@ function httpError(status: number, body: unknown) {
 }
 
 describe("readAiErrorCode", () => {
+	it("reads the code from a refused request, whose body ky has already read", async () => {
+		const refused = await ky
+			.post("https://api.test/x", {
+				retry: 0,
+				fetch: async () =>
+					Response.json(
+						{ error: "x", code: "ai_not_permitted" },
+						{ status: 403 },
+					),
+			})
+			.catch((error: unknown) => error);
+
+		expect(await readAiErrorCode(refused)).toBe("ai_not_permitted");
+	});
+
 	it("reads the code from 429 and 403 bodies and leaves the body readable", async () => {
 		const quota = httpError(429, { error: "x", code: "ai_quota_exceeded" });
 		expect(await readAiErrorCode(quota)).toBe("ai_quota_exceeded");

@@ -16,7 +16,7 @@ partial class DataContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227102901_DropGlobalBoardChoices";
+    public override string LastMigrationId => "20261227145029_AddGlobalPermissions";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -86,6 +86,13 @@ partial class DataContextModelSnapshot : ModelSnapshot
                         ConcurrencyStamp = "36f0ce92-f601-469c-a25b-aeacb9fb3412",
                         Name = "Member",
                         NormalizedName = "MEMBER"
+                    },
+                    new
+                    {
+                        Id = new Guid("c6f1b8e2-5d0a-4e57-9b7c-2f4a83d1e960"),
+                        ConcurrencyStamp = "8d2b7f4e-1c93-4a6b-8e05-7b9f3c61da28",
+                        Name = "Admin",
+                        NormalizedName = "ADMIN"
                     });
             });
 
@@ -456,6 +463,29 @@ partial class DataContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("backend.Models.InstanceSettings", b =>
+            {
+                b.Property<short>("Id")
+                    .HasColumnType("smallint");
+
+                b.Property<bool>("AiEnabled")
+                    .HasColumnType("boolean");
+
+                b.HasKey("Id");
+
+                b.ToTable("InstanceSettings", t =>
+                    {
+                        t.HasCheckConstraint("CK_InstanceSettings_SingleRow", "\"Id\" = 1");
+                    });
+
+                b.HasData(
+                    new
+                    {
+                        Id = (short)1,
+                        AiEnabled = true
+                    });
+            });
+
         modelBuilder.Entity("backend.Models.Item", b =>
             {
                 b.Property<Guid>("Id")
@@ -580,6 +610,16 @@ partial class DataContextModelSnapshot : ModelSnapshot
 
                 b.Property<Guid?>("AvatarColorId")
                     .HasColumnType("uuid");
+
+                b.Property<bool>("CanCreateWorkspaces")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(true);
+
+                b.Property<bool>("CanUseAi")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false);
 
                 b.Property<string>("ConcurrencyStamp")
                     .IsConcurrencyToken()

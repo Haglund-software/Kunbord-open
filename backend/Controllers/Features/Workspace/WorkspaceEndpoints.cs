@@ -19,6 +19,9 @@ namespace backend.Features;
 [Produces("application/json")]
 public class WorkspaceEndpoints : WorkspaceScopedController
 {
+    /// <summary>The caller may not create workspaces (<see cref="InstanceMember.CanCreateWorkspaces"/>).</summary>
+    public const string CreationNotAllowedCode = "workspace_creation_not_allowed";
+
     private readonly DataContext _context;
     private readonly WorkspaceQuery _workspaceQuery;
     private readonly BoardQuery _boardQuery;
@@ -28,6 +31,7 @@ public class WorkspaceEndpoints : WorkspaceScopedController
     private readonly IWorkspaceRealtimeNotifier _realtime;
     private readonly IWorkspacePublicityService _publicity;
     private readonly IWorkspaceActivityLog _activityLog;
+    private readonly IInstanceAuthorizer _instance;
 
     public WorkspaceEndpoints(
         DataContext context,
@@ -39,6 +43,7 @@ public class WorkspaceEndpoints : WorkspaceScopedController
         IWorkspaceRealtimeNotifier realtime,
         IWorkspacePublicityService publicity,
         IWorkspaceActivityLog activityLog,
+        IInstanceAuthorizer instance,
         IWorkspaceAuthorizer workspaceAuthorizer)
         : base(workspaceAuthorizer)
     {
@@ -51,6 +56,7 @@ public class WorkspaceEndpoints : WorkspaceScopedController
         _realtime = realtime;
         _publicity = publicity;
         _activityLog = activityLog;
+        _instance = instance;
     }
 
     /// <summary>
@@ -67,7 +73,7 @@ public class WorkspaceEndpoints : WorkspaceScopedController
         if (workspaces.Count > 0) return Ok(workspaces);
 
         // A new user's first load creates their default workspace. Serializable, so two tabs racing here still
-        // end with one default workspace.
+        // end with one default workspace. Also for someone who may not create workspaces: the app needs one to show.
         await _workspaceQuery.EnsureDefaultUserWorkspaceAsync(userId, ct);
         await _workspaceQuery.InvalidateWorkspacesAsync(userId, ct);
         await _workspaceQuery.InvalidateCanViewUserInfoAsync(userId, ct);
@@ -80,7 +86,7 @@ public class WorkspaceEndpoints : WorkspaceScopedController
 
 
     /// <summary>
-    /// Create a new workspace for the authenticated user.
+    /// Create a new workspace for the authenticated user, if the Owner and Admins of this Kunbord let them.
     /// </summary>
     [HttpPost]
     [ProducesResponseType(StatusCodes.Status201Created)]
@@ -92,6 +98,10 @@ public class WorkspaceEndpoints : WorkspaceScopedController
         [FromBody] CreateWorkspaceRequest request, CancellationToken ct = default)
     {
         if (CurrentUserId is not Guid userId) return Unauthorized();
+
+        var caller = await _instance.FindMemberAsync(userId, ct);
+        if (caller is null || !caller.CanCreateWorkspaces)
+            return Forbidden("You do not have permission to create workspaces on this Kunbord.", CreationNotAllowedCode);
 
         var trimmed = request.Name.Trim();
 

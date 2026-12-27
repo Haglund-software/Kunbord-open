@@ -1,4 +1,7 @@
-import type { MutationFunctionContext } from "@tanstack/react-query";
+import type {
+	MutationFunctionContext,
+	QueryClient,
+} from "@tanstack/react-query";
 import { mutationOptions, queryOptions } from "@tanstack/react-query";
 import {
 	generateCategories,
@@ -10,6 +13,11 @@ import {
 	getWorkspaceAiUsage,
 	setAiLimit,
 } from "@/api/ai";
+import {
+	AI_DISABLED_CODE,
+	AI_INSTANCE_DISABLED_CODE,
+	AI_NOT_PERMITTED_CODE,
+} from "@/lib/aiUsage";
 import type { GeneratedCategory, GeneratedItem } from "@/lib/types/category";
 import { queryKeys } from "./keys";
 import { requireWorkspaceId } from "./shared";
@@ -47,6 +55,30 @@ export const aiAllowanceQuery = (workspaceId: string | null | undefined) =>
 		refetchOnWindowFocus: true,
 		retry: 1,
 	});
+
+/**
+ * After an AI call was refused because AI was turned off since the page loaded, in the workspace, for the user or for
+ * everyone: refetches what said it was on, which hides the AI buttons. False for any other error code.
+ */
+export function refetchIfAiTurnedOff(
+	queryClient: QueryClient,
+	code: string,
+	workspaceId: string | undefined,
+): boolean {
+	switch (code) {
+		case AI_DISABLED_CODE:
+			void queryClient.invalidateQueries({
+				queryKey: queryKeys.workspaceSettings(workspaceId),
+			});
+			return true;
+		case AI_INSTANCE_DISABLED_CODE:
+		case AI_NOT_PERMITTED_CODE:
+			void queryClient.invalidateQueries({ queryKey: queryKeys.session });
+			return true;
+		default:
+			return false;
+	}
+}
 
 /** Every AI call uses tokens, or was refused for lack of them, so what's left has changed either way. */
 function refreshAiAllowance(

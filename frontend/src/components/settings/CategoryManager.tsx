@@ -42,6 +42,7 @@ import type { Category, SuggestedCategory } from "@/lib/types/category";
 import type { WorkspaceSettings } from "@/lib/types/workspaceSettings";
 import { SelectedWorkspaceIdAtom } from "@/lib/workspace/selectedWorkspace";
 import { categoriesQuery, queryKeys } from "@/queries";
+import { useShowAiSuggestions } from "@/utils/hooks/useAiAccess";
 import { LocaleAtom } from "@/utils/jotai/Locale";
 
 const NAME_MAX_CHARS = 50;
@@ -585,8 +586,7 @@ export function CategoryManager({
 	const t = translations[locale].settings.categories.manager;
 	const boardColors = STATIC_BOARD_COLORS;
 
-	const aiTextSuggestionsEnabled =
-		settings.preferences.isAiTextSuggestionsEnabled;
+	const aiTextSuggestionsEnabled = useShowAiSuggestions(settings);
 
 	const {
 		data: categories = [],

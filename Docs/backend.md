@@ -224,11 +224,36 @@ Accounts are ASP.NET Core Identity users in `AspNetUsers`. Every other table and
   is marked `[AllowAnonymous]`. Controllers read the id as `CurrentUserId` (`Guid?`).
 - Every write needs the `X-Kunbord-Request` header (`Startup/CsrfSetup.cs`). The frontend's API client sends it.
 - The first account to sign up becomes the instance's Owner, and everyone after it a Member
-  (`Authorization/InstanceRoles.cs`). What someone may do in a workspace is separate, in `WorkspaceAccesses`.
+  (`Authorization/InstanceRoles.cs`). What someone may do in a workspace is separate, in `WorkspaceAccesses`. See
+  [Roles and permissions](#roles-and-permissions).
 - The client gets its own id from `GET /api/auth/session` (`useCurrentUserId()`).
 - The session shows the account's email masked (`EmailMask`, such as `v****@example.com`). Only
   `POST /api/auth/reveal-email`, behind the "Show full email" button in the Account settings, returns the whole address,
   and only the caller's own. No response holds another user's email, masked or not.
+
+## Roles and permissions
+
+An account has one role on the whole instance: Owner, Admin or Member, which the app shows as "User". No role opens
+other people's workspaces.
+
+| | Owner | Admin | Member |
+| --- | --- | --- | --- |
+| Use AI, create workspaces | Always | If allowed | If allowed |
+| Turn AI on or off for everyone | Yes | Yes | No |
+| Change what a Member may do | Yes | Yes | No |
+| Change what an Admin may do | Yes | No, not even their own | No |
+| Make someone Admin, or Member again | Yes | No | No |
+
+- What an account is allowed is in `User.CanUseAi` and `User.CanCreateWorkspaces`. A new account may create workspaces
+  but not use AI. AI for everyone is `InstanceSettings.AiEnabled`, a table with one row.
+- `Authorization/InstanceRules.cs` decides who may change whom, and `IInstanceAuthorizer` looks an account up. It reads
+  the database every time, so a change applies to the account's next request. The endpoints are under `api/instance`.
+- The AI permission is about the person who asks, not the workspace's owner. An AI call needs all three: AI on for the
+  instance, the caller's permission, and suggestions turned on in the workspace.
+- Someone without any workspace still gets a private one on their first visit, also when they may not create workspaces:
+  the app needs one to show.
+- Changing a column of `AspNetUsers` outside Identity must set a new `ConcurrencyStamp`. Identity saves every column, so
+  one that loaded the account earlier would otherwise put the old value back.
 
 ## Code layout
 

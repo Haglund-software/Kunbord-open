@@ -7,9 +7,10 @@ import {
 	Text,
 	VStack,
 } from "@chakra-ui/react";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
 import { AlertTriangle } from "lucide-react";
+import type { ReactNode } from "react";
 import {
 	AiTokenMeter,
 	AiUsageCardFallback,
@@ -20,6 +21,7 @@ import {
 	InfoTooltip,
 	PreferenceCard,
 } from "@/components/settings/UserPreferences";
+import { errorToast } from "@/components/ui/common/toaster";
 import { translations } from "@/i18n/translations";
 import {
 	aiUsageLevel,
@@ -27,6 +29,7 @@ import {
 	formatAiResetDate,
 	formatTokenCount,
 } from "@/lib/aiUsage";
+import { useAuth } from "@/lib/auth/session";
 import type {
 	AiSharedPoolUsage,
 	AiUsageSummary,
@@ -35,7 +38,12 @@ import type {
 import type { Workspace } from "@/lib/types/workspace";
 import { resolveUserDisplayName } from "@/lib/userDisplay";
 import { isWorkspaceAccountOwner } from "@/lib/workspaceAccess";
-import { aiUsageQuery, userInfoQuery, userWorkspacesQuery } from "@/queries";
+import {
+	aiUsageQuery,
+	setInstanceAiMutation,
+	userInfoQuery,
+	userWorkspacesQuery,
+} from "@/queries";
 import { useWorkspacePreferences } from "@/utils/hooks/useWorkspacePreferences";
 import { LocaleAtom } from "@/utils/jotai/Locale";
 
@@ -43,6 +51,7 @@ import { LocaleAtom } from "@/utils/jotai/Locale";
  * AI tokens are the owner's, shared by every workspace they own, so this page is account-wide: the month's tokens
  * and when they reset, how much each of their workspaces used, what the user drew from other owners' pools, and
  * which of their workspaces show AI suggestions at all. Who used them is on each workspace's AI usage tab.
+ * Above that, whether AI is on for the whole Kunbord, which the Owner and Admins decide.
  */
 export function AiUsageSettingsTab() {
 	const locale = useAtomValue(LocaleAtom);
@@ -52,6 +61,7 @@ export function AiUsageSettingsTab() {
 	return (
 		<SettingsWorkspacePage title={t.title} description={t.description}>
 			<VStack align="stretch" gap="4">
+				<InstanceAi />
 				{usage.data ? (
 					<TokenUsageCard usage={usage.data} />
 				) : (
@@ -73,6 +83,87 @@ export function AiUsageSettingsTab() {
 				<WorkspaceSuggestionsCard />
 			</VStack>
 		</SettingsWorkspacePage>
+	);
+}
+
+/** The switch for everyone, for the Owner and Admins; for anyone else, why they see no AI, if they don't. */
+function InstanceAi() {
+	const locale = useAtomValue(LocaleAtom);
+	const t = translations[locale].settings.aiUsage;
+	const { session } = useAuth();
+	if (!session?.signedIn) return null;
+
+	const canManage = session.role === "Owner" || session.role === "Admin";
+	return (
+		<>
+			{canManage ? <InstanceAiCard aiEnabled={session.aiEnabled} /> : null}
+			{!session.aiEnabled && !canManage ? (
+				<Notice>{t.instanceOff}</Notice>
+			) : null}
+			{session.aiEnabled && !session.canUseAi ? (
+				<Notice>{t.notPermitted}</Notice>
+			) : null}
+		</>
+	);
+}
+
+function InstanceAiCard({ aiEnabled }: { aiEnabled: boolean }) {
+	const locale = useAtomValue(LocaleAtom);
+	const t = translations[locale].settings.aiUsage;
+	const mutation = useMutation({
+		...setInstanceAiMutation,
+		onError: () => errorToast(t.instanceSaveFailed, undefined, locale),
+	});
+
+	return (
+		<PreferenceCard title={t.instanceTitle}>
+			<HStack justify="space-between" gap="4">
+				<Stack gap="0.5" minW={0}>
+					<Text fontSize="sm" fontWeight="medium">
+						{t.instanceToggle}
+					</Text>
+					<Text fontSize="sm" color="fg.muted">
+						{t.instanceToggleDescription}
+					</Text>
+				</Stack>
+				<Switch.Root
+					size="md"
+					flexShrink={0}
+					// What is being saved shows at once.
+					checked={mutation.isPending ? mutation.variables : aiEnabled}
+					disabled={mutation.isPending}
+					onCheckedChange={(e) => mutation.mutate(e.checked)}
+				>
+					<Switch.HiddenInput aria-label={t.instanceToggle} />
+					<Switch.Control>
+						<Switch.Thumb />
+					</Switch.Control>
+				</Switch.Root>
+			</HStack>
+		</PreferenceCard>
+	);
+}
+
+function Notice({ children }: { children: ReactNode }) {
+	return (
+		<HStack
+			align="flex-start"
+			gap="2"
+			borderLeftWidth="3px"
+			borderLeftColor="orange.400"
+			bg="orange.subtle"
+			rounded="sm"
+			px="3"
+			py="2"
+			role="status"
+		>
+			<Icon color="orange.fg" size="sm" mt="0.5" flexShrink={0}>
+				<AlertTriangle />
+			</Icon>
+			<Text fontSize="sm" color="fg">
+				{children}
+			</Text>
+		</HStack>
 	);
 }
 
@@ -105,24 +196,7 @@ function TokenUsageCard({ usage }: { usage: AiUsageSummary }) {
 				resetsOn={resetsOn}
 			>
 				{level === "exhausted" ? (
-					<HStack
-						align="flex-start"
-						gap="2"
-						borderLeftWidth="3px"
-						borderLeftColor="orange.400"
-						bg="orange.subtle"
-						rounded="sm"
-						px="3"
-						py="2"
-						role="status"
-					>
-						<Icon color="orange.fg" size="sm" mt="0.5" flexShrink={0}>
-							<AlertTriangle />
-						</Icon>
-						<Text fontSize="sm" color="fg">
-							{t.exhausted(resetsOn)}
-						</Text>
-					</HStack>
+					<Notice>{t.exhausted(resetsOn)}</Notice>
 				) : level === "low" ? (
 					<Text fontSize="sm" color="fg.muted" role="status">
 						{t.low}
@@ -212,11 +286,13 @@ function SharedPoolsCard({ pools }: { pools: Array<AiSharedPoolUsage> }) {
 
 /**
  * AI on or off, and what item drafts may see, for each workspace the user owns: owners pay for the tokens, so
- * only they can change it.
+ * only they can change it. While AI is off for everyone the choices show, but wait.
  */
 function WorkspaceSuggestionsCard() {
 	const locale = useAtomValue(LocaleAtom);
 	const t = translations[locale].settings.aiUsage;
+	const { session } = useAuth();
+	const instanceOff = session?.aiEnabled === false;
 	const workspaces = useQuery(userWorkspacesQuery(true));
 	const owned = (workspaces.data ?? []).filter((workspace) =>
 		isWorkspaceAccountOwner(workspace),
@@ -228,6 +304,9 @@ function WorkspaceSuggestionsCard() {
 				<Text fontSize="sm" color="fg.muted">
 					{t.workspacesExplainer}
 				</Text>
+				{instanceOff ? (
+					<Text fontSize="sm">{t.workspacesInstanceOff}</Text>
+				) : null}
 				{workspaces.isPending ? (
 					<Text fontSize="sm" color="fg.muted">
 						{t.loading}
@@ -239,7 +318,11 @@ function WorkspaceSuggestionsCard() {
 				) : (
 					<Stack gap="0" separator={<StackSeparator />}>
 						{owned.map((workspace) => (
-							<WorkspaceAiSettings key={workspace.id} workspace={workspace} />
+							<WorkspaceAiSettings
+								key={workspace.id}
+								workspace={workspace}
+								disabled={instanceOff}
+							/>
 						))}
 					</Stack>
 				)}
@@ -249,13 +332,20 @@ function WorkspaceSuggestionsCard() {
 }
 
 /** One owned workspace: AI suggestions on or off, and while on, what item drafts may see. */
-function WorkspaceAiSettings({ workspace }: { workspace: Workspace }) {
+function WorkspaceAiSettings({
+	workspace,
+	disabled,
+}: {
+	workspace: Workspace;
+	disabled: boolean;
+}) {
 	const locale = useAtomValue(LocaleAtom);
 	const t = translations[locale].settings.aiUsage;
 	const { data, isPending, isError, mutation } = useWorkspacePreferences(
 		workspace.id,
 	);
 	const preferences = data?.preferences;
+	const contextDisabled = disabled || mutation.isPending;
 
 	return (
 		<Stack gap="1" py="3">
@@ -273,7 +363,7 @@ function WorkspaceAiSettings({ workspace }: { workspace: Workspace }) {
 				<Switch.Root
 					size="md"
 					checked={preferences?.isAiTextSuggestionsEnabled ?? false}
-					disabled={isPending || isError || mutation.isPending}
+					disabled={disabled || isPending || isError || mutation.isPending}
 					onCheckedChange={(e) =>
 						mutation.mutate({ isAiTextSuggestionsEnabled: e.checked })
 					}
@@ -306,7 +396,7 @@ function WorkspaceAiSettings({ workspace }: { workspace: Workspace }) {
 							workspace.name,
 						)}
 						checked={!preferences.aiContextExcludeBoards}
-						disabled={mutation.isPending}
+						disabled={contextDisabled}
 						onCheckedChange={(checked) =>
 							mutation.mutate({ aiContextExcludeBoards: !checked })
 						}
@@ -319,7 +409,7 @@ function WorkspaceAiSettings({ workspace }: { workspace: Workspace }) {
 							workspace.name,
 						)}
 						checked={!preferences.aiContextExcludeCategories}
-						disabled={mutation.isPending}
+						disabled={contextDisabled}
 						onCheckedChange={(checked) =>
 							mutation.mutate({ aiContextExcludeCategories: !checked })
 						}
@@ -332,7 +422,7 @@ function WorkspaceAiSettings({ workspace }: { workspace: Workspace }) {
 							workspace.name,
 						)}
 						checked={preferences.aiContextIncludeRecentItems}
-						disabled={mutation.isPending}
+						disabled={contextDisabled}
 						onCheckedChange={(checked) =>
 							mutation.mutate({ aiContextIncludeRecentItems: checked })
 						}

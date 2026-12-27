@@ -37,6 +37,7 @@ public class DataContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>, ID
     public DbSet<AiUsageCounter> AiUsageCounters { get; set; }
     public DbSet<AiTokenAllocation> AiTokenAllocations { get; set; }
     public DbSet<JobRun> JobRuns { get; set; }
+    public DbSet<InstanceSettings> InstanceSettings { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -52,6 +53,16 @@ public class DataContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>, ID
         modelBuilder.Entity<User>()
             .Property(u => u.CreatedAt)
             .HasDefaultValueSql("now()");
+
+        // Defaults in the database too, so an insert that doesn't name the columns, such as one from the release before
+        // them, still works.
+        modelBuilder.Entity<User>()
+            .Property(u => u.CanUseAi)
+            .HasDefaultValue(false);
+
+        modelBuilder.Entity<User>()
+            .Property(u => u.CanCreateWorkspaces)
+            .HasDefaultValue(true);
 
         // ---------- User profile (columns on the user row) -------------
 
@@ -106,6 +117,20 @@ public class DataContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>, ID
             .HasIndex(r => r.RoleId, "IX_AspNetUserRoles_SingleOwner")
             .IsUnique()
             .HasFilter($"\"RoleId\" = '{InstanceRoles.OwnerId}'");
+
+        // ---------- Instance settings -------------
+
+        modelBuilder.Entity<InstanceSettings>()
+            .Property(s => s.Id)
+            .ValueGeneratedNever();
+
+        modelBuilder.Entity<InstanceSettings>()
+            .ToTable(t => t.HasCheckConstraint(
+                "CK_InstanceSettings_SingleRow",
+                $"\"Id\" = {Models.InstanceSettings.SingleId}"));
+
+        modelBuilder.Entity<InstanceSettings>()
+            .HasData(new InstanceSettings());
 
         // ---------- Workspace config -------------
 

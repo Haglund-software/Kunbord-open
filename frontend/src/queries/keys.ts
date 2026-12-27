@@ -37,6 +37,8 @@ export const queryKeys = {
 	userInfo: (userId?: string) => ["userInfo", userId ?? "self"] as const,
 	/** Under `userInfoAll`, so a profile change refreshes the list too. */
 	allUsers: ["userInfo", "all"] as const,
+	/** What every account may do on the whole Kunbord. */
+	instancePermissions: ["instancePermissions"] as const,
 	userPreferences: (userId: Id) => ["userPreferences", userId] as const,
 	notificationsAll: ["notifications"] as const,
 	/** Scoped by user so a sign-in as someone else starts empty. */

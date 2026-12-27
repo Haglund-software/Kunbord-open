@@ -25,6 +25,7 @@ public class IdentityDatabaseTests(PostgresIntegrationFixture fixture)
         var roles = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole<Guid>>>();
 
         Assert.Equal(InstanceRoles.OwnerId, (await roles.FindByNameAsync(InstanceRoles.Owner))?.Id);
+        Assert.Equal(InstanceRoles.AdminId, (await roles.FindByNameAsync(InstanceRoles.Admin))?.Id);
         Assert.Equal(InstanceRoles.MemberId, (await roles.FindByNameAsync(InstanceRoles.Member))?.Id);
     }
 

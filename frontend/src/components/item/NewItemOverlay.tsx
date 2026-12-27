@@ -41,13 +41,13 @@ import type { NewItemDestination } from "@/lib/newItemDestinations";
 import { resolveDefaultDestination } from "@/lib/newItemDestinations";
 import type { Category } from "@/lib/types/category.ts";
 import { Priorities } from "@/lib/types/item.ts";
-import { DEFAULT_WORKSPACE_PREFERENCES } from "@/lib/types/workspaceSettings.ts";
 import { SelectedWorkspaceIdAtom } from "@/lib/workspace/selectedWorkspace";
 import {
 	generateDescriptionsMutation,
 	generateNamesMutation,
 	workspaceSettingsQuery,
 } from "@/queries";
+import { useShowAiSuggestions } from "@/utils/hooks/useAiAccess";
 import { useAiAllowance } from "@/utils/hooks/useAiAllowance";
 import { useSharedWorkspaceCollaborators } from "@/utils/hooks/useSharedWorkspaceCollaborators";
 import { LocaleAtom } from "@/utils/jotai/Locale";
@@ -347,9 +347,7 @@ const dialog = createOverlay<NewItemOverlayDialogProps>((props) => {
 	const { data: settings } = useQuery(
 		workspaceSettingsQuery(selectedWorkspaceId, isSignedIn === true),
 	);
-	const aiTextSuggestionsEnabled =
-		settings?.preferences.isAiTextSuggestionsEnabled ??
-		DEFAULT_WORKSPACE_PREFERENCES.isAiTextSuggestionsEnabled;
+	const aiTextSuggestionsEnabled = useShowAiSuggestions(settings);
 	const handleAiError = useItemAiErrorToast(t.toasts.tryAgain);
 	// Out of tokens here: the AI buttons explain why instead of asking.
 	const { paused: aiPaused, pausedMessage: aiPausedMessage } = useAiAllowance(

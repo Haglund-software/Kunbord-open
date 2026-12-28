@@ -2,12 +2,9 @@ import {
 	Box,
 	Button,
 	Link as ChakraLink,
-	createListCollection,
 	Flex,
 	HStack,
 	Icon,
-	Portal,
-	Select,
 	Text,
 } from "@chakra-ui/react";
 import { Link } from "@tanstack/react-router";
@@ -19,94 +16,23 @@ import {
 	openSettingsMenu,
 	prefetchSettingsMenu,
 } from "@/components/settings/SettingsMenuOverlayViewport";
-import { CollaboratorAvatar } from "@/components/ui/common/CollaboratorAvatar";
-import { STATIC_BOARD_COLORS } from "@/data/staticColors";
 import { translations } from "@/i18n/translations";
 import type { NewItemDestination } from "@/lib/newItemDestinations";
-import {
-	isPriority,
-	PRIORITIES_HIGH_TO_LOW,
-	PRIORITY_PRESENTATION,
-} from "@/lib/priorityPresentation";
 import type { Board } from "@/lib/types/board";
 import type { Category } from "@/lib/types/category";
 import type { Priorities } from "@/lib/types/item";
 import type { WorkspaceAccess } from "@/lib/types/workspaceAccess";
-import { resolveWorkspaceAccessDisplayName } from "@/lib/userDisplay";
 import { LocaleAtom } from "@/utils/jotai/Locale";
+import {
+	AssigneeSelect,
+	CategorySelect,
+	ColorDot,
+	OptionLabel,
+	PrioritySelect,
+	PropertySelect,
+} from "./ItemPropertySelects";
 
-const NO_CATEGORY = "__none__";
-const UNASSIGNED = "__unassigned__";
 const KEEP_BOARD = "__keep__";
-
-interface PropertySelectProps<T extends { label: string; value: string }> {
-	id: string;
-	ariaLabel: string;
-	collection: ReturnType<typeof createListCollection<T>>;
-	value: string;
-	disabled?: boolean;
-	placeholder?: string;
-	renderItem: (item: T) => ReactNode;
-	onChange: (value: string) => void;
-}
-
-function PropertySelect<T extends { label: string; value: string }>({
-	id,
-	ariaLabel,
-	collection,
-	value,
-	disabled,
-	placeholder,
-	renderItem,
-	onChange,
-}: PropertySelectProps<T>) {
-	return (
-		<Select.Root
-			ids={{ trigger: id }}
-			collection={collection}
-			size="sm"
-			width="full"
-			disabled={disabled}
-			value={[value]}
-			positioning={{ strategy: "fixed", sameWidth: true }}
-			onValueChange={(details) => {
-				const next = details.value[0];
-				if (!next) return;
-				onChange(next);
-			}}
-		>
-			<Select.HiddenSelect />
-			<Select.Control>
-				<Select.Trigger aria-label={ariaLabel} overflow="hidden">
-					<Select.ValueText placeholder={placeholder}>
-						<Select.Context>
-							{(select) => {
-								const selected = select.selectedItems[0] as T | undefined;
-								if (!selected) return null;
-								return renderItem(selected);
-							}}
-						</Select.Context>
-					</Select.ValueText>
-				</Select.Trigger>
-				<Select.IndicatorGroup>
-					<Select.Indicator />
-				</Select.IndicatorGroup>
-			</Select.Control>
-			<Portal>
-				<Select.Positioner>
-					<Select.Content>
-						{collection.items.map((item) => (
-							<Select.Item item={item} key={item.value}>
-								{renderItem(item)}
-								<Select.ItemIndicator />
-							</Select.Item>
-						))}
-					</Select.Content>
-				</Select.Positioner>
-			</Portal>
-		</Select.Root>
-	);
-}
 
 function PropertyRow({
 	icon: Glyph,
@@ -154,33 +80,6 @@ function PropertyRow({
 	);
 }
 
-function OptionLabel({
-	label,
-	leading,
-	trailing,
-}: {
-	label: string;
-	leading?: ReactNode;
-	trailing?: ReactNode;
-}) {
-	return (
-		<HStack gap="2" minW={0} w="full">
-			{leading}
-			<Text truncate fontSize="sm" flex="1" textAlign="start">
-				{label}
-			</Text>
-			{trailing}
-		</HStack>
-	);
-}
-
-function ColorDot({ hex }: { hex: string | null }) {
-	if (!hex) return <Box boxSize="2.5" flexShrink={0} />;
-	return (
-		<Box boxSize="2.5" rounded="full" bg={hex} flexShrink={0} aria-hidden />
-	);
-}
-
 export function ItemPropertyRows({
 	idPrefix,
 	disabled,
@@ -219,63 +118,6 @@ export function ItemPropertyRows({
 }) {
 	const locale = useAtomValue(LocaleAtom);
 	const t = translations[locale].item;
-	const boardColors = STATIC_BOARD_COLORS;
-
-	const priorityItems = PRIORITIES_HIGH_TO_LOW.map((level) => ({
-		value: String(level),
-		priority: level,
-		label: t.priorities[PRIORITY_PRESENTATION[level].labelKey],
-	}));
-
-	const priorityCollection = createListCollection({ items: priorityItems });
-
-	const categoryItems = [
-		{
-			value: NO_CATEGORY,
-			label: t.category.none,
-			hex: null as string | null,
-		},
-		...categories.map((category) => ({
-			value: category.id,
-			label: category.name,
-			hex:
-				boardColors.find((color) => color.id === category.colorTagId)
-					?.hexCode ?? null,
-		})),
-	];
-	if (categoryId && !categoryItems.some((item) => item.value === categoryId)) {
-		categoryItems.push({ value: categoryId, label: categoryId, hex: null });
-	}
-	const categoryCollection = createListCollection({ items: categoryItems });
-
-	const assigneeItems = [
-		{
-			value: UNASSIGNED,
-			label: t.assignee.unassigned,
-			hex: null as string | null,
-			showAvatar: false,
-		},
-		...collaborators.map((access) => ({
-			value: access.userId,
-			label: resolveWorkspaceAccessDisplayName(access),
-			hex: access.avatarColor?.hexCode ?? null,
-			showAvatar: true,
-		})),
-	];
-	if (
-		assigneeUserId &&
-		!assigneeItems.some((item) => item.value === assigneeUserId)
-	) {
-		assigneeItems.push({
-			value: assigneeUserId,
-			label: collaboratorsPending
-				? t.assignee.loading
-				: t.assignee.formerCollaborator,
-			hex: null,
-			showAvatar: false,
-		});
-	}
-	const assigneeCollection = createListCollection({ items: assigneeItems });
 
 	const boardItems = [
 		{
@@ -289,7 +131,6 @@ export function ItemPropertyRows({
 			hex: board.boardColor.hexCode,
 		})),
 	];
-	const boardCollection = createListCollection({ items: boardItems });
 
 	return (
 		<Flex direction="column" gap={2} w="full" minW={0}>
@@ -298,30 +139,11 @@ export function ItemPropertyRows({
 				label={t.priority.heading}
 				htmlFor={`${idPrefix}-priority`}
 			>
-				<PropertySelect
+				<PrioritySelect
 					id={`${idPrefix}-priority`}
-					ariaLabel={t.priority.heading}
-					collection={priorityCollection}
-					value={String(priority)}
+					value={priority}
 					disabled={disabled}
-					renderItem={(item) => {
-						const presentation = PRIORITY_PRESENTATION[item.priority];
-						const Glyph = presentation.icon;
-						return (
-							<OptionLabel
-								label={item.label}
-								leading={
-									<Icon size="sm" color={presentation.color} flexShrink={0}>
-										<Glyph />
-									</Icon>
-								}
-							/>
-						);
-					}}
-					onChange={(next) => {
-						const parsed = Number(next);
-						if (isPriority(parsed)) onPriorityChange(parsed);
-					}}
+					onChange={onPriorityChange}
 				/>
 			</PropertyRow>
 
@@ -331,21 +153,12 @@ export function ItemPropertyRows({
 					label={t.category.heading}
 					htmlFor={`${idPrefix}-category`}
 				>
-					<PropertySelect
+					<CategorySelect
 						id={`${idPrefix}-category`}
-						ariaLabel={t.category.heading}
-						collection={categoryCollection}
-						value={categoryId ?? NO_CATEGORY}
+						categories={categories}
+						value={categoryId}
 						disabled={disabled || !isSignedIn}
-						renderItem={(item) => (
-							<OptionLabel
-								label={item.label}
-								leading={<ColorDot hex={item.hex} />}
-							/>
-						)}
-						onChange={(next) => {
-							onCategoryChange(next === NO_CATEGORY ? null : next);
-						}}
+						onChange={onCategoryChange}
 					/>
 				</PropertyRow>
 				{!isSignedIn && (
@@ -386,30 +199,13 @@ export function ItemPropertyRows({
 						label={t.assignee.heading}
 						htmlFor={`${idPrefix}-assignee`}
 					>
-						<PropertySelect
+						<AssigneeSelect
 							id={`${idPrefix}-assignee`}
-							ariaLabel={t.assignee.heading}
-							collection={assigneeCollection}
-							value={assigneeUserId ?? UNASSIGNED}
+							collaborators={collaborators}
+							collaboratorsPending={collaboratorsPending}
+							value={assigneeUserId}
 							disabled={disabled}
-							renderItem={(item) => (
-								<OptionLabel
-									label={item.label}
-									leading={
-										item.showAvatar ? (
-											<CollaboratorAvatar
-												size="xs"
-												name={item.label}
-												avatarUrl={undefined}
-												hexCode={item.hex ?? undefined}
-											/>
-										) : undefined
-									}
-								/>
-							)}
-							onChange={(next) => {
-								onAssigneeChange(next === UNASSIGNED ? null : next);
-							}}
+							onChange={onAssigneeChange}
 						/>
 					</PropertyRow>
 					{!collaboratorsPending && collaborators.length === 0 && (
@@ -429,7 +225,7 @@ export function ItemPropertyRows({
 					<PropertySelect
 						id={`${idPrefix}-board`}
 						ariaLabel={t.move.dialogTitle}
-						collection={boardCollection}
+						options={boardItems}
 						value={moveToBoardId ?? KEEP_BOARD}
 						disabled={disabled}
 						renderItem={(item) => (
@@ -462,12 +258,10 @@ export function NewItemDestinationRow({
 }) {
 	const locale = useAtomValue(LocaleAtom);
 	const t = translations[locale].item.new;
-	const collection = createListCollection({
-		items: options.map((option) => ({
-			...option,
-			label: option.isArchive ? t.archiveDestination : option.label,
-		})),
-	});
+	const destinations = options.map((option) => ({
+		...option,
+		label: option.isArchive ? t.archiveDestination : option.label,
+	}));
 
 	return (
 		<PropertyRow
@@ -478,7 +272,7 @@ export function NewItemDestinationRow({
 			<PropertySelect
 				id={`${idPrefix}-destination`}
 				ariaLabel={t.destinationLabel}
-				collection={collection}
+				options={destinations}
 				value={value}
 				renderItem={(item) => (
 					<OptionLabel

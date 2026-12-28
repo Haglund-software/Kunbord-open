@@ -999,11 +999,7 @@ export interface IItem {
 	};
 	category: {
 		heading: string;
-		subheading: string;
 		none: string;
-		clearCategory: string;
-		searchCategory: string;
-		noMatchingCategories: string;
 		signedOutPrompt: string;
 		signUpLink: string;
 		signedOutSuffix: string;
@@ -1016,11 +1012,9 @@ export interface IItem {
 		heading: string;
 		subheading: string;
 		unassigned: string;
-		unassign: string;
 		formerCollaborator: string;
 		empty: string;
 		loading: string;
-		listAria: string;
 		updated: string;
 		updateFailed: string;
 	};
@@ -1032,13 +1026,7 @@ export interface IItem {
 		enterAria: string;
 		done: string;
 		toolbarAria: string;
-		category: string;
-		priority: string;
-		assignee: string;
 		archive: string;
-		setCategory: string;
-		setPriority: string;
-		setAssignee: string;
 		archiveTitle: string;
 		archiveBody: (n: number) => string;
 		archiveConfirm: (n: number) => string;

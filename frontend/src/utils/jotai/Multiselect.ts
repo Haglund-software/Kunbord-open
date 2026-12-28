@@ -20,16 +20,8 @@ multiselectModeAtom.onMount = () => {
 	}
 };
 
-export type MultiselectAction =
-	| "category"
-	| "priority"
-	| "assignee"
-	| "archive";
-
-/** Bulk action requested from the dock or toolbar; handled by MultiselectActionHost on the board. */
-export const multiselectActionRequestAtom = atom<MultiselectAction | null>(
-	null,
-);
+/** The archive confirmation, opened from the dock or toolbar; shown by ArchiveSelectedDialog on the board. */
+export const archiveSelectedOpenAtom = atom(false);
 
 /** True while a board that can handle multiselect actions is mounted. */
 export const multiselectHostReadyAtom = atom(false);

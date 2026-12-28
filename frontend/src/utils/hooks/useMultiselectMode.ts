@@ -1,5 +1,6 @@
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { useBoards } from "@/lib/hooks/boardsStore";
+import type { Item } from "@/lib/types/item";
 import { useWorkspaceItemAccess } from "@/utils/hooks/useWorkspaceItemAccess";
 import {
 	clearSelectionAtom,
@@ -21,14 +22,16 @@ export function useMultiselectMode() {
 	return { isActive: mode && canEditItems, setActive };
 }
 
-/** Selected item ids that still exist on a board (drops items removed elsewhere). */
-export function useSelectedItemIds(): ReadonlySet<string> {
+/** Selected items that still exist on a board (drops items removed elsewhere). */
+export function useSelectedItems(): Array<Item> {
 	const picked = useAtomValue(selectedItemIdsAtom);
 	const boards = useBoards() ?? [];
-	return new Set(
-		boards
-			.flatMap((board) => board.items)
-			.filter((item) => picked.has(item.id))
-			.map((item) => item.id),
-	);
+	return boards
+		.flatMap((board) => board.items)
+		.filter((item) => picked.has(item.id));
+}
+
+/** Ids of {@link useSelectedItems}. */
+export function useSelectedItemIds(): ReadonlySet<string> {
+	return new Set(useSelectedItems().map((item) => item.id));
 }

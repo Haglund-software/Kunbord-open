@@ -13,7 +13,7 @@ import { BoardSettingsProvider } from "./BoardSettings";
 import { BoardToolbar } from "./BoardToolbar";
 import type { BoardPaneState } from "./boardPaneState";
 import { KanbanBoard } from "./KanbanBoard";
-import { MultiselectActionHost } from "./multiselect/MultiselectActionHost";
+import { ArchiveSelectedDialog } from "./multiselect/ArchiveSelectedDialog";
 import type { BoardTemplateChoice } from "./templates/boardTemplateChoice";
 import { OnboardingPane } from "./templates/OnboardingPane";
 
@@ -84,7 +84,7 @@ function WorkspaceBoards() {
 				) : (
 					<>
 						<KanbanBoard />
-						<MultiselectActionHost />
+						<ArchiveSelectedDialog />
 					</>
 				)}
 			</BoardSettingsProvider>

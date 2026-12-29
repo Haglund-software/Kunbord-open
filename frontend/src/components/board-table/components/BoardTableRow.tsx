@@ -7,7 +7,6 @@ import {
 import { ItemMenu } from "@/components/item/ItemMenu";
 import type { Locale } from "@/i18n/ITranslations";
 import { translations } from "@/i18n/translations";
-import type { Category } from "@/lib/types/category";
 import { Priorities } from "@/lib/types/item";
 import type { WorkspaceAccess } from "@/lib/types/workspaceAccess";
 import type { BoardTableRow as Row } from "../lib/boardTableList";
@@ -16,7 +15,6 @@ import { boardTableGridColumns } from "./boardTableColumns";
 interface BoardTableRowProps {
 	row: Row;
 	locale: Locale;
-	categories: Array<Category>;
 	isShared: boolean;
 	collaborators: Array<WorkspaceAccess>;
 	collaboratorsPending: boolean;
@@ -54,7 +52,6 @@ function BoardLabel({ name, hex }: { name: string; hex: string | null }) {
 export function BoardTableRow({
 	row,
 	locale,
-	categories,
 	isShared,
 	collaborators,
 	collaboratorsPending,
@@ -164,12 +161,7 @@ export function BoardTableRow({
 						mt={{ base: "-1.5", lg: "0" }}
 						onClick={(event) => event.stopPropagation()}
 					>
-						<ItemMenu
-							placement="cell"
-							boardId={board.id}
-							itemId={item.id}
-							categories={categories}
-						/>
+						<ItemMenu placement="cell" item={item} />
 					</Box>
 				)}
 

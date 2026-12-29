@@ -40,6 +40,15 @@ public sealed class HeldTransaction(string connectionString, NpgsqlConnection co
         }
     }
 
+    /// <summary>Runs one more statement in the transaction.</summary>
+    public async Task ExecuteAsync(string sql, params object[] parameters)
+    {
+        await using var command = new NpgsqlCommand(sql, connection, transaction);
+        foreach (var parameter in parameters)
+            command.Parameters.Add(new NpgsqlParameter { Value = parameter });
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+    }
+
     public Task CommitAsync() => transaction.CommitAsync(TestContext.Current.CancellationToken);
 
     public async ValueTask DisposeAsync()

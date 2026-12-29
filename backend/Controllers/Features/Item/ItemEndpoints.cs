@@ -1,5 +1,4 @@
 using System.ComponentModel.DataAnnotations;
-using System.Data;
 using System.Linq.Expressions;
 using backend.Authorization;
 using backend.Data;
@@ -22,6 +21,7 @@ public class ItemEndpoints : WorkspaceScopedController
     private readonly DataContext _context;
     private readonly WorkspaceQuery _workspaceQuery;
     private readonly BoardQuery _boardQuery;
+    private readonly CategoryQuery _categoryQuery;
     private readonly ICryptoService _crypto;
     private readonly IWorkspaceRealtimeNotifier _realtime;
     private readonly IWorkspaceActivityLog _activityLog;
@@ -32,6 +32,7 @@ public class ItemEndpoints : WorkspaceScopedController
         DataContext context,
         WorkspaceQuery workspaceQuery,
         BoardQuery boardQuery,
+        CategoryQuery categoryQuery,
         ICryptoService crypto,
         IWorkspaceRealtimeNotifier realtime,
         IWorkspaceActivityLog activityLog,
@@ -43,6 +44,7 @@ public class ItemEndpoints : WorkspaceScopedController
         _context = context;
         _workspaceQuery = workspaceQuery;
         _boardQuery = boardQuery;
+        _categoryQuery = categoryQuery;
         _crypto = crypto;
         _realtime = realtime;
         _activityLog = activityLog;
@@ -162,7 +164,7 @@ public class ItemEndpoints : WorkspaceScopedController
         {
             // Every attempt lost a race. One of them may have been this same create, sent twice.
             return await ExistingItemResponseAsync(request.Id, auth.Member, dataKey, ct)
-                   ?? (ActionResult<ItemDto>)Conflict(new { error = "Concurrent update detected. Please retry." });
+                   ?? ConcurrentUpdate;
         }
 
         // The only 409 from the work is a taken id: the same create, sent twice at once, may have just won.
@@ -172,10 +174,12 @@ public class ItemEndpoints : WorkspaceScopedController
         if (outcome.Failure is not null) return outcome.Failure;
         var created = outcome.Value!;
 
-        // Not tied to the request: the client going away must not leave the old boards cached.
+        // Not tied to the request: the client going away must not leave the old counts cached.
         await _boardQuery.InvalidateBoardDetailsAsync(request.WorkspaceId, CancellationToken.None);
+        if (created.CategoryId is not null)
+            await _categoryQuery.InvalidateCategoriesAsync(request.WorkspaceId, CancellationToken.None);
         await _workspaceQuery.InvalidateWorkspacesAsync(auth.Member.UserId, CancellationToken.None);
-        await _realtime.NotifyAsync(request.WorkspaceId, WorkspaceRealtimeTopic.BoardData, SignalRConnectionIdToExclude);
+        await _realtime.NotifyBoardChangesAsync(request.WorkspaceId, [request.BoardId], SignalRConnectionIdToExclude);
         await NotifyAssigneeAsync(
             auth.Member, created.Id, previousAssignee: null, created.AssigneeUserId, request.BoardId,
             created.Name, dataKey);
@@ -225,6 +229,7 @@ public class ItemEndpoints : WorkspaceScopedController
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<ItemDto>> PatchItem(
         Guid id,
         [FromBody] UpdateItemRequest request,
@@ -240,97 +245,71 @@ public class ItemEndpoints : WorkspaceScopedController
         if (dataKey == null)
             return NotFound(new { error = "Workspace not found." });
 
-        var item = await _context.Items
-            .Where(i => i.Id == id && i.Board.WorkspaceId == request.WorkspaceId)
-            .FirstOrDefaultAsync(ct);
-
-        if (item is null)
-            return NotFound(new { error = "Item not found or not owned by user." });
-
         if (request.TargetBoardId == Guid.Empty)
             return BadRequest(new { error = "TargetBoardId is invalid." });
 
-        var moveTarget = request.TargetBoardId is Guid targetBoardId && targetBoardId != item.BoardId
-            ? targetBoardId
-            : (Guid?)null;
-
         var logging = await _activityLog.PrimeAsync(auth.Member, ct);
 
-        var before = new ItemSnapshot(
-            item.Name, item.Description, item.Priority, item.CategoryId, item.AssigneeUserId, item.BoardId);
-
-        var fieldError = await ApplyItemFields(item, request, dataKey, auth.Member!.IsShared, ct);
-        if (fieldError is not null) return fieldError;
-
-        if (FieldsChanged(item, before, dataKey))
-            item.EditCount++;
-
-        var updatePayload = logging
-            ? await ItemUpdatePayloadAsync(item, before, moveTarget, request.WorkspaceId, dataKey, ct)
-            : null;
-
-        if (moveTarget is Guid destinationBoardId)
+        TxOutcome<PatchedItem>? outcome;
+        try
         {
-            await using var transaction = await _context.Database.BeginTransactionAsync(
-                IsolationLevel.Serializable, ct);
-            try
+            // Someone may move, edit or archive the item at the same time. The helper then starts over with what it is by then.
+            outcome = await SerializableTransaction.RunAsync(_context, _logger, "Update item", async () =>
             {
-                if (updatePayload is not null)
-                    await RecordItemUpdateAsync(auth.Member, id, updatePayload, ct);
+                var item = await _context.Items
+                    .Where(i => i.Id == id && i.Board.WorkspaceId == request.WorkspaceId)
+                    .FirstOrDefaultAsync(ct);
+
+                if (item is null)
+                    return TxOutcome<PatchedItem>.Fail(NotFound(new { error = "Item not found or not owned by user." }));
+
+                var before = ItemSnapshot.Of(item);
+                var moveTarget = request.TargetBoardId is Guid targetBoardId && targetBoardId != item.BoardId
+                    ? targetBoardId
+                    : (Guid?)null;
+
+                var fieldError = await EditItemAsync(item, before, request, moveTarget, auth.Member, dataKey, logging, ct);
+                if (fieldError is not null) return TxOutcome<PatchedItem>.Fail(fieldError);
+
+                // Before the move: it changes the row without EF knowing.
                 await _context.SaveChangesAsync(ct);
-                await MovePrivateItemAsync(
-                    id,
-                    destinationBoardId,
-                    request.WorkspaceId,
-                    afterItemId: null,
-                    ct);
-                _context.Entry(item).State = EntityState.Detached;
-                await transaction.CommitAsync(CancellationToken.None);
-            }
-            catch (DbUpdateException ex)
-            {
-                await transaction.RollbackAsync(ct);
-                return PostgresConcurrency.IsSerializationFailure(ex)
-                    ? ConcurrentUpdate
-                    : BadRequest(new { error = "Failed to update item." });
-            }
-            catch (PostgresException ex)
-            {
-                await transaction.RollbackAsync(ct);
-                return MoveFailure(ex);
-            }
+                if (moveTarget is Guid destinationBoardId)
+                    await MovePrivateItemAsync(id, destinationBoardId, request.WorkspaceId, afterItemId: null, ct);
+
+                return TxOutcome<PatchedItem>.Ok(new PatchedItem(item, before, moveTarget));
+            }, ct);
         }
-        else
+        catch (DbUpdateException)
         {
-            await using var transaction = updatePayload is null
-                ? null
-                : await _context.Database.BeginTransactionAsync(ct);
-            try
-            {
-                if (updatePayload is not null)
-                    await RecordItemUpdateAsync(auth.Member, id, updatePayload, ct);
-                // Without a transaction the save is the commit.
-                await _context.SaveChangesAsync(transaction is null ? CancellationToken.None : ct);
-                if (transaction is not null)
-                    await transaction.CommitAsync(CancellationToken.None);
-            }
-            catch (DbUpdateException)
-            {
-                return BadRequest(new { error = "Failed to update item." });
-            }
+            return BadRequest(new { error = "Failed to update item." });
+        }
+        catch (PostgresException ex) when (IsMoveRefused(ex))
+        {
+            return MoveFailed;
         }
 
-        // Not tied to the request: the client going away must not leave the old boards cached.
-        if (moveTarget is not null)
+        if (outcome is null) return ConcurrentUpdate;
+        if (outcome.Failure is not null) return outcome.Failure;
+        var saved = outcome.Value!;
+        var boardId = saved.MoveTarget ?? saved.Before.BoardId;
+
+        // Not tied to the request: the client going away must not leave the old counts cached.
+        if (saved.MoveTarget is not null)
             await _boardQuery.InvalidateBoardDetailsAsync(request.WorkspaceId, CancellationToken.None);
-        await _realtime.NotifyAsync(request.WorkspaceId, WorkspaceRealtimeTopic.BoardData, SignalRConnectionIdToExclude);
+        if (saved.Item.CategoryId != saved.Before.CategoryId)
+            await _categoryQuery.InvalidateCategoriesAsync(request.WorkspaceId, CancellationToken.None);
+        await _realtime.NotifyBoardChangesAsync(
+            request.WorkspaceId, [saved.Before.BoardId, boardId], SignalRConnectionIdToExclude);
         await NotifyAssigneeAsync(
-            auth.Member!, id, before.AssigneeUserId, item.AssigneeUserId, moveTarget ?? before.BoardId,
-            item.Name, dataKey);
+            auth.Member, id, saved.Before.AssigneeUserId, saved.Item.AssigneeUserId, boardId, saved.Item.Name, dataKey);
 
         var memberIds = await _workspaceQuery.GetVisibleMemberIdsAsync(auth.Member, ct);
-        return Ok(ItemResponse(item, dataKey, memberIds, moveTarget));
+        return Ok(ItemResponse(saved.Item, dataKey, memberIds, saved.MoveTarget));
     }
+
+    /// <param name="Item">The saved item. It still has the board and place from before the move.</param>
+    /// <param name="MoveTarget">The board it moved to, or null when it stayed.</param>
+    private sealed record PatchedItem(Item Item, ItemSnapshot Before, Guid? MoveTarget);
 
     private sealed record ItemSnapshot(
         string Name,
@@ -338,7 +317,39 @@ public class ItemEndpoints : WorkspaceScopedController
         ItemPriority Priority,
         Guid? CategoryId,
         Guid? AssigneeUserId,
-        Guid BoardId);
+        Guid BoardId)
+    {
+        public static ItemSnapshot Of(Item item) => new(
+            item.Name, item.Description, item.Priority, item.CategoryId, item.AssigneeUserId, item.BoardId);
+    }
+
+    /// <summary>
+    /// Sets the new values on a loaded item, and counts and logs the edit when they change something. Call inside the
+    /// transaction that saves it. Returns the error when a value isn't allowed.
+    /// </summary>
+    /// <param name="moveTarget">The board it moves to in the same save, for the log entry.</param>
+    private async Task<ActionResult?> EditItemAsync(
+        Item item,
+        ItemSnapshot before,
+        UpdateItemRequest request,
+        Guid? moveTarget,
+        WorkspaceMember actor,
+        byte[] dataKey,
+        bool logging,
+        CancellationToken ct)
+    {
+        var fieldError = await ApplyItemFields(item, request, dataKey, actor.IsShared, ct);
+        if (fieldError is not null) return fieldError;
+
+        if (FieldsChanged(item, before, dataKey))
+            item.EditCount++;
+
+        if (!logging) return null;
+        var payload = await ItemUpdatePayloadAsync(item, before, moveTarget, actor.WorkspaceId, dataKey, ct);
+        if (payload is not null)
+            await RecordItemUpdateAsync(actor, item.Id, payload, ct);
+        return null;
+    }
 
     private bool FieldsChanged(Item item, ItemSnapshot before, byte[] dataKey) =>
         item.Priority != before.Priority
@@ -386,7 +397,8 @@ public class ItemEndpoints : WorkspaceScopedController
     /// <summary>
     /// Logs a changed item. Call inside the transaction that saves it. The entry names the previous assignee inside its
     /// encrypted payload, where no foreign key can clear the id, so their account is locked the way a key would: deleting
-    /// it either waits and then finds this entry, or came first, and then the entry doesn't name them.
+    /// it either waits and then finds this entry, or came first, and then the transaction starts over with an item that
+    /// isn't assigned to them.
     /// </summary>
     private async Task RecordItemUpdateAsync(
         WorkspaceMember actor,
@@ -394,12 +406,8 @@ public class ItemEndpoints : WorkspaceScopedController
         ItemUpdatedLogPayload payload,
         CancellationToken ct)
     {
-        if (payload.Changes.AssigneeUserId is [Guid previous, var assignee]
-            && !(await _context.LockAccountsAsync([previous], ct)).Contains(previous))
-        {
-            var changes = payload.Changes with { AssigneeUserId = [WorkspaceActivityLog.DeletedAccountUserId, assignee] };
-            payload = payload with { Changes = changes };
-        }
+        if (payload.Changes.AssigneeUserId is [Guid previous, _])
+            await _context.LockAccountsAsync([previous], ct);
 
         await _activityLog.RecordAsync(
             actor, WorkspaceLogAction.ItemUpdated, WorkspaceLogEntityType.Item, itemId, payload, ct);
@@ -540,17 +548,11 @@ public class ItemEndpoints : WorkspaceScopedController
             AssigneeIsFormer = memberIds is not null && FormerMembers.IsFormer(item.AssigneeUserId, memberIds),
         };
 
-    /// <summary>409, so the client knows it lost a race and can retry, rather than a 400 or a 500.</summary>
-    private ActionResult ConcurrentUpdate =>
-        Conflict(new { error = "Concurrent update detected. Please retry." });
+    /// <summary>The item, or the place to move it to, isn't in this workspace.</summary>
+    private ActionResult MoveFailed => BadRequest(new { error = "Failed to move item." });
 
-    private ActionResult MoveFailure(PostgresException ex)
-    {
-        if (PostgresConcurrency.IsSerializationFailure(ex))
-            return ConcurrentUpdate;
-
-        return BadRequest(new { error = "Failed to move item." });
-    }
+    /// <summary>Whether the move function itself said no (<see cref="MoveFailed"/>). Any other error is a fault of ours.</summary>
+    private static bool IsMoveRefused(PostgresException ex) => ex.SqlState == PostgresErrorCodes.RaiseException;
 
     private Task MovePrivateItemAsync(
         Guid itemId,
@@ -584,6 +586,7 @@ public class ItemEndpoints : WorkspaceScopedController
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<ItemDto>> MoveItem(Guid id, [FromBody] MoveUserItemRequest request, CancellationToken ct = default)
     {
         if (request.AfterItemId.HasValue && request.AfterItemId.Value == id)
@@ -595,51 +598,51 @@ public class ItemEndpoints : WorkspaceScopedController
         var logging = await _activityLog.PrimeAsync(auth.Member, ct);
         var dataKey = logging ? await _workspaceQuery.GetWorkspaceDataKeyAsync(request.WorkspaceId, ct) : null;
 
+        TxOutcome<Guid>? outcome;
         try
         {
-            // Read Committed, like the function's own autocommit before: the transaction only ties the
-            // log row to the move.
-            await using var transaction = await _context.Database.BeginTransactionAsync(ct);
-
-            var source = dataKey is null
-                ? null
-                : await _context.Items
+            // Two people moving to the same place collide on it; the helper retries the loser.
+            outcome = await SerializableTransaction.RunAsync(_context, _logger, "Move item", async () =>
+            {
+                var source = await _context.Items
                     .AsNoTracking()
                     .Where(i => i.Id == id && i.Board.WorkspaceId == request.WorkspaceId)
                     .Select(i => new { i.Name, i.BoardId })
                     .FirstOrDefaultAsync(ct);
+                if (source is null) return TxOutcome<Guid>.Fail(MoveFailed);
 
-            await MovePrivateItemAsync(
-                id,
-                request.TargetBoardId,
-                request.WorkspaceId,
-                request.AfterItemId,
-                ct);
+                await MovePrivateItemAsync(id, request.TargetBoardId, request.WorkspaceId, request.AfterItemId, ct);
 
-            if (source is not null && dataKey is not null)
-            {
-                var boards = await BoardNamesAsync(
-                    [source.BoardId, request.TargetBoardId], request.WorkspaceId, dataKey, ct);
-                await _activityLog.RecordAsync(
-                    auth.Member, WorkspaceLogAction.ItemMoved, WorkspaceLogEntityType.Item, id,
-                    new ItemMovedLogPayload(
-                        _crypto.Decrypt(source.Name, dataKey),
-                        boards.GetValueOrDefault(source.BoardId, ""),
-                        boards.GetValueOrDefault(request.TargetBoardId, "")),
-                    ct);
-                await _context.SaveChangesAsync(ct);
-            }
+                if (dataKey is not null)
+                {
+                    var boards = await BoardNamesAsync(
+                        [source.BoardId, request.TargetBoardId], request.WorkspaceId, dataKey, ct);
+                    await _activityLog.RecordAsync(
+                        auth.Member, WorkspaceLogAction.ItemMoved, WorkspaceLogEntityType.Item, id,
+                        new ItemMovedLogPayload(
+                            _crypto.Decrypt(source.Name, dataKey),
+                            boards.GetValueOrDefault(source.BoardId, ""),
+                            boards.GetValueOrDefault(request.TargetBoardId, "")),
+                        ct);
+                    await _context.SaveChangesAsync(ct);
+                }
 
-            // Not tied to the request: the client going away must not leave the old boards cached.
-            await transaction.CommitAsync(CancellationToken.None);
-            await _boardQuery.InvalidateBoardDetailsAsync(request.WorkspaceId, CancellationToken.None);
-            await _realtime.NotifyAsync(request.WorkspaceId, WorkspaceRealtimeTopic.BoardData, SignalRConnectionIdToExclude);
-            return Ok();
+                return TxOutcome<Guid>.Ok(source.BoardId);
+            }, ct);
         }
-        catch (PostgresException ex)
+        catch (PostgresException ex) when (IsMoveRefused(ex))
         {
-            return MoveFailure(ex);
+            return MoveFailed;
         }
+
+        if (outcome is null) return ConcurrentUpdate;
+        if (outcome.Failure is not null) return outcome.Failure;
+
+        // Not tied to the request: the client going away must not leave the old boards cached.
+        await _boardQuery.InvalidateBoardDetailsAsync(request.WorkspaceId, CancellationToken.None);
+        await _realtime.NotifyBoardChangesAsync(
+            request.WorkspaceId, [outcome.Value, request.TargetBoardId], SignalRConnectionIdToExclude);
+        return Ok();
     }
 
     /// <summary>
@@ -655,6 +658,7 @@ public class ItemEndpoints : WorkspaceScopedController
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult> MoveMultipleItems([FromBody] BulkMoveRequest request, CancellationToken ct = default)
     {
         if (request.Moves.Count == 0)
@@ -662,6 +666,10 @@ public class ItemEndpoints : WorkspaceScopedController
 
         if (request.Moves.Count > 100)
             return BadRequest(new { error = "Cannot move more than 100 items at once." });
+
+        // JSON can hold a null here, whatever the type says.
+        if (request.Moves.Any(m => m is null))
+            return BadRequest(new { error = "Moves list must not contain null." });
 
         // Validate no item references itself as afterItemId
         var selfRef = request.Moves.FirstOrDefault(m => m.AfterItemId.HasValue && m.AfterItemId.Value == m.ItemId);
@@ -677,54 +685,161 @@ public class ItemEndpoints : WorkspaceScopedController
         var logging = await _activityLog.PrimeAsync(auth.Member, ct);
         var dataKey = logging ? await _workspaceQuery.GetWorkspaceDataKeyAsync(request.WorkspaceId, ct) : null;
 
-        await using var transaction = await _context.Database.BeginTransactionAsync(
-            IsolationLevel.Serializable, ct);
+        var itemIds = request.Moves.ConvertAll(m => m.ItemId);
+        var targetBoardIds = request.Moves.ConvertAll(m => m.TargetBoardId);
 
+        TxOutcome<List<Guid>>? outcome;
         try
         {
-            var itemIds = request.Moves.Select(m => m.ItemId).ToList();
-            var names = dataKey is null ? null : await ItemNamesAsync(itemIds, request.WorkspaceId, dataKey, _ => true, ct);
-
-            foreach (var move in request.Moves)
+            outcome = await SerializableTransaction.RunAsync(_context, _logger, "Move items", async () =>
             {
-                var parameters = new[]
+                var sourceBoardIds = await BoardIdsAsync(itemIds, request.WorkspaceId, ct);
+
+                foreach (var move in request.Moves)
+                    await MovePrivateItemAsync(move.ItemId, move.TargetBoardId, request.WorkspaceId, move.AfterItemId, ct);
+
+                if (dataKey is not null)
                 {
-                    new NpgsqlParameter("p_item_id", NpgsqlDbType.Uuid) { Value = move.ItemId },
-                    new NpgsqlParameter("p_target_board_id", NpgsqlDbType.Uuid) { Value = move.TargetBoardId },
-                    new NpgsqlParameter("p_workspace_id", NpgsqlDbType.Uuid) { Value = request.WorkspaceId },
-                    new NpgsqlParameter("p_after_item_id", NpgsqlDbType.Uuid)
-                        { Value = (object?)move.AfterItemId ?? DBNull.Value },
-                };
+                    var names = await ItemNamesAsync(itemIds, request.WorkspaceId, dataKey, _ => true, ct);
+                    await RecordItemsMovedAsync(auth.Member, NamesInOrder(itemIds, names), targetBoardIds, dataKey, ct);
+                    await _context.SaveChangesAsync(ct);
+                }
 
-                await _context.Database.ExecuteSqlRawAsync(
-                    "SELECT public.move_private_item(@p_item_id, @p_target_board_id, @p_workspace_id, @p_after_item_id);",
-                    parameters,
-                    ct);
-            }
-
-            if (names is not null && dataKey is not null)
-            {
-                var targets = request.Moves.Select(m => m.TargetBoardId).Distinct().ToList();
-                var toBoard = targets.Count == 1
-                    ? (await BoardNamesAsync(targets, request.WorkspaceId, dataKey, ct)).GetValueOrDefault(targets[0])
-                    : null;
-                await _activityLog.RecordAsync(
-                    auth.Member, WorkspaceLogAction.ItemsMoved, WorkspaceLogEntityType.Item, null,
-                    new ItemsLogPayload(itemIds.Count, NamesInOrder(itemIds, names), ToBoard: toBoard), ct);
-                await _context.SaveChangesAsync(ct);
-            }
-
-            // Not tied to the request: the client going away must not leave the old boards cached.
-            await transaction.CommitAsync(CancellationToken.None);
-            await _boardQuery.InvalidateBoardDetailsAsync(request.WorkspaceId, CancellationToken.None);
-            await _realtime.NotifyAsync(request.WorkspaceId, WorkspaceRealtimeTopic.BoardData, SignalRConnectionIdToExclude);
-            return Ok();
+                return TxOutcome<List<Guid>>.Ok([.. sourceBoardIds, .. targetBoardIds]);
+            }, ct);
         }
-        catch (PostgresException ex)
+        catch (PostgresException ex) when (IsMoveRefused(ex))
         {
-            await transaction.RollbackAsync(ct);
-            return MoveFailure(ex);
+            return MoveFailed;
         }
+
+        if (outcome is null) return ConcurrentUpdate;
+
+        // Not tied to the request: the client going away must not leave the old boards cached.
+        await _boardQuery.InvalidateBoardDetailsAsync(request.WorkspaceId, CancellationToken.None);
+        await _realtime.NotifyBoardChangesAsync(request.WorkspaceId, outcome.Value!, SignalRConnectionIdToExclude);
+        return Ok();
+    }
+
+    /// <summary>
+    /// Logs a bulk move. The entry names the board only when all the items went to the same one.
+    /// </summary>
+    /// <param name="names">The first moved items (<see cref="NamesInOrder"/>).</param>
+    /// <param name="targetBoardIds">Where each moved item went, one for each.</param>
+    private async Task RecordItemsMovedAsync(
+        WorkspaceMember actor, List<string> names, List<Guid> targetBoardIds, byte[] dataKey, CancellationToken ct)
+    {
+        var toBoard = targetBoardIds.Distinct().Count() == 1
+            ? (await BoardNamesAsync(targetBoardIds, actor.WorkspaceId, dataKey, ct)).GetValueOrDefault(targetBoardIds[0])
+            : null;
+        await _activityLog.RecordAsync(
+            actor, WorkspaceLogAction.ItemsMoved, WorkspaceLogEntityType.Item, null,
+            new ItemsLogPayload(targetBoardIds.Count, names, ToBoard: toBoard), ct);
+    }
+
+    /// <summary>
+    /// Change the name, description and place of several items in one request: all of them, or none when one fails. The
+    /// frontend doesn't use it yet. The moves run in the order of the list, so an item can go after one that moved before it.
+    /// </summary>
+    [HttpPatch("bulk")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult> BulkPatchItem([FromBody] BulkPatchItemRequest request, CancellationToken ct = default)
+    {
+        if (request.Items.Count == 0)
+            return BadRequest(new { error = "Items list must not be empty." });
+
+        if (request.Items.Count > 100)
+            return BadRequest(new { error = "Cannot update more than 100 items at once." });
+
+        // JSON can hold a null here, whatever the type says.
+        if (request.Items.Any(i => i is null))
+            return BadRequest(new { error = "Items list must not contain null." });
+
+        var itemIds = request.Items.ConvertAll(i => i.Id);
+        if (itemIds.Distinct().Count() != itemIds.Count)
+            return BadRequest(new { error = "Duplicate item IDs in request." });
+
+        if (request.Items.Any(i => i.AfterItemId == i.Id))
+            return BadRequest(new { error = "Cannot place an item after itself." });
+
+        if (request.Items.Any(i => i.AfterItemId is not null && i.TargetBoardId is null))
+            return BadRequest(new { error = "AfterItemId needs a TargetBoardId." });
+
+        var auth = await AuthorizeAsync(request.WorkspaceId, WorkspaceCapability.EditItems, ct);
+        if (!auth.Succeeded) return Reject(auth);
+
+        var dataKey = await _workspaceQuery.GetWorkspaceDataKeyAsync(request.WorkspaceId, ct);
+        if (dataKey == null)
+            return NotFound(new { error = "Workspace not found." });
+
+        var logging = await _activityLog.PrimeAsync(auth.Member, ct);
+        var moves = request.Items.FindAll(i => i.TargetBoardId is not null);
+        var targetBoardIds = moves.ConvertAll(m => m.TargetBoardId!.Value);
+
+        TxOutcome<List<Guid>>? outcome;
+        try
+        {
+            outcome = await SerializableTransaction.RunAsync(_context, _logger, "Update items", async () =>
+            {
+                var items = await _context.Items
+                    .Where(i => itemIds.Contains(i.Id) && i.Board.WorkspaceId == request.WorkspaceId)
+                    .ToDictionaryAsync(i => i.Id, ct);
+
+                if (items.Count != itemIds.Count)
+                    return TxOutcome<List<Guid>>.Fail(
+                        NotFound(new { error = "One or more items not found or not owned by user." }));
+
+                foreach (var patch in request.Items)
+                {
+                    var item = items[patch.Id];
+                    var fields = new UpdateItemRequest
+                    {
+                        WorkspaceId = request.WorkspaceId, Name = patch.Name, Description = patch.Description,
+                    };
+                    // The moves get one log entry together, below.
+                    var fieldError = await EditItemAsync(
+                        item, ItemSnapshot.Of(item), fields, moveTarget: null, auth.Member, dataKey, logging, ct);
+                    if (fieldError is not null) return TxOutcome<List<Guid>>.Fail(fieldError);
+                }
+
+                if (logging && moves.Count > 0)
+                {
+                    var names = moves.Select(m => _crypto.Decrypt(items[m.Id].Name, dataKey));
+                    await RecordItemsMovedAsync(
+                        auth.Member, WorkspaceActivityLog.FirstNames(names), targetBoardIds, dataKey, ct);
+                }
+
+                // Before the moves: they change the rows without EF knowing.
+                await _context.SaveChangesAsync(ct);
+                foreach (var move in moves)
+                    await MovePrivateItemAsync(
+                        move.Id, move.TargetBoardId!.Value, request.WorkspaceId, move.AfterItemId, ct);
+
+                return TxOutcome<List<Guid>>.Ok([.. items.Values.Select(i => i.BoardId), .. targetBoardIds]);
+            }, ct);
+        }
+        catch (DbUpdateException)
+        {
+            return BadRequest(new { error = "Failed to update items." });
+        }
+        catch (PostgresException ex) when (IsMoveRefused(ex))
+        {
+            return MoveFailed;
+        }
+
+        if (outcome is null) return ConcurrentUpdate;
+        if (outcome.Failure is not null) return outcome.Failure;
+
+        // Not tied to the request: the client going away must not leave the old counts cached.
+        if (moves.Count > 0)
+            await _boardQuery.InvalidateBoardDetailsAsync(request.WorkspaceId, CancellationToken.None);
+        await _realtime.NotifyBoardChangesAsync(request.WorkspaceId, outcome.Value!, SignalRConnectionIdToExclude);
+        return NoContent();
     }
 
     /// <summary>
@@ -793,6 +908,9 @@ public class ItemEndpoints : WorkspaceScopedController
                 return NotFound(new { error = "One or more items not found or not owned by user." });
             }
 
+            // After the update, which holds the items where they are until the commit.
+            var boardIds = await BoardIdsAsync(request.ItemIds, request.WorkspaceId, ct);
+
             if (names is { Count: > 0 })
             {
                 await _activityLog.RecordAsync(
@@ -802,8 +920,10 @@ public class ItemEndpoints : WorkspaceScopedController
                 await _context.SaveChangesAsync(ct);
             }
 
+            // Not tied to the request: the client going away must not leave the old counts cached.
             await transaction.CommitAsync(CancellationToken.None);
-            await _realtime.NotifyAsync(request.WorkspaceId, WorkspaceRealtimeTopic.BoardData, SignalRConnectionIdToExclude);
+            await _categoryQuery.InvalidateCategoriesAsync(request.WorkspaceId, CancellationToken.None);
+            await _realtime.NotifyBoardChangesAsync(request.WorkspaceId, boardIds, SignalRConnectionIdToExclude);
             return Ok();
         }
         catch (Exception ex) when (PostgresConcurrency.IsSerializationFailure(ex))
@@ -867,6 +987,9 @@ public class ItemEndpoints : WorkspaceScopedController
                 return NotFound(new { error = "One or more items not found or not owned by user." });
             }
 
+            // After the update, which holds the items where they are until the commit.
+            var boardIds = await BoardIdsAsync(request.ItemIds, request.WorkspaceId, ct);
+
             if (names is { Count: > 0 })
             {
                 await _activityLog.RecordAsync(
@@ -878,7 +1001,7 @@ public class ItemEndpoints : WorkspaceScopedController
             }
 
             await transaction.CommitAsync(CancellationToken.None);
-            await _realtime.NotifyAsync(request.WorkspaceId, WorkspaceRealtimeTopic.BoardData, SignalRConnectionIdToExclude);
+            await _realtime.NotifyBoardChangesAsync(request.WorkspaceId, boardIds, SignalRConnectionIdToExclude);
             return NoContent();
         }
         catch (Exception ex) when (PostgresConcurrency.IsSerializationFailure(ex))
@@ -913,6 +1036,16 @@ public class ItemEndpoints : WorkspaceScopedController
             .ToListAsync(ct);
         return rows.ToDictionary(r => r.Id, r => _crypto.Decrypt(r.Name, dataKey));
     }
+
+    /// <summary>The boards these items are on now.</summary>
+    private Task<List<Guid>> BoardIdsAsync(
+        IReadOnlyCollection<Guid> itemIds, Guid workspaceId, CancellationToken ct) =>
+        _context.Items
+            .AsNoTracking()
+            .Where(i => itemIds.Contains(i.Id) && i.Board.WorkspaceId == workspaceId)
+            .Select(i => i.BoardId)
+            .Distinct()
+            .ToListAsync(ct);
 
     private async Task<Dictionary<Guid, string>> BoardNamesAsync(
         IReadOnlyCollection<Guid> boardIds, Guid workspaceId, byte[] dataKey, CancellationToken ct)
@@ -992,6 +1125,34 @@ public class UpdateItemRequest
     public Guid? TargetBoardId { get; set; }
 
     /*public Guid? ColorTagId { get; set; }*/
+}
+
+public class BulkPatchItemRequest
+{
+    [Required]
+    public Guid WorkspaceId { get; set; }
+
+    [Required]
+    public List<BulkItemPatch> Items { get; set; } = [];
+}
+
+/// <summary>What changes about one item. Whatever is null stays as it is.</summary>
+public class BulkItemPatch
+{
+    [Required]
+    public Guid Id { get; set; }
+
+    [MaxLength(40)]
+    public string? Name { get; set; }
+
+    [MaxLength(200)]
+    public string? Description { get; set; }
+
+    /// <summary>Moves the item to this board, or within it when the item is already there.</summary>
+    public Guid? TargetBoardId { get; set; }
+
+    /// <summary>The item to go after on the target board. Null moves the item to the top.</summary>
+    public Guid? AfterItemId { get; set; }
 }
 
 public class MoveUserItemRequest

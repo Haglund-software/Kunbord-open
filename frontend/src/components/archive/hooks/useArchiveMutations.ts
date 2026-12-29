@@ -4,10 +4,7 @@ import { isHTTPError } from "ky";
 import { deleteArchivedItems, restoreArchivedItems } from "@/api";
 import { errorToast, successToast } from "@/components/ui/common/toaster";
 import { translations } from "@/i18n/translations";
-import {
-	invalidateArchivedItems,
-	invalidateWorkspaceBoardData,
-} from "@/queries";
+import { invalidateArchivedItems, invalidateBoardContents } from "@/queries";
 import { LocaleAtom } from "@/utils/jotai/Locale";
 
 /** Restore and permanent delete for archived items, with toasts for every outcome. */
@@ -43,9 +40,9 @@ export function useArchiveMutations(
 		}) => {
 			await restoreArchivedItems(workspaceId, boardId, itemIds);
 		},
-		onSuccess: (_, { itemIds }) => {
+		onSuccess: (_, { boardId, itemIds }) => {
 			// Also refreshes the archive list.
-			invalidateWorkspaceBoardData(queryClient, workspaceId);
+			invalidateBoardContents(queryClient, workspaceId, boardId);
 			successToast(t.restoredToast(itemIds.length));
 			onSettled();
 		},

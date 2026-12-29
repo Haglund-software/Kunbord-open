@@ -74,12 +74,9 @@ public class PostgresIntegrationFixture : IAsyncLifetime
         var ct = TestContext.Current.CancellationToken;
         var connection = new NpgsqlConnection(ConnectionString);
         await connection.OpenAsync(ct);
-        var transaction = await connection.BeginTransactionAsync(ct);
-        await using var command = new NpgsqlCommand(sql, connection, transaction);
-        foreach (var parameter in parameters)
-            command.Parameters.Add(new NpgsqlParameter { Value = parameter });
-        await command.ExecuteNonQueryAsync(ct);
-        return new HeldTransaction(ConnectionString, connection, transaction);
+        var held = new HeldTransaction(ConnectionString, connection, await connection.BeginTransactionAsync(ct));
+        await held.ExecuteAsync(sql, parameters);
+        return held;
     }
 
     /// <summary>

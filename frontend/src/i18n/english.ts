@@ -947,6 +947,12 @@ export const en: ITranslations = {
 			cancelBtn: "Cancel",
 			saveBtn: "Save",
 			pendingChanges: (n: number) => (n === 1 ? "1 change" : `${n} changes`),
+			gone: {
+				title: "This item is no longer on a board",
+				body: "Someone may have archived it.",
+				unsaved:
+					"Your changes can't be saved. Copy anything you want to keep before you close.",
+			},
 			conflict: {
 				title: "Someone else changed this item",
 				body: "Choose which version to keep before you save.",
@@ -1135,6 +1141,9 @@ export const en: ITranslations = {
 		exitFocusBoardAria: "Show all boards",
 		itemCountBadgeTitle: "Item count",
 		addNewItemButtonAria: "Add new item",
+		loadingItems: "Loading items…",
+		loadFailedHeading: "Couldn't load the items",
+		loadFailedBody: "Check your connection and try again",
 	},
 	notifications: {
 		title: "Notifications",
@@ -1233,6 +1242,7 @@ export const en: ITranslations = {
 	},
 	boardTable: {
 		itemCount: (count: number) => (count === 1 ? "1 item" : `${count} items`),
+		loadFailed: (boards: string) => `Couldn't load ${boards}`,
 		searchPlaceholder: "Search items…",
 		clearSearch: "Clear search",
 		noResults: "No items match your search.",

@@ -2,7 +2,7 @@ import { Badge, Heading, Presence, Separator, Text } from "@chakra-ui/react";
 import { Box } from "@chakra-ui/react/box";
 import { useAtomValue } from "jotai";
 import { translations } from "@/i18n/translations";
-import { useBoard } from "@/lib/hooks/boardsStore";
+import { useBoard, useBoardItemsStatus } from "@/lib/hooks/boardsStore";
 import { LocaleAtom } from "@/utils/jotai/Locale";
 import { useBoardSettings } from "../BoardSettings";
 import { useVisibleItems } from "../state/visibleItems";
@@ -19,6 +19,7 @@ export function ColumnHeader({ boardId, boardColor }: ColumnHeaderProps) {
 	const { showItemCount, showBoardDescription } = useBoardSettings();
 	const board = useBoard(boardId);
 	const visibleItems = useVisibleItems(boardId);
+	const itemsLoaded = useBoardItemsStatus(boardId) === "ready";
 	const showDescription = showBoardDescription && !!board?.description;
 
 	return (
@@ -55,6 +56,8 @@ export function ColumnHeader({ boardId, boardColor }: ColumnHeaderProps) {
 
 			<Presence present={showItemCount} lazyMount unmountOnExit>
 				<Badge
+					// Keeps its place meanwhile, so the buttons below don't jump.
+					visibility={itemsLoaded ? undefined : "hidden"}
 					float="right"
 					mb="2"
 					variant="subtle"

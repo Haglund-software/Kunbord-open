@@ -56,13 +56,14 @@ import { CustomColorSwatch } from "@/components/ui/settings/CustomColorSwatch";
 import { STATIC_BOARD_COLORS } from "@/data/staticColors";
 import { translations } from "@/i18n/translations";
 import type { BoardSummary } from "@/lib/types/board";
+import type { Item } from "@/lib/types/item";
 import {
 	SelectedWorkspaceIdAtom,
 	useSelectedWorkspace,
 } from "@/lib/workspace/selectedWorkspace";
 import {
-	invalidateBoards,
-	invalidateWorkspaceBoardData,
+	invalidateBoardContents,
+	invalidateBoardNames,
 	queryKeys,
 	userWorkspacesQuery,
 } from "@/queries";
@@ -147,7 +148,12 @@ function NewBoardDialog() {
 					queryKeys.boardSummaries(wsId),
 					(old: Array<BoardSummary> = []) => [...old, newBoard],
 				);
-				invalidateBoards(queryClient, wsId);
+				// A new board is empty, so it never has to show as loading.
+				queryClient.setQueryData(
+					queryKeys.boardItems(wsId, result.id),
+					(items: Array<Item> = []) => items,
+				);
+				invalidateBoardNames(queryClient, wsId);
 			}
 			handleClose();
 			mutation.reset();
@@ -392,7 +398,7 @@ function EditBoardDialog({
 								: b,
 						),
 				);
-				invalidateBoards(queryClient, wsId);
+				invalidateBoardNames(queryClient, wsId);
 			}
 
 			onSuccess();
@@ -577,7 +583,7 @@ function ClearBoardDialog({
 						old.map((b) => (b.id === boardId ? { ...b, itemCount: 0 } : b)),
 				);
 				// Also refreshes the archive, where the items are now.
-				invalidateWorkspaceBoardData(queryClient, wsId);
+				invalidateBoardContents(queryClient, wsId, boardId);
 			}
 			onSuccess();
 			setOpen(false);
@@ -779,7 +785,7 @@ function DeleteBoardDialog({
 					(old: Array<BoardSummary> = []) =>
 						old.filter((b) => b.id !== boardId),
 				);
-				invalidateBoards(queryClient, wsId);
+				invalidateBoardNames(queryClient, wsId);
 			}
 			onSuccess();
 			setOpen(false);
@@ -789,7 +795,7 @@ function DeleteBoardDialog({
 			// Refused because someone added an item since the counts were loaded.
 			const notEmpty = isHTTPError(error) && error.response.status === 409;
 			if (notEmpty && selectedWorkspaceId)
-				invalidateWorkspaceBoardData(queryClient, selectedWorkspaceId);
+				invalidateBoardContents(queryClient, selectedWorkspaceId, boardId);
 			errorToast(
 				t.toasts.deleteFailed,
 				notEmpty ? t.deleteDialog.requireEmpty : t.toasts.tryAgain,
@@ -1124,7 +1130,7 @@ export function ManageBoards() {
 			await queryClient.invalidateQueries({
 				queryKey: queryKeys.boardSummaries(workspaceId),
 			});
-			invalidateBoards(queryClient, workspaceId);
+			invalidateBoardNames(queryClient, workspaceId);
 			successToast(t.toasts.moved, t.toasts.movedDesc);
 		},
 

@@ -10,7 +10,7 @@ import { moveItem } from "@/api/items";
 import { mirrorBoardsCache } from "@/lib/hooks/boardsStore";
 import type { Board } from "@/lib/types/board";
 import { SelectedWorkspaceIdAtom } from "@/lib/workspace/selectedWorkspace";
-import { queryKeys } from "@/queries";
+import { queryKeys, readBoards } from "@/queries";
 import { multiselectModeAtom } from "@/utils/jotai/Multiselect";
 import { searchQueryAtom } from "./boardSearch";
 import {
@@ -19,7 +19,7 @@ import {
 	useIsTouchGrab,
 	useItemDragHandlers,
 } from "./itemDrag";
-import { makeBoard } from "./testBoards";
+import { cacheBoards, makeBoard } from "./testBoards";
 
 const access = vi.hoisted(() => ({ canEditItems: true }));
 
@@ -58,8 +58,7 @@ const end = (from: string, to: string, index = 0) => ({
 	destination: { droppableId: to, index },
 });
 
-const cachedBoards = () =>
-	queryClient.getQueryData<Array<Board>>(queryKeys.boards(WORKSPACE)) ?? [];
+const cachedBoards = () => readBoards(queryClient, WORKSPACE) ?? [];
 
 const itemIds = (boardId: string) =>
 	cachedBoards()
@@ -69,7 +68,7 @@ const itemIds = (boardId: string) =>
 /** What a teammate's change does to the cached boards. */
 const setBoards = (...boards: Array<Board>) =>
 	act(() => {
-		queryClient.setQueryData(queryKeys.boards(WORKSPACE), boards);
+		cacheBoards(queryClient, WORKSPACE, boards);
 	});
 
 beforeEach(() => {
@@ -78,7 +77,7 @@ beforeEach(() => {
 	queryClient = new QueryClient();
 	store = createStore();
 	store.set(SelectedWorkspaceIdAtom, WORKSPACE);
-	queryClient.setQueryData(queryKeys.boards(WORKSPACE), [
+	cacheBoards(queryClient, WORKSPACE, [
 		makeBoard("open", ["One"]),
 		makeBoard("other", ["One", "Two"]),
 	]);
@@ -213,6 +212,19 @@ describe("item drag", () => {
 			expect(itemIds("other")).toEqual(["other-1"]);
 			expect(moveItem).not.toHaveBeenCalled();
 		});
+	});
+
+	it("lands on top of a board whose cards arrive during it", () => {
+		queryClient.removeQueries({
+			queryKey: queryKeys.boardItems(WORKSPACE, "other"),
+		});
+		const { result } = renderDrag();
+		act(() => result.current.handlers.onDragStart());
+		setBoards(makeBoard("open", ["One"]), makeBoard("other", ["One", "Two"]));
+		act(() => result.current.handlers.onDragEnd(end("open", "other")));
+
+		expect(itemIds("open")).toEqual([]);
+		expect(itemIds("other")).toEqual(["open-0", "other-0", "other-1"]);
 	});
 
 	it("ends the drag when the board unmounts during it", () => {

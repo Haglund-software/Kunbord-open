@@ -117,7 +117,7 @@ public class WorkspaceAccessEndpoints : WorkspaceScopedController
             if (updated == 0)
             {
                 await transaction.RollbackAsync(ct);
-                return Conflict(new { error = "Concurrent update detected. Please retry." });
+                return ConcurrentUpdate;
             }
 
             if (current != request.Permission)

@@ -6,9 +6,10 @@ import { RedirectToSignInPage } from "@/components/ui/auth/RedirectToSignInPage"
 import { SimpleLoader } from "@/components/ui/common/SimpleLoader";
 import { translations } from "@/i18n/translations";
 import { useAuth } from "@/lib/auth/session";
+import { BoardItemsQueries } from "@/lib/hooks/BoardItemsQueries";
 import { SelectedWorkspaceIdAtom } from "@/lib/workspace/selectedWorkspace";
 import {
-	boardsQuery,
+	boardNamesQuery,
 	userPreferencesQuery,
 	userWorkspaceSettingsQuery,
 	userWorkspacesQuery,
@@ -39,8 +40,9 @@ export default function BoardIndexComponent() {
 		userWorkspaceSettingsQuery(workspaceId ?? undefined, enabled),
 	);
 	const completedOnboarding = settings.data?.completedOnboarding === true;
+	// Without their items: each board shows its own as soon as they load.
 	const boards = useQuery(
-		boardsQuery(workspaceId, enabled && completedOnboarding),
+		boardNamesQuery(workspaceId, enabled && completedOnboarding),
 	);
 
 	// Here, not in the pane: the pane changes while a template is applied.
@@ -73,30 +75,37 @@ export default function BoardIndexComponent() {
 
 	// Board or archive, switched by selectAppView inside a transition so it slides.
 	return (
-		<ViewTransition
-			update={{
-				"to-right": "slide-to-right",
-				"to-left": "slide-to-left",
-				default: "none",
-			}}
-		>
-			{mode === "archive" ? (
-				<ArchiveIndexPage key="archive" />
-			) : (
-				<BoardPane
-					key="board"
-					pane={pane}
-					settings={settings.data}
-					isApplyingTemplate={applyTemplate.isPending}
-					onSelectTemplate={(choice) =>
-						applyTemplate.mutateAsync({
-							choice,
-							workspaceId: workspaceId ?? "",
-						})
-					}
-					onRetry={retry}
-				/>
-			)}
-		</ViewTransition>
+		<>
+			<BoardItemsQueries
+				workspaceId={workspaceId}
+				boardIds={boards.data?.map((board) => board.id)}
+				enabled={completedOnboarding}
+			/>
+			<ViewTransition
+				update={{
+					"to-right": "slide-to-right",
+					"to-left": "slide-to-left",
+					default: "none",
+				}}
+			>
+				{mode === "archive" ? (
+					<ArchiveIndexPage key="archive" />
+				) : (
+					<BoardPane
+						key="board"
+						pane={pane}
+						settings={settings.data}
+						isApplyingTemplate={applyTemplate.isPending}
+						onSelectTemplate={(choice) =>
+							applyTemplate.mutateAsync({
+								choice,
+								workspaceId: workspaceId ?? "",
+							})
+						}
+						onRetry={retry}
+					/>
+				)}
+			</ViewTransition>
+		</>
 	);
 }

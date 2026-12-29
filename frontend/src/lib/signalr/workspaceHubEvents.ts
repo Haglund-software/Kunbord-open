@@ -1,9 +1,13 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { createStore } from "jotai";
 import {
+	invalidateAllBoardItems,
+	invalidateBoardItems,
+	invalidateBoardNames,
+	invalidateBoardRelatedData,
+	invalidateItemCounts,
 	invalidateUserWorkspaces,
 	invalidateWorkspaceAccess,
-	invalidateWorkspaceBoardDataFromHub,
 	queryKeys,
 } from "@/queries";
 import {
@@ -109,10 +113,20 @@ function readPresenceCount(value: number | string): number {
 }
 
 export const workspaceHubRegistry = defineRegistry({
+	/** The boards themselves, the categories or the archive changed. `BoardChanges` covers the items. */
 	WorkspaceChange: invalidate((queryClient, workspaceId: string) => {
-		invalidateWorkspaceBoardDataFromHub(queryClient, workspaceId);
+		invalidateBoardNames(queryClient, workspaceId);
+		invalidateBoardRelatedData(queryClient, workspaceId);
 		invalidateWorkspaceLogs(queryClient, workspaceId);
 	}),
+	/** The items on these boards changed, and with them the item counts of the boards and categories. */
+	BoardChanges: invalidate(
+		(queryClient, workspaceId: string, boardIds: ReadonlyArray<string>) => {
+			invalidateBoardItems(queryClient, workspaceId, boardIds);
+			invalidateItemCounts(queryClient, workspaceId);
+			invalidateWorkspaceLogs(queryClient, workspaceId);
+		},
+	),
 	WorkspaceUpdated: invalidate((queryClient, workspaceId: string) => {
 		invalidateUserWorkspaces(queryClient);
 		invalidateWorkspaceLogs(queryClient, workspaceId);
@@ -169,7 +183,9 @@ export function resyncWorkspaceQueries(
 	queryClient: QueryClient,
 	workspaceId: string,
 ) {
-	invalidateWorkspaceBoardDataFromHub(queryClient, workspaceId);
+	invalidateBoardNames(queryClient, workspaceId);
+	invalidateAllBoardItems(queryClient, workspaceId);
+	invalidateBoardRelatedData(queryClient, workspaceId);
 	invalidateWorkspaceAccess(queryClient, workspaceId);
 	void queryClient.invalidateQueries({
 		queryKey: queryKeys.workspaceInvites(workspaceId),

@@ -290,6 +290,29 @@ allows no more than one. No role opens other people's workspaces.
   (`AiTokenAllocations`).
 - The member list of a private workspace is empty in the API. A private workspace shows no people.
 
+## Live updates
+
+After a write commits, the endpoint tells the other people in the workspace over SignalR, through
+`IWorkspaceRealtimeNotifier`. An event says what changed, never what it changed to: the app refetches it. The browser that
+made the change is left out, because it refreshes itself.
+
+Two events cover the boards:
+
+| Event             | Sent with                                | Means                                                        | The app refetches                                                 |
+| ----------------- | ---------------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------- |
+| `BoardChanges`    | `NotifyBoardChangesAsync`                | The items on the listed boards changed                       | Those boards' items, and the item counts of boards and categories |
+| `WorkspaceChange` | `NotifyAsync` with the topic `BoardData` | The boards themselves, the categories or the archive changed | The board list, the item counts, the categories and the archive   |
+
+- A write that changes only items sends only `BoardChanges`: adding, editing and moving them, one or many at a time.
+- One that changes both sends both: archiving, restoring, clearing a board, and deleting a category or an account.
+- `WorkspaceChange` never refetches items. A write that changes an item and sends only that leaves everyone else with the
+  old one.
+- Name every board with a changed item. For a move that is the board the item left as well as the one it went to. Read them
+  inside the transaction, while the items can't move, because someone else may have moved one since it was loaded.
+
+The app's side is `frontend/src/lib/signalr/workspaceHubEvents.ts`, which has a row for every event. A new event needs a
+method in `IWorkspaceHubClient` and a row there.
+
 ## Code layout
 
 Each feature lives in its own folder under `backend/Controllers/Features/<Feature>/`:

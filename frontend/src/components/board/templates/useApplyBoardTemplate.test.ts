@@ -22,7 +22,7 @@ import { DEFAULT_USER_PREFERENCES } from "@/lib/types/userPreferences";
 import type { Workspace } from "@/lib/types/workspace";
 import type { WorkspaceSettings } from "@/lib/types/workspaceSettings";
 import { DEFAULT_WORKSPACE_PREFERENCES } from "@/lib/types/workspaceSettings";
-import { queryKeys } from "@/queries";
+import { queryKeys, readBoards } from "@/queries";
 import { makeBoard } from "../state/testBoards";
 import type { BoardTemplateChoice } from "./boardTemplateChoice";
 import { useApplyBoardTemplate } from "./useApplyBoardTemplate";
@@ -126,9 +126,7 @@ describe("useApplyBoardTemplate", () => {
 			...settings,
 			completedOnboarding: true,
 		});
-		expect(queryClient.getQueryData(queryKeys.boards(WORKSPACE))).toEqual(
-			boards,
-		);
+		expect(readBoards(queryClient, WORKSPACE)).toEqual(boards);
 	});
 
 	it("saves only the choices that differ", async () => {

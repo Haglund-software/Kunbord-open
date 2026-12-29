@@ -23,8 +23,9 @@ import {
 	boardWriteKey,
 	invalidateArchivedItems,
 	invalidateBoardSummaries,
-	invalidateBoards,
-	queryKeys,
+	markBoardItemsStale,
+	readBoards,
+	refetchStaleBoardItems,
 } from "@/queries";
 import { LocaleAtom } from "@/utils/jotai/Locale";
 
@@ -38,7 +39,6 @@ interface NewItemFields {
 
 /** One edit-dialog save: changed fields, plus an optional move to the top of another board. */
 interface SaveItemEdits {
-	boardId: string;
 	itemId: string;
 	name?: string;
 	description?: string;
@@ -48,7 +48,14 @@ interface SaveItemEdits {
 	categoryIdSpecified?: boolean;
 	assigneeUserId?: string | null;
 	assigneeUserIdSpecified?: boolean;
+	/** Another board than the one it is on. */
 	moveToBoardId?: string | null;
+}
+
+interface BoardWrite {
+	/** The boards whose items it changes. */
+	boardIds: Array<string>;
+	request: () => Promise<unknown>;
 }
 
 /** The backend reads a null category as "unchanged" and the empty GUID as "clear". */
@@ -56,23 +63,25 @@ const CLEAR_CATEGORY = "00000000-0000-0000-0000-000000000000";
 
 /**
  * Every write to board items, from anywhere in the app shell. Each one updates
- * the cached boards first, then refetches them once the last pending write has
- * settled, so a failed write rolls back to what the server has.
+ * the cached boards first. Once the last pending write has settled, the boards
+ * they changed are refetched, so a failed write rolls back to what the server
+ * has.
  */
 export function useBoardActions() {
 	const queryClient = useQueryClient();
 	const locale = useAtomValue(LocaleAtom);
 	const workspaceId = useAtomValue(SelectedWorkspaceIdAtom) ?? "";
 	const t = translations[locale];
-	const boardsKey = queryKeys.boards(workspaceId);
 	const writeKey = boardWriteKey(workspaceId);
 
 	const write = useMutation({
 		mutationKey: writeKey,
-		mutationFn: (request: () => Promise<unknown>) => request(),
-		onSettled: () => {
+		mutationFn: ({ request }: BoardWrite) => request(),
+		onSettled: (_data, _error, { boardIds }) => {
+			markBoardItemsStale(queryClient, workspaceId, boardIds);
 			if (queryClient.isMutating({ mutationKey: writeKey }) > 1) return;
-			invalidateBoards(queryClient, workspaceId);
+			// Also the boards that changed for others in the meantime.
+			refetchStaleBoardItems(queryClient, workspaceId);
 			invalidateBoardSummaries(queryClient, workspaceId);
 		},
 	});
@@ -85,8 +94,8 @@ export function useBoardActions() {
 		update: (boards: Array<Board>) => Array<Board>,
 		request: () => Promise<unknown>,
 	) => {
-		applyBoardsUpdate(queryClient, boardsKey, update);
-		return write.mutateAsync(request);
+		const boardIds = applyBoardsUpdate(queryClient, workspaceId, update);
+		return write.mutateAsync({ boardIds, request });
 	};
 
 	const notifyFailure = (error: unknown, fallback: string) => {
@@ -157,7 +166,7 @@ export function useBoardActions() {
 
 	/** Moves a card to where it was dropped. */
 	const moveItem = async (move: ItemMove) => {
-		const boards = queryClient.getQueryData<Array<Board>>(boardsKey) ?? [];
+		const boards = readBoards(queryClient, workspaceId) ?? [];
 		const targetExists = boards.some((board) => board.id === move.boardId);
 		if (!targetExists || !findItem(boards, move.itemId)) return;
 
@@ -177,9 +186,13 @@ export function useBoardActions() {
 		}
 	};
 
-	/** Saves the edit dialog in one request. Resolves to whether it was saved. */
+	/**
+	 * Saves the edit dialog in one request. Resolves to whether it was saved. The
+	 * item needn't be among the cached boards: while they are refetched it can be
+	 * on none of them, and the server knows whether it still exists.
+	 */
 	const saveItemEdits = async (edits: SaveItemEdits): Promise<boolean> => {
-		const { boardId, itemId } = edits;
+		const { itemId } = edits;
 		const fields: ItemFields = {};
 		if (edits.name !== undefined) fields.name = edits.name;
 		if (edits.description !== undefined) fields.description = edits.description;
@@ -189,17 +202,10 @@ export function useBoardActions() {
 			fields.assigneeUserId = edits.assigneeUserId ?? null;
 			fields.assigneeIsFormer = false;
 		}
-		const destination =
-			edits.moveToBoardId && edits.moveToBoardId !== boardId
-				? edits.moveToBoardId
-				: null;
+		const destination = edits.moveToBoardId ?? null;
 		if (Object.keys(fields).length === 0 && !destination) return true;
 
-		const boards = queryClient.getQueryData<Array<Board>>(boardsKey) ?? [];
-		const exists = boards
-			.find((board) => board.id === boardId)
-			?.items.some((item) => item.id === itemId);
-		if (!exists) return false;
+		const boards = readBoards(queryClient, workspaceId) ?? [];
 		if (destination && !boards.some((board) => board.id === destination)) {
 			errorToast("Failed to move item", undefined, locale);
 			return false;

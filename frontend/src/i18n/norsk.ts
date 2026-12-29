@@ -945,6 +945,12 @@ export const no: ITranslations = {
 			cancelBtn: "Avbryt",
 			saveBtn: "Lagre",
 			pendingChanges: (n: number) => (n === 1 ? "1 endring" : `${n} endringer`),
+			gone: {
+				title: "Dette elementet er ikke lenger på en tavle",
+				body: "Noen kan ha arkivert det.",
+				unsaved:
+					"Endringene dine kan ikke lagres. Kopier det du vil beholde før du lukker.",
+			},
 			conflict: {
 				title: "Noen andre har endret dette elementet",
 				body: "Velg hvilken versjon du vil beholde før du lagrer.",
@@ -1133,6 +1139,9 @@ export const no: ITranslations = {
 		exitFocusBoardAria: "Vis alle tavler",
 		itemCountBadgeTitle: "Antall elementer",
 		addNewItemButtonAria: "Legg til nytt element",
+		loadingItems: "Laster elementer…",
+		loadFailedHeading: "Kunne ikke laste elementene",
+		loadFailedBody: "Sjekk tilkoblingen og prøv igjen",
 	},
 	notifications: {
 		title: "Varsler",
@@ -1236,6 +1245,7 @@ export const no: ITranslations = {
 	boardTable: {
 		itemCount: (count: number) =>
 			count === 1 ? "1 element" : `${count} elementer`,
+		loadFailed: (boards: string) => `Kunne ikke laste ${boards}`,
 		searchPlaceholder: "Søk i elementer…",
 		clearSearch: "Tøm søk",
 		noResults: "Ingen elementer matcher søket.",

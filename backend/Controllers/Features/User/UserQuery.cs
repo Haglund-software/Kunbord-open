@@ -385,6 +385,15 @@ public sealed class UserQuery(
                 .Where(w => w.OwnerId == userId)
                 .ExecuteDeleteAsync(ct);
 
+            // Locked, so none of these items can move to another board before the delete clears their assignee. Only other
+            // owners' workspaces are left by now.
+            var assignedBoards = await context.Items
+                .FromSql($"""SELECT * FROM "Items" WHERE "AssigneeUserId" = {userId} FOR UPDATE""")
+                .AsNoTracking()
+                .Select(i => new WorkspaceBoardRef(i.Board.WorkspaceId, i.BoardId))
+                .Distinct()
+                .ToListAsync(ct);
+
             // Takes the profile with it (it is on this row). The foreign keys do the rest.
             await context.Users
                 .Where(u => u.Id == userId)
@@ -392,7 +401,8 @@ public sealed class UserQuery(
 
             // Never cancel a commit: the caller must know it happened, to forget what is cached (UserAccountDeletion).
             await transaction.CommitAsync(CancellationToken.None);
-            return new DeletedUserAccountResult(ownedWorkspaceIds, ownedWorkspaceMembers, otherWorkspaceIds.ToList());
+            return new DeletedUserAccountResult(
+                ownedWorkspaceIds, ownedWorkspaceMembers, otherWorkspaceIds.ToList(), assignedBoards);
         }
 
         /// <summary>

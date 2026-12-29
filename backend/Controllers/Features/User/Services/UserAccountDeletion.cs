@@ -96,6 +96,8 @@ public sealed class UserAccountDeletion(
             await realtime.NotifyAsync(workspaceId, WorkspaceRealtimeTopic.Access);
             await realtime.NotifyAsync(workspaceId, WorkspaceRealtimeTopic.Invites);
             await realtime.NotifyAsync(workspaceId, WorkspaceRealtimeTopic.BoardData);
+            await realtime.NotifyBoardChangesAsync(
+                workspaceId, deleted.AssignedBoards.Where(b => b.WorkspaceId == workspaceId).Select(b => b.BoardId));
         }
     }
 }

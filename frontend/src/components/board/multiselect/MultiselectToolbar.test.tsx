@@ -24,7 +24,7 @@ import {
 	multiselectModeAtom,
 	setBoardSelectionAtom,
 } from "@/utils/jotai/Multiselect";
-import { makeBoard } from "../state/testBoards";
+import { cacheBoards, makeBoard } from "../state/testBoards";
 import { MultiselectToolbar } from "./MultiselectToolbar";
 
 const ada: WorkspaceAccess = {
@@ -90,7 +90,7 @@ beforeEach(() => {
 	pears.priority = Priorities.High;
 	plums.priority = Priorities.Low;
 	figs.assigneeIsFormer = true;
-	queryClient.setQueryData(queryKeys.boards(WORKSPACE), [todo]);
+	cacheBoards(queryClient, WORKSPACE, [todo]);
 
 	store = createStore();
 	store.set(SelectedWorkspaceIdAtom, WORKSPACE);

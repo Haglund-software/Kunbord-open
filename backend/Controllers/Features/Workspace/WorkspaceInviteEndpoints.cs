@@ -326,7 +326,7 @@ public class WorkspaceInviteEndpoints : WorkspaceScopedController
         }
 
         if (outcome is null)
-            return Conflict(new { error = "Concurrent update detected. Please retry." });
+            return ConcurrentUpdate;
         if (outcome.Failure is not null)
             return outcome.Failure;
 

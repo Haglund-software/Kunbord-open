@@ -32,7 +32,7 @@ import {
 import { BoardSettingsProvider } from "./BoardSettings";
 import { BoardToolbar } from "./BoardToolbar";
 import { KanbanBoard } from "./KanbanBoard";
-import { makeBoard } from "./state/testBoards";
+import { cacheBoards, makeBoard } from "./state/testBoards";
 
 vi.mock("@/lib/auth/session", () => ({
 	useAuth: () => ({
@@ -59,6 +59,7 @@ vi.mock("@/components/item/ItemMenu", () => ({ ItemMenu: () => null }));
 
 const WORKSPACE = "ws-1";
 const t = en.itemContainer;
+const doneItems = queryKeys.boardItems(WORKSPACE, "done");
 
 let queryClient: QueryClient;
 let store: ReturnType<typeof createStore>;
@@ -90,7 +91,7 @@ beforeEach(() => {
 		DEFAULT_USER_WORKSPACE_SETTINGS,
 	);
 	queryClient.setQueryData(queryKeys.categories(WORKSPACE), []);
-	queryClient.setQueryData(queryKeys.boards(WORKSPACE), [
+	cacheBoards(queryClient, WORKSPACE, [
 		makeBoard("todo", ["Apples", "Pears"]),
 		makeBoard("done", ["Bread"]),
 	]);
@@ -147,7 +148,7 @@ describe("KanbanBoard", () => {
 
 	it("shows what the user chose for this workspace", () => {
 		const nav = en.common.nav;
-		queryClient.setQueryData(queryKeys.boards(WORKSPACE), [
+		cacheBoards(queryClient, WORKSPACE, [
 			makeBoard("todo", ["Apples", "Pears"], { description: "Groceries" }),
 			makeBoard("done", ["Bread"]),
 		]);
@@ -248,7 +249,7 @@ describe("KanbanBoard", () => {
 	});
 
 	it("tells an empty board from one with no matches", () => {
-		queryClient.setQueryData(queryKeys.boards(WORKSPACE), [
+		cacheBoards(queryClient, WORKSPACE, [
 			makeBoard("todo", ["Apples"]),
 			makeBoard("done", []),
 		]);
@@ -259,6 +260,48 @@ describe("KanbanBoard", () => {
 		searchFor("zzz");
 		expect(within(todo).getByText(t.searchNoMatchesHeading)).toBeTruthy();
 		expect(within(done).queryByText(t.searchNoMatchesHeading)).toBeNull();
+	});
+
+	it("shows the boards that are here while another still loads", () => {
+		queryClient.removeQueries({ queryKey: doneItems });
+		const { todo, done } = renderBoard();
+
+		expect(cards(todo)).toEqual(["Apples", "Pears"]);
+		expect(within(done).getByText(t.loadingItems)).toBeTruthy();
+		// Neither empty nor counted: nobody knows yet.
+		const countVisibility = () =>
+			getComputedStyle(within(done).getByTitle(t.itemCountBadgeTitle))
+				.visibility;
+		expect(within(done).queryByText(t.emptyHeading)).toBeNull();
+		expect(countVisibility()).toBe("hidden");
+
+		act(() => {
+			queryClient.setQueryData(doneItems, makeBoard("done", ["Bread"]).items);
+		});
+		expect(cards(done)).toEqual(["Bread"]);
+		expect(countVisibility()).toBe("visible");
+		expect(within(done).queryByText(t.loadingItems)).toBeNull();
+	});
+
+	it("loads one board again when its items failed to load", async () => {
+		queryClient.removeQueries({ queryKey: doneItems });
+		const getItems = vi
+			.fn(async () => makeBoard("done", ["Bread"]).items)
+			.mockRejectedValueOnce(new Error("offline"));
+		await queryClient.prefetchQuery({ queryKey: doneItems, queryFn: getItems });
+
+		const { todo, done } = renderBoard();
+		expect(cards(todo)).toEqual(["Apples", "Pears"]);
+		expect(within(todo).queryByText(t.loadFailedHeading)).toBeNull();
+		expect(within(done).getByText(t.loadFailedHeading)).toBeTruthy();
+
+		await act(async () => {
+			fireEvent.click(
+				within(done).getByRole("button", { name: en.common.error.retry }),
+			);
+		});
+		expect(cards(done)).toEqual(["Bread"]);
+		expect(getItems).toHaveBeenCalledTimes(2);
 	});
 
 	it("selects a card on click, and a board's cards with select all", () => {

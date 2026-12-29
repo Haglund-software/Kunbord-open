@@ -1,5 +1,6 @@
 import {
 	Accordion,
+	Alert,
 	Box,
 	Button,
 	CloseButton,
@@ -14,16 +15,10 @@ import {
 } from "@chakra-ui/react";
 import { Separator } from "@chakra-ui/react/separator";
 import { useHotkey } from "@tanstack/react-hotkeys";
+import { useQuery } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
 import { Archive, EllipsisVertical } from "lucide-react";
-import {
-	useCallback,
-	useEffect,
-	useEffectEvent,
-	useMemo,
-	useRef,
-	useState,
-} from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { ItemEditConflicts } from "@/components/item/ItemEditConflicts";
 import { ItemPropertyRows } from "@/components/item/ItemPropertyRows";
 import { ItemTextFields } from "@/components/item/ItemTextFields";
@@ -32,14 +27,16 @@ import {
 	FORMER_ASSIGNEE,
 	useItemEditDraft,
 } from "@/components/item/useItemEditDraft";
+import { useLiveItem } from "@/components/item/useLiveItem";
 import { HotkeyLine, useModKeyLabel } from "@/components/ui/common/HotkeyLine";
 import { translations } from "@/i18n/translations";
 import { useAuth } from "@/lib/auth/session";
-import { useBoardItem, useMoveTargetBoards } from "@/lib/hooks/boardsStore";
+import { useMoveTargetBoards } from "@/lib/hooks/boardsStore";
 import { useBoardActions } from "@/lib/hooks/useBoardActions";
-import type { Board } from "@/lib/types/board";
 import type { Category } from "@/lib/types/category";
 import type { Item } from "@/lib/types/item";
+import { SelectedWorkspaceIdAtom } from "@/lib/workspace/selectedWorkspace";
+import { categoriesQuery } from "@/queries";
 import { useSharedWorkspaceCollaborators } from "@/utils/hooks/useSharedWorkspaceCollaborators";
 import { useWorkspaceItemAccess } from "@/utils/hooks/useWorkspaceItemAccess";
 import { LocaleAtom } from "@/utils/jotai/Locale";
@@ -48,34 +45,25 @@ import { LocaleAtom } from "@/utils/jotai/Locale";
 
 const dialogId = "custom-item-menu-dialog";
 
+const NO_CATEGORIES: Array<Category> = [];
+
 export function closeItemMenuOverlay() {
 	if (dialog.has(dialogId)) void dialog.close(dialogId);
 }
 
 interface ItemMenuOverlayDialogProps {
-	itemId: string;
-	currentItem: Item;
-	categories: Array<Category>;
-	filteredBoards?: Array<Board>;
-	onDialogClose?: () => void;
+	/** The item as it was when the dialog opened. */
+	item: Item;
 }
 
 interface ItemMenuProps {
-	boardId: string;
-	itemId: string;
-	categories: Array<Category>;
+	item: Item;
 	/** `cell` drops the card float so the trigger sits in a table cell. */
 	placement?: "card" | "cell";
 }
 
 const dialog = createOverlay<ItemMenuOverlayDialogProps>((props) => {
-	const {
-		currentItem,
-		categories,
-		filteredBoards,
-		onDialogClose,
-		...overlayProps
-	} = props;
+	const { item: openedItem, ...overlayProps } = props;
 
 	const { saveItemEdits, archiveItem } = useBoardActions();
 	const locale = useAtomValue(LocaleAtom);
@@ -92,6 +80,17 @@ const dialog = createOverlay<ItemMenuOverlayDialogProps>((props) => {
 	const modKey = useModKeyLabel();
 	const nameInputRef = useRef<HTMLInputElement | null>(null);
 	const isOpen = overlayProps.open === true;
+	const saveInFlight = useRef(false);
+	const [isSaving, setIsSaving] = useState(false);
+	const { item: currentItem, isGone } = useLiveItem(
+		openedItem,
+		isSaving || !isOpen,
+	);
+	const workspaceId = useAtomValue(SelectedWorkspaceIdAtom);
+	const { data: categories = NO_CATEGORIES } = useQuery(
+		categoriesQuery(workspaceId, isSignedIn === true),
+	);
+	const filteredBoards = useMoveTargetBoards(currentItem.boardId);
 	const draft = useItemEditDraft(currentItem, { trackAssignee: isShared });
 	const name = draft.fieldValue("name");
 	const description = draft.fieldValue("description");
@@ -99,9 +98,9 @@ const dialog = createOverlay<ItemMenuOverlayDialogProps>((props) => {
 	const draftCategoryId = draft.fieldValue("categoryId");
 	const draftAssigneeUserId = draft.fieldValue("assigneeUserId");
 	const [selectedBoard, setSelectedBoard] = useState<string | null>(null);
-
-	const saveInFlight = useRef(false);
-	const [isSaving, setIsSaving] = useState(false);
+	// Someone else can move the item to the board chosen here.
+	const moveToBoardId =
+		selectedBoard === currentItem.boardId ? null : selectedBoard;
 
 	// Start from a clean draft whenever the dialog opens or switches item.
 	// The form is frozen at that moment; live changes from other users are
@@ -133,12 +132,12 @@ const dialog = createOverlay<ItemMenuOverlayDialogProps>((props) => {
 			categoryId: draftCategoryId,
 			assigneeUserId: draftAssigneeUserId,
 			trackAssignee: isShared,
-			moveToBoardId: selectedBoard,
+			moveToBoardId,
 		},
 	);
 
 	const handleSave = async (closeOnComplete = true) => {
-		if (!canEditItems || saveInFlight.current || hasConflicts) return;
+		if (!canEditItems || saveInFlight.current || hasConflicts || isGone) return;
 		const trimmed = name.trim();
 		if (!trimmed) {
 			nameInputRef.current?.focus();
@@ -160,7 +159,6 @@ const dialog = createOverlay<ItemMenuOverlayDialogProps>((props) => {
 		setIsSaving(true);
 		try {
 			const saved = await saveItemEdits({
-				boardId: currentItem.boardId,
 				itemId: currentItem.id,
 				name: nameChanged ? trimmed : undefined,
 				description: descriptionChanged ? description : undefined,
@@ -169,13 +167,13 @@ const dialog = createOverlay<ItemMenuOverlayDialogProps>((props) => {
 				categoryIdSpecified: categoryChanged,
 				assigneeUserId: assigneeChanged ? draftAssigneeUserId : undefined,
 				assigneeUserIdSpecified: assigneeChanged,
-				moveToBoardId: selectedBoard,
+				moveToBoardId,
 			});
 
 			if (saved) {
 				// The saved values are the new starting point for further edits.
 				draft.commit({ name: trimmed });
-				if (closeOnComplete || selectedBoard) {
+				if (closeOnComplete || moveToBoardId) {
 					props.onOpenChange?.({ open: false });
 				}
 			}
@@ -213,7 +211,6 @@ const dialog = createOverlay<ItemMenuOverlayDialogProps>((props) => {
 			onExitComplete={() => {
 				draft.reset();
 				setSelectedBoard(null);
-				onDialogClose?.();
 			}}
 		>
 			<Portal>
@@ -230,6 +227,19 @@ const dialog = createOverlay<ItemMenuOverlayDialogProps>((props) => {
 							display="grid"
 							gap={{ base: 4, mdDown: 1 }}
 						>
+							{isGone && (
+								<Alert.Root status="warning" borderRadius="md" role="alert">
+									<Alert.Indicator />
+									<Alert.Content>
+										<Alert.Title>{tEdit.gone.title}</Alert.Title>
+										<Alert.Description>
+											{tEdit.gone.body}
+											{pendingChanges > 0 && ` ${tEdit.gone.unsaved}`}
+										</Alert.Description>
+									</Alert.Content>
+								</Alert.Root>
+							)}
+
 							<ItemEditConflicts
 								conflicts={draft.conflicts}
 								t={tEdit.conflict}
@@ -274,7 +284,7 @@ const dialog = createOverlay<ItemMenuOverlayDialogProps>((props) => {
 									draft.setField("assigneeUserId", value)
 								}
 								boards={filteredBoards}
-								moveToBoardId={selectedBoard}
+								moveToBoardId={moveToBoardId}
 								onMoveToBoardChange={setSelectedBoard}
 							/>
 
@@ -322,6 +332,7 @@ const dialog = createOverlay<ItemMenuOverlayDialogProps>((props) => {
 													<Button
 														size="sm"
 														variant="outline"
+														disabled={isGone}
 														onClick={handleArchiveItem}
 													>
 														<Archive />
@@ -382,6 +393,7 @@ const dialog = createOverlay<ItemMenuOverlayDialogProps>((props) => {
 								disabled={
 									!canEditItems ||
 									isSaving ||
+									isGone ||
 									hasConflicts ||
 									name.trim() === "" ||
 									pendingChanges === 0
@@ -400,51 +412,17 @@ const dialog = createOverlay<ItemMenuOverlayDialogProps>((props) => {
 	);
 });
 
-export default function ItemMenu({
-	boardId,
-	itemId,
-	categories,
-	placement = "card",
-}: ItemMenuProps) {
-	const [isOpen, setIsOpen] = useState(false);
-
-	const filteredBoards = useMoveTargetBoards(boardId);
-	const currentItem = useBoardItem(boardId, itemId);
-
-	const handleDialogClose = useCallback(() => setIsOpen(false), []);
-
-	const overlayProps = useMemo(
-		() =>
-			currentItem == null
-				? null
-				: {
-						itemId,
-						currentItem,
-						categories,
-						filteredBoards,
-						onDialogClose: handleDialogClose,
-					},
-		[itemId, currentItem, categories, filteredBoards, handleDialogClose],
-	);
-
-	// Keep the open dialog in step with live item and board changes.
-	useEffect(() => {
-		if (isOpen && overlayProps) dialog.update(dialogId, overlayProps);
-	}, [isOpen, overlayProps]);
-
+/** Opens the edit dialog, which follows the item on its own from there. */
+export default function ItemMenu({ item, placement = "card" }: ItemMenuProps) {
 	return (
 		<Box float={placement === "cell" ? "none" : "right"}>
 			<Button
-				aria-label={`Menu button for item with id: ${itemId}`}
+				aria-label={`Menu button for item with id: ${item.id}`}
 				color={"fg"}
 				variant="subtle"
 				bg={"transparent"}
 				size="md"
-				onClick={async () => {
-					if (!overlayProps) return;
-					setIsOpen(true);
-					await dialog.open(dialogId, overlayProps);
-				}}
+				onClick={() => void dialog.open(dialogId, { item })}
 			>
 				<EllipsisVertical />
 			</Button>

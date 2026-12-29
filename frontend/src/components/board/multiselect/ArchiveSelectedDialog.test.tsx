@@ -16,14 +16,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { en } from "@/i18n/english";
 import { mirrorBoardsCache } from "@/lib/hooks/boardsStore";
 import { SelectedWorkspaceIdAtom } from "@/lib/workspace/selectedWorkspace";
-import { queryKeys } from "@/queries";
 import {
 	archiveSelectedOpenAtom,
 	multiselectHostReadyAtom,
 	multiselectModeAtom,
 	setBoardSelectionAtom,
 } from "@/utils/jotai/Multiselect";
-import { makeBoard } from "../state/testBoards";
+import { cacheBoards, makeBoard } from "../state/testBoards";
 import { ArchiveSelectedDialog } from "./ArchiveSelectedDialog";
 
 const actions = vi.hoisted(() => ({ archiveItems: vi.fn(async () => {}) }));
@@ -46,7 +45,7 @@ let stop: () => void;
 beforeEach(() => {
 	vi.clearAllMocks();
 	queryClient = new QueryClient();
-	queryClient.setQueryData(queryKeys.boards(WORKSPACE), [
+	cacheBoards(queryClient, WORKSPACE, [
 		makeBoard("todo", ["Apples", "Pears", "Plums"]),
 	]);
 

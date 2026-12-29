@@ -7,13 +7,17 @@ export interface BoardColor {
 	fontColor?: string;
 }
 
-export interface Board {
+/** A board without its items, which load per board. */
+export interface BoardHeader {
 	previousBoard: string | null;
 	id: string;
 	name: string;
 	description: string;
 	boardColorId: string;
 	boardColor: BoardColor;
+}
+
+export interface Board extends BoardHeader {
 	items: Array<Item>;
 }
 

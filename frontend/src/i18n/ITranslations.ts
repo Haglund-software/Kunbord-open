@@ -980,6 +980,13 @@ export interface IItem {
 		cancelBtn: string;
 		saveBtn: string;
 		pendingChanges: (n: number) => string;
+		/** Shown when the item left the boards while its dialog was open. */
+		gone: {
+			title: string;
+			body: string;
+			/** Follows `body` when the user has changes. */
+			unsaved: string;
+		};
 		/** Shown when someone else changed a field the user is also editing. */
 		conflict: {
 			title: string;
@@ -1134,6 +1141,9 @@ export interface IItemContainer {
 	exitFocusBoardAria: string;
 	itemCountBadgeTitle: string;
 	addNewItemButtonAria: string;
+	loadingItems: string;
+	loadFailedHeading: string;
+	loadFailedBody: string;
 }
 
 /** Empty-board template picker — column titles must match backend DatabaseDefaults for each locale. */
@@ -1224,6 +1234,8 @@ export interface IPublicity {
 
 export interface IBoardTable {
 	itemCount: (count: number) => string;
+	/** Above the other boards' items. `boards` is one or more board names, e.g. "To do and Done". */
+	loadFailed: (boards: string) => string;
 	searchPlaceholder: string;
 	clearSearch: string;
 	noResults: string;

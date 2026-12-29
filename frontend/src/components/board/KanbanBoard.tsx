@@ -1,7 +1,7 @@
 import { Box, Stack, useBreakpointValue } from "@chakra-ui/react";
 import { DragDropContext, Droppable } from "@hello-pangea/dnd";
 import type { ReactNode } from "react";
-import { useBoardIds } from "@/lib/hooks/boardsStore";
+import { useBoardIds, useBoardItemsStatus } from "@/lib/hooks/boardsStore";
 import { useBoardSettings } from "./BoardSettings";
 import { BoardSplitterRow } from "./BoardSplitterRow";
 import { AUTO_MAX_BOARDS_PER_ROW, arrangeBoards } from "./boardLayout";
@@ -110,11 +110,14 @@ function BoardDroppable({
 }) {
 	const interaction = useCardInteraction();
 	const touchGrab = useIsTouchGrab();
+	const itemsLoaded = useBoardItemsStatus(boardId) === "ready";
 
 	return (
 		<Droppable
 			droppableId={boardId}
-			isDropDisabled={interaction !== "drag"}
+			// Not before its items are here: there is no telling where among them
+			// the card would land.
+			isDropDisabled={interaction !== "drag" || !itemsLoaded}
 			// The dragged card is a separate preview, so it can take the size of
 			// the board under the pointer (see useDragMorph). Not for touch: see
 			// useIsTouchGrab.

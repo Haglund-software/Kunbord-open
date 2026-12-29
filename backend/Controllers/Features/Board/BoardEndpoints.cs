@@ -204,7 +204,7 @@ public class BoardEndpoints : WorkspaceScopedController
         catch (PostgresException ex) when (ex.SqlState is "40001" or "40P01")
         {
             await transaction.RollbackAsync(ct);
-            return Conflict(new { error = "Concurrent update detected. Please retry." });
+            return ConcurrentUpdate;
         }
         catch (DbUpdateException ex)
         {
@@ -415,7 +415,7 @@ public class BoardEndpoints : WorkspaceScopedController
         catch (PostgresException ex) when (ex.SqlState is "40001" or "40P01")
         {
             await transaction.RollbackAsync(ct);
-            return Conflict(new { error = "Concurrent update detected. Please retry." });
+            return ConcurrentUpdate;
         }
         catch (DbUpdateException ex)
         {
@@ -425,7 +425,7 @@ public class BoardEndpoints : WorkspaceScopedController
                 return (request.Id is Guid takenId
                            ? await ExistingBoardResponseAsync(takenId, safeWorkspaceId, CancellationToken.None)
                            : null)
-                       ?? Conflict(new { error = "Concurrent update detected. Please retry." });
+                       ?? ConcurrentUpdate;
             _logger.LogWarning(ex, "Failed to create board in workspace {WorkspaceId}", safeWorkspaceId);
             return BadRequest(new { error = "Failed to create board." });
         }
@@ -618,7 +618,7 @@ public class BoardEndpoints : WorkspaceScopedController
         }
         catch (PostgresException ex) when (PostgresConcurrency.IsSerializationFailure(ex))
         {
-            return Conflict(new { error = "Concurrent update detected. Please retry." });
+            return ConcurrentUpdate;
         }
         catch (PostgresException ex)
         {
@@ -687,7 +687,7 @@ public class BoardEndpoints : WorkspaceScopedController
             return BadRequest(new { error = "Failed to clear board." });
         }
 
-        if (outcome is null) return Conflict(new { error = "Concurrent update detected. Please retry." });
+        if (outcome is null) return ConcurrentUpdate;
         if (outcome.Failure is not null) return outcome.Failure;
 
         // Not cancelled with the request: the items have moved already.
@@ -696,6 +696,7 @@ public class BoardEndpoints : WorkspaceScopedController
         await _categoryQuery.InvalidateCategoriesAsync(workspaceId, CancellationToken.None);
         await _workspaceQuery.InvalidateWorkspacesAsync(auth.Member.UserId, CancellationToken.None);
         await _realtime.NotifyAsync(workspaceId, WorkspaceRealtimeTopic.BoardData, SignalRConnectionIdToExclude);
+        await _realtime.NotifyBoardChangesAsync(workspaceId, [id], SignalRConnectionIdToExclude);
         return NoContent();
     }
 
@@ -769,7 +770,7 @@ public class BoardEndpoints : WorkspaceScopedController
         catch (PostgresException ex) when (ex.SqlState is "40001" or "40P01")
         {
             await transaction.RollbackAsync(ct);
-            return Conflict(new { error = "Concurrent update detected. Please retry." });
+            return ConcurrentUpdate;
         }
         catch (DbUpdateException)
         {

@@ -155,12 +155,31 @@ public class ClientDisconnectTests(PostgresIntegrationFixture fixture)
         await ChangeAsync(owner, HttpMethod.Put, "/api/item/move/bulk",
             new BulkMoveRequest { WorkspaceId = id, Moves = [new BulkMoveItem { ItemId = item, TargetBoardId = b }] },
             seenAs: (0, 1), ItemCountsAsync);
+        await ChangeAsync(owner, HttpMethod.Patch, "/api/item/bulk",
+            new BulkPatchItemRequest { WorkspaceId = id, Items = [new BulkItemPatch { Id = item, TargetBoardId = a }] },
+            seenAs: (1, 0), ItemCountsAsync);
+
+        var categories = $"/api/category?workspaceId={id}";
+        (await owner.PostAsJsonAsync(categories, new CategoryRequest { Name = "Bugs" }, Ct)).EnsureSuccessStatusCode();
+        var category = (await JsonAsync(await owner.GetAsync(categories, Ct)))[0].GetProperty("id").GetGuid();
+        await ChangeAsync(owner, HttpMethod.Post, "/api/item",
+            new CreateItemRequest { Id = Guid.CreateVersion7(), Name = "Bug", WorkspaceId = id, BoardId = a, CategoryId = category },
+            seenAs: 1, CategoryCountAsync);
+        await ChangeAsync(owner, HttpMethod.Patch, $"/api/item/{item}",
+            new UpdateItemRequest { WorkspaceId = id, CategoryId = category }, seenAs: 2, CategoryCountAsync);
+        await ChangeAsync(owner, HttpMethod.Put, "/api/item/category/bulk",
+            new BulkChangeCategoryRequest { WorkspaceId = id, ItemIds = [item], CategoryId = Guid.Empty },
+            seenAs: 1, CategoryCountAsync);
+
         // Not a cache, but it also comes after the save: the assignee is told.
         await ChangeAsync(owner, HttpMethod.Patch, $"/api/item/{item}",
             new UpdateItemRequest { WorkspaceId = id, AssigneeUserId = memberId, AssigneeUserIdSpecified = true },
             seenAs: 1, async () =>
                 (await member.GetFromJsonAsync<NotificationListDto>("/api/notifications", Ct))!.Items
                 .Count(n => n.Kind == NotificationKind.ItemAssigned));
+
+        async Task<int> CategoryCountAsync() =>
+            (await JsonAsync(await member.GetAsync(categories, Ct)))[0].GetProperty("itemCount").GetInt32();
 
         async Task<(int A, int B)> ItemCountsAsync()
         {

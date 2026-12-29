@@ -268,8 +268,8 @@ public class UserAccountDeletionTests(PostgresIntegrationFixture fixture)
     }
 
     /// <summary>
-    /// The log entry about unassigning someone names them inside its encrypted payload. Whoever comes first, the deletion or
-    /// the unassignment, the entry must not keep the id of the deleted account.
+    /// The log entry about unassigning someone names them inside its encrypted payload, and must not keep the id of the
+    /// deleted account. When the deletion comes first, it has unassigned them already, so there is nothing left to log.
     /// </summary>
     [Theory]
     [InlineData(true)]
@@ -322,10 +322,14 @@ public class UserAccountDeletionTests(PostgresIntegrationFixture fixture)
         var entry = await db.WorkspaceLogs.AsNoTracking()
             .Where(l => l.WorkspaceId == workspaceId && l.Action == WorkspaceLogAction.ItemUpdated)
             .Select(l => new { l.Payload, l.Workspace.DataKey })
-            .SingleAsync(ct);
-        var json = crypto.Decrypt(entry.Payload, entry.DataKey);
-        Assert.DoesNotContain(memberId.ToString(), json, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains(WorkspaceActivityLog.DeletedAccountUserId.ToString(), json);
+            .SingleOrDefaultAsync(ct);
+        Assert.Equal(deletionIsFirst, entry is null);
+        if (entry is not null)
+        {
+            var json = crypto.Decrypt(entry.Payload, entry.DataKey);
+            Assert.DoesNotContain(memberId.ToString(), json, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains(WorkspaceActivityLog.DeletedAccountUserId.ToString(), json);
+        }
 
         Task<HttpResponseMessage> UnassignAsync() => owner.PatchAsJsonAsync($"/api/item/{itemId}", new UpdateItemRequest
         {

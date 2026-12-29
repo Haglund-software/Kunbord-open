@@ -62,11 +62,7 @@ export function KanbanCardContent({
 					</Checkbox.Root>
 				</Box>
 			) : (
-				<ItemMenu
-					boardId={item.boardId}
-					itemId={item.id}
-					categories={categories}
-				/>
+				<ItemMenu item={item} />
 			)}
 			<Text
 				textWrap="stable"

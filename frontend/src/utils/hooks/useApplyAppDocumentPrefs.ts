@@ -1,7 +1,7 @@
 import { useSetAtom } from "jotai";
 import { useTheme } from "next-themes";
-import { useLayoutEffect, useRef } from "react";
-import type { UserPreferences } from "@/lib/types/userPreferences";
+import { useEffectEvent, useLayoutEffect, useRef } from "react";
+import type { AppTheme, UserPreferences } from "@/lib/types/userPreferences";
 import { appThemeToNextThemes } from "@/utils/appTheme";
 import { LocaleAtom } from "@/utils/jotai/Locale";
 
@@ -32,10 +32,16 @@ export function useApplyAppDocumentPrefs(
 		}
 	}, [applied?.animationsEnabled]);
 
+	// Not on every new `setTheme`: it changes whenever the theme does, also when
+	// another tab changed it. Two tabs that know different preferences would then
+	// keep putting their own theme back, without end.
+	const applyTheme = useEffectEvent((theme: AppTheme) => {
+		setTheme(appThemeToNextThemes(theme));
+	});
 	useLayoutEffect(() => {
 		if (applied?.theme === undefined) return;
-		setTheme(appThemeToNextThemes(applied.theme));
-	}, [applied?.theme, setTheme]);
+		applyTheme(applied.theme);
+	}, [applied?.theme]);
 
 	useLayoutEffect(() => {
 		if (applied?.locale === undefined) return;

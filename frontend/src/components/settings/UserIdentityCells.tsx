@@ -1,4 +1,4 @@
-import type { TableCellProps } from "@chakra-ui/react";
+import type { SystemStyleObject, TableCellProps } from "@chakra-ui/react";
 import { Badge, HStack, Table, Text } from "@chakra-ui/react";
 import { useAtomValue } from "jotai";
 import { CollaboratorAvatar } from "@/components/ui/common/CollaboratorAvatar";
@@ -6,18 +6,32 @@ import { Tooltip } from "@/components/ui/common/tooltip";
 import { translations } from "@/i18n/translations";
 import { LocaleAtom } from "@/utils/jotai/Locale";
 
+/**
+ * Keeps a column in view while the table scrolls sideways, for the names: otherwise nothing says whose row it is.
+ * It takes the row's background, which must be opaque, or what scrolls under it shows through.
+ */
+export const stickyColumn: SystemStyleObject = {
+	position: "sticky",
+	insetInlineStart: 0,
+	zIndex: 1,
+	bg: "inherit",
+};
+
 /** The first two cells of a row about a person: their avatar, and their name with "You" on the viewer's own row. */
 export function UserIdentityCells({
 	name,
 	hexCode,
 	isActiveUser,
 	nameMaxW = "16rem",
+	stickyName = false,
 }: {
 	name: string;
 	hexCode: string | undefined;
 	isActiveUser: boolean;
 	/** Longer names are cut off, and shown in full in the tooltip. */
 	nameMaxW?: TableCellProps["maxW"];
+	/** With `stickyColumn` on the name's header too. */
+	stickyName?: boolean;
 }) {
 	const locale = useAtomValue(LocaleAtom);
 	const t = translations[locale].settings.workspaceAccess;
@@ -31,7 +45,11 @@ export function UserIdentityCells({
 					hexCode={hexCode}
 				/>
 			</Table.Cell>
-			<Table.Cell maxW={nameMaxW} overflow="hidden">
+			<Table.Cell
+				maxW={nameMaxW}
+				overflow="hidden"
+				css={stickyName ? stickyColumn : undefined}
+			>
 				<HStack gap="2" minW="0">
 					<Tooltip
 						content={name}

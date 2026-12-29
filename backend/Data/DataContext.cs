@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using backend.Authorization;
 using backend.Models;
 using backend.Services;
@@ -5,6 +6,7 @@ using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace backend.Data;
 
@@ -37,6 +39,7 @@ public class DataContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>, ID
     public DbSet<AiUsageCounter> AiUsageCounters { get; set; }
     public DbSet<AiTokenAllocation> AiTokenAllocations { get; set; }
     public DbSet<JobRun> JobRuns { get; set; }
+    public DbSet<InstanceSettings> InstanceSettings { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -52,6 +55,16 @@ public class DataContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>, ID
         modelBuilder.Entity<User>()
             .Property(u => u.CreatedAt)
             .HasDefaultValueSql("now()");
+
+        // Defaults in the database too, so an insert that doesn't name the columns, such as one from the release before
+        // them, still works.
+        modelBuilder.Entity<User>()
+            .Property(u => u.CanUseAi)
+            .HasDefaultValue(false);
+
+        modelBuilder.Entity<User>()
+            .Property(u => u.CanCreateWorkspaces)
+            .HasDefaultValue(true);
 
         // ---------- User profile (columns on the user row) -------------
 
@@ -107,10 +120,38 @@ public class DataContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>, ID
             .IsUnique()
             .HasFilter($"\"RoleId\" = '{InstanceRoles.OwnerId}'");
 
+        // One role per account. Identity's own key would allow several.
+        modelBuilder.Entity<IdentityUserRole<Guid>>()
+            .HasIndex(r => r.UserId)
+            .IsUnique();
+
+        // ---------- Instance settings -------------
+
+        modelBuilder.Entity<InstanceSettings>()
+            .Property(s => s.Id)
+            .ValueGeneratedNever();
+
+        modelBuilder.Entity<InstanceSettings>()
+            .ToTable(t => t.HasCheckConstraint(
+                "CK_InstanceSettings_SingleRow",
+                $"\"Id\" = {Models.InstanceSettings.SingleId}"));
+
+        modelBuilder.Entity<InstanceSettings>()
+            .HasData(new InstanceSettings());
+
         // ---------- Workspace config -------------
 
         modelBuilder.Entity<Workspace>()
             .HasIndex(i => i.OwnerId);
+
+        // Restrict: an account's workspaces are deleted on purpose (UserQuery), never as a side effect. NOT VALID in a
+        // database that already had a workspace without an owner when AddUserReferences added the key.
+        // The owner is also a member: see WorkspaceOwnerConstraint, a key that can't be in this model.
+        modelBuilder.Entity<Workspace>()
+            .HasOne<User>()
+            .WithMany()
+            .HasForeignKey(w => w.OwnerId)
+            .OnDelete(DeleteBehavior.Restrict);
 
         modelBuilder.Entity<Workspace>()
             .HasMany(w => w.Boards)
@@ -136,6 +177,8 @@ public class DataContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>, ID
             .Property(w => w.Publicity)
             .HasDefaultValue(WorkspacePublicity.Private);
 
+        AllowOnlyDefinedValues(modelBuilder.Entity<Workspace>(), w => w.Publicity);
+
         // Rejects anything but a wrapped data key, such as an old 32-byte salt or an unset (empty) key.
         modelBuilder.Entity<Workspace>()
             .ToTable(t => t.HasCheckConstraint(
@@ -151,25 +194,40 @@ public class DataContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>, ID
             .HasForeignKey(wa => wa.WorkspaceId)
             .OnDelete(DeleteBehavior.Cascade);
 
+        modelBuilder.Entity<WorkspaceAccess>()
+            .HasOne<User>()
+            .WithMany()
+            .HasForeignKey(wa => wa.UserId)
+            .OnDelete(DeleteBehavior.Cascade);
+
         // The primary key (UserId, WorkspaceId) already serves lookups by UserId. This index serves lookups by
         // workspace: access lists and the authorizer.
         modelBuilder.Entity<WorkspaceAccess>()
             .HasIndex(wa => new { wa.WorkspaceId, wa.UserId });
 
         modelBuilder.Entity<WorkspaceAccess>()
-            .HasIndex(wa => wa.WorkspaceId)
-            .IsUnique()
-            .HasFilter($"\"Permission\" = {(int)WorkspacePermission.Owner}");
-
-        modelBuilder.Entity<WorkspaceAccess>()
             .Property(wa => wa.JoinedAt)
             .HasDefaultValueSql("now()");
+
+        // Who owns a workspace is only in Workspace.OwnerId.
+        AllowOnlyDefinedValues(
+            modelBuilder.Entity<WorkspaceAccess>(), wa => wa.Permission, except: WorkspacePermission.Owner);
+        AllowOnlyDefinedValues(modelBuilder.Entity<WorkspaceAccess>(), wa => wa.EmailInterval);
 
         modelBuilder.Entity<WorkspaceInvite>()
             .HasOne(i => i.Workspace)
             .WithMany()
             .HasForeignKey(i => i.WorkspaceId)
             .OnDelete(DeleteBehavior.Cascade);
+
+        modelBuilder.Entity<WorkspaceInvite>()
+            .HasOne<User>()
+            .WithMany()
+            .HasForeignKey(i => i.OwnerId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        AllowOnlyDefinedValues(
+            modelBuilder.Entity<WorkspaceInvite>(), i => i.DefaultPermission, except: WorkspacePermission.Owner);
 
         modelBuilder.Entity<WorkspaceInvite>()
             .HasIndex(i => i.WorkspaceId);
@@ -188,6 +246,9 @@ public class DataContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>, ID
         modelBuilder.Entity<UserPreferences>()
             .Property(p => p.AnimationsEnabled).HasDefaultValue(true);
 
+        AllowOnlyDefinedValues(modelBuilder.Entity<UserPreferences>(), p => p.Locale);
+        AllowOnlyDefinedValues(modelBuilder.Entity<UserPreferences>(), p => p.Theme);
+
         modelBuilder.Entity<UserPreferences>()
             .HasIndex(e => e.OwnerId)
             .IsUnique();
@@ -203,16 +264,11 @@ public class DataContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>, ID
         modelBuilder.Entity<UserWorkspaceSettings>()
             .HasKey(s => new { s.UserId, s.WorkspaceId });
 
+        // Hangs off the access row, like AiTokenAllocation: whoever loses access and joins again starts with the defaults.
         modelBuilder.Entity<UserWorkspaceSettings>()
-            .HasOne<User>()
-            .WithMany()
-            .HasForeignKey(s => s.UserId)
-            .OnDelete(DeleteBehavior.Cascade);
-
-        modelBuilder.Entity<UserWorkspaceSettings>()
-            .HasOne<Workspace>()
-            .WithMany()
-            .HasForeignKey(s => s.WorkspaceId)
+            .HasOne<WorkspaceAccess>()
+            .WithOne()
+            .HasForeignKey<UserWorkspaceSettings>(s => new { s.UserId, s.WorkspaceId })
             .OnDelete(DeleteBehavior.Cascade);
 
         // ---------- Board config -------------
@@ -263,6 +319,12 @@ public class DataContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>, ID
         modelBuilder.Entity<Item>()
             .OwnsOne(i => i.Props, nav => nav.ToJson());
 
+        // The user, not the membership: someone who leaves the workspace stays the assignee, shown as a former member
+        // (FormerMembers).
+        ClearWhenAccountIsDeleted(modelBuilder.Entity<Item>(), i => i.AssigneeUserId);
+
+        AllowOnlyDefinedValues(modelBuilder.Entity<Item>(), i => i.Priority);
+
         // ---------- Workspace archive (1:1 per workspace) -------------
 
         modelBuilder.Entity<WorkspaceArchive>()
@@ -293,6 +355,11 @@ public class DataContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>, ID
         // Serves the archive list (newest first); ArchiveId leads, so it also serves lookups by archive.
         modelBuilder.Entity<ArchivedItem>()
             .HasIndex(i => new { i.ArchiveId, i.ArchivedAt });
+
+        ClearWhenAccountIsDeleted(modelBuilder.Entity<ArchivedItem>(), i => i.AssigneeUserId);
+        ClearWhenAccountIsDeleted(modelBuilder.Entity<ArchivedItem>(), i => i.ArchivedByUserId);
+
+        AllowOnlyDefinedValues(modelBuilder.Entity<ArchivedItem>(), i => i.Priority);
 
         // ---------- Category Item config -------------
 
@@ -357,7 +424,18 @@ public class DataContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>, ID
             .Property(l => l.CreatedAt)
             .HasDefaultValueSql("now()");
 
+        ClearWhenAccountIsDeleted(modelBuilder.Entity<WorkspaceLog>(), l => l.ActorUserId);
+        ClearWhenAccountIsDeleted(modelBuilder.Entity<WorkspaceLog>(), l => l.SubjectUserId);
+
         // ---------- Notifications -------------
+
+        modelBuilder.Entity<Notification>()
+            .HasOne<User>()
+            .WithMany()
+            .HasForeignKey(n => n.OwnerId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        ClearWhenAccountIsDeleted(modelBuilder.Entity<Notification>(), n => n.ActorUserId);
 
         // Serves the bell: a user's visible notifications newest first, and the unread count.
         modelBuilder.Entity<Notification>()
@@ -407,8 +485,8 @@ public class DataContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>, ID
         modelBuilder.Entity<AiTokenAllocation>()
             .HasKey(a => new { a.WorkspaceId, a.MemberUserId });
 
-        // Hangs off the member's access row, so every way of losing access (leaving, removal, the workspace going
-        // private, account or workspace deletion) takes the limit with it.
+        // Hangs off the member's access row, so every way of losing access (leaving, removal, account or workspace
+        // deletion) takes the limit with it.
         modelBuilder.Entity<AiTokenAllocation>()
             .HasOne<WorkspaceAccess>()
             .WithMany()
@@ -425,4 +503,44 @@ public class DataContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>, ID
             .HasKey(r => r.Name);
     }
 
+    /// <summary>
+    /// A reference to an account that becomes null when the account is deleted, so the row outlives it. The index is for
+    /// that deletion, which looks the rows up by this column. It leaves out the rows without a user.
+    /// </summary>
+    private static void ClearWhenAccountIsDeleted<TEntity>(
+        EntityTypeBuilder<TEntity> entity,
+        Expression<Func<TEntity, Guid?>> userId)
+        where TEntity : class
+    {
+        var column = entity.Property(userId).Metadata.Name;
+
+        entity.HasOne<User>()
+            .WithMany()
+            .HasForeignKey(column)
+            .OnDelete(DeleteBehavior.SetNull);
+        entity.HasIndex(column)
+            .HasFilter($"\"{column}\" IS NOT NULL");
+    }
+
+    /// <summary>
+    /// A check constraint that refuses numbers the enum doesn't have. A new value in the enum then needs a migration, so
+    /// this is not for enums meant to grow, such as <see cref="NotificationKind"/>. <paramref name="except"/> is a value
+    /// that is never stored.
+    /// </summary>
+    private static void AllowOnlyDefinedValues<TEntity, TEnum>(
+        EntityTypeBuilder<TEntity> entity,
+        Expression<Func<TEntity, TEnum>> property,
+        TEnum? except = null)
+        where TEntity : class
+        where TEnum : struct, Enum
+    {
+        var column = entity.Property(property).Metadata.Name;
+        var values = string.Join(", ", Enum.GetValues<TEnum>()
+            .Where(value => !value.Equals(except))
+            .Select(value => value.ToString("D")));
+
+        entity.ToTable(t => t.HasCheckConstraint(
+            $"CK_{entity.Metadata.GetTableName()}_{column}",
+            $"\"{column}\" IN ({values})"));
+    }
 }

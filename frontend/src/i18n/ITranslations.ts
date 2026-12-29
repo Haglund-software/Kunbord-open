@@ -535,6 +535,8 @@ export interface ISettingsWorkspace {
 		nameLabel: string;
 		namePlaceholder: string;
 		createTooltip: string;
+		/** Under a disabled New workspace button, and when the server refuses. */
+		createNotAllowed: string;
 		renameTooltip: string;
 		deleteTooltip: string;
 		cannotDeleteOnlyTooltip: string;
@@ -648,10 +650,24 @@ export interface ISettingsUsers {
 	rolesTitle: string;
 	/** Card with the table of accounts. */
 	listTitle: string;
+	/** Above the table, for the Owner and Admins: what the switches do. */
+	permissionsExplainer: string;
+	/** While AI is off for everyone. */
+	permissionsAiOff: string;
+	permissionsLoadFailed: string;
 	table: {
 		name: string;
 		role: string;
+		ai: string;
+		createWorkspaces: string;
 	};
+	/** Every row has the same controls, so their labels name the person. */
+	aiAriaLabel: (name: string) => string;
+	createWorkspacesAriaLabel: (name: string) => string;
+	roleSelectAriaLabel: (name: string) => string;
+	saveRoleAriaLabel: (name: string) => string;
+	saveFailed: string;
+	saveFailedDescription: string;
 	/** By the role names the API uses. */
 	roles: Record<InstanceRole, string>;
 	roleDescriptions: Record<InstanceRole, string>;
@@ -663,6 +679,16 @@ export interface ISettingsAiUsage {
 	loading: string;
 	loadFailed: string;
 	tryAgain: string;
+	/** Card with the switch for everyone, for the Owner and Admins. */
+	instanceTitle: string;
+	instanceToggle: string;
+	instanceToggleDescription: string;
+	instanceSaveFailed: string;
+	/** Why the signed-in user sees no AI suggestions. */
+	instanceOff: string;
+	notPermitted: string;
+	/** Beside the workspaces' own switches while AI is off for everyone. */
+	workspacesInstanceOff: string;
 	/** Card with the monthly token meter. */
 	tokensTitle: string;
 	/** Inline label of the meter. */
@@ -760,6 +786,9 @@ export interface ISettingsAiUsage {
 		rateLimited: string;
 		disabledTitle: string;
 		disabled: string;
+		instanceDisabled: string;
+		notPermittedTitle: string;
+		notPermitted: string;
 	};
 }
 

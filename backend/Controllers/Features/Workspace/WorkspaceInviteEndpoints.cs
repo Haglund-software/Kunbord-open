@@ -1,5 +1,4 @@
 using System.ComponentModel.DataAnnotations;
-using System.Data;
 using backend.Authorization;
 using backend.Data;
 using backend.Models;
@@ -21,6 +20,7 @@ public class WorkspaceInviteEndpoints : WorkspaceScopedController
     private readonly DataContext _context;
     private readonly WorkspaceQuery _workspaceQuery;
     private readonly WorkspaceInviteOptions _inviteOptions;
+    private readonly ILogger<WorkspaceInviteEndpoints> _logger;
     private readonly IWorkspaceRealtimeNotifier _realtime;
     private readonly IWorkspaceActivityLog _activityLog;
 
@@ -30,7 +30,8 @@ public class WorkspaceInviteEndpoints : WorkspaceScopedController
         IWorkspaceRealtimeNotifier realtime,
         IWorkspaceActivityLog activityLog,
         IWorkspaceAuthorizer workspaceAuthorizer,
-        IOptions<WorkspaceInviteOptions> inviteOptions)
+        IOptions<WorkspaceInviteOptions> inviteOptions,
+        ILogger<WorkspaceInviteEndpoints> logger)
         : base(workspaceAuthorizer)
     {
         _context = context;
@@ -38,58 +39,37 @@ public class WorkspaceInviteEndpoints : WorkspaceScopedController
         _realtime = realtime;
         _activityLog = activityLog;
         _inviteOptions = inviteOptions.Value;
+        _logger = logger;
     }
 
-    private async Task<ActionResult?> ValidateInviteRedemptionAsync(
-        WorkspaceInvite invite,
-        string providedToken,
-        Guid callerId,
-        CancellationToken ct)
+    /// <summary>Why this invite no longer lets anyone in, or null when it does.</summary>
+    private static string? RedemptionError(WorkspaceInvite invite)
     {
-        if (!InviteToken.Matches(invite.Hash, providedToken))
-            return NotFound(new { error = "Invite not found." });
-
-        // A repeated join (a retry after the first one committed) answers with the access the caller already
-        // has, and an unused link stays unused.
-        var existing = await _context.WorkspaceAccesses
-            .AsNoTracking()
-            .FirstOrDefaultAsync(wa => wa.WorkspaceId == invite.WorkspaceId && wa.UserId == callerId, ct);
-        if (existing != null)
-            return Ok(WorkspaceUtil.ToDto(existing));
-
         if (invite.RedeemedAt != null)
-            return BadRequest(new { error = "Invite has already been used." });
+            return "Invite has already been used.";
 
         if (invite.Expiration <= DateTime.UtcNow)
-            return BadRequest(new { error = "Invite has expired." });
+            return "Invite has expired.";
 
         // A link only ever lets someone in to read; the owner or an admin raises the permission afterwards.
         // Links created with more, before that rule, must not hand it out.
         if (invite.DefaultPermission != WorkspacePermission.Read)
-            return BadRequest(new { error = "Invite is no longer valid." });
+            return "Invite is no longer valid.";
 
-        var workspace = invite.Workspace;
-
-        if (workspace.Publicity != WorkspacePublicity.Shared)
-            return BadRequest(new { error = "Workspace is not accepting collaborators." });
-
-        if (workspace.OwnerId == callerId)
-            return Conflict(new { error = "Workspace owner already has access." });
-
-        return null;
+        return invite.Workspace.Publicity == WorkspacePublicity.Shared
+            ? null
+            : "Workspace is not accepting collaborators.";
     }
 
-    private async Task InvalidateJoinCachesAsync(
-        Guid workspaceId,
-        Guid joinerUserId,
-        Guid ownerUserId,
-        CancellationToken ct)
+    /// <summary>Runs after the join is saved. Not tied to the request: the client going away must not leave it unseen.</summary>
+    private async Task InvalidateJoinCachesAsync(Guid workspaceId, Guid joinerUserId, Guid ownerUserId)
     {
-        await _workspaceQuery.InvalidateWorkspaceAccessAsync(workspaceId, ct);
-        await _workspaceQuery.InvalidateWorkspaceInvitesAsync(workspaceId, ct);
-        await _workspaceQuery.InvalidateWorkspacesAsync(joinerUserId, ct);
-        await _workspaceQuery.InvalidateCanViewUserInfoAsync(joinerUserId, ct);
-        await _workspaceQuery.InvalidateCanViewUserInfoAsync(ownerUserId, ct);
+        await _workspaceQuery.InvalidateWorkspaceAccessAsync(workspaceId);
+        await _workspaceQuery.InvalidateWorkspaceInvitesAsync(workspaceId);
+        // Every member's list has the member count, and the joiner is one of them now.
+        await _workspaceQuery.InvalidateWorkspaceListsForMembersAsync(workspaceId);
+        await _workspaceQuery.InvalidateCanViewUserInfoAsync(joinerUserId);
+        await _workspaceQuery.InvalidateCanViewUserInfoAsync(ownerUserId);
     }
 
     /// <summary>
@@ -168,14 +148,15 @@ public class WorkspaceInviteEndpoints : WorkspaceScopedController
 
         try
         {
-            await _context.SaveChangesAsync(ct);
+            await _context.SaveChangesAsync(CancellationToken.None);
         }
         catch (DbUpdateException)
         {
             return Conflict(new { error = "Failed to create invite link." });
         }
 
-        await _workspaceQuery.InvalidateWorkspaceInvitesAsync(workspaceId, ct);
+        // Not tied to the request: the client going away must not leave the old list cached.
+        await _workspaceQuery.InvalidateWorkspaceInvitesAsync(workspaceId, CancellationToken.None);
         await _realtime.NotifyAsync(workspaceId, WorkspaceRealtimeTopic.Invites, SignalRConnectionIdToExclude);
 
         return Created((string?)null, new WorkspaceInviteCreatedDto
@@ -225,14 +206,15 @@ public class WorkspaceInviteEndpoints : WorkspaceScopedController
 
         try
         {
-            await _context.SaveChangesAsync(ct);
+            await _context.SaveChangesAsync(CancellationToken.None);
         }
         catch (DbUpdateConcurrencyException)
         {
             return NotFound(new { error = "Invite not found." });
         }
 
-        await _workspaceQuery.InvalidateWorkspaceInvitesAsync(workspaceId, ct);
+        // Not tied to the request: the client going away must not leave the old list cached.
+        await _workspaceQuery.InvalidateWorkspaceInvitesAsync(workspaceId, CancellationToken.None);
         await _realtime.NotifyAsync(workspaceId, WorkspaceRealtimeTopic.Invites, SignalRConnectionIdToExclude);
 
         return NoContent();
@@ -269,82 +251,99 @@ public class WorkspaceInviteEndpoints : WorkspaceScopedController
             .Where(i => i.Id == request.Id)
             .Select(i => new { i.WorkspaceId, i.Workspace.OwnerId, i.Workspace.Publicity })
             .FirstOrDefaultAsync(ct);
+        if (preview is null)
+            return NotFound(new { error = "Invite not found." });
 
         // The joiner is the actor. They are not a member until the join commits, so their WorkspaceMember is
         // built from the invite. Prime before the transaction so RecordAsync does no reads inside it.
-        if (preview != null)
-        {
-            await _activityLog.PrimeAsync(
-                new WorkspaceMember(callerId, preview.WorkspaceId, preview.OwnerId, preview.Publicity,
-                    WorkspacePermission.Read),
-                ct);
-        }
+        await _activityLog.PrimeAsync(
+            new WorkspaceMember(callerId, preview.WorkspaceId, preview.OwnerId, preview.Publicity,
+                WorkspacePermission.Read),
+            ct);
 
-        await using var transaction = await _context.Database.BeginTransactionAsync(
-            IsolationLevel.Serializable, ct);
+        TxOutcome<JoinedWorkspace>? outcome;
         try
         {
-            var invite = await _context.WorkspaceInvites
-                .Include(i => i.Workspace)
-                .FirstOrDefaultAsync(i => i.Id == request.Id, ct);
-
-            if (invite == null)
+            outcome = await SerializableTransaction.RunAsync<JoinedWorkspace>(_context, _logger, "Join workspace", async () =>
             {
-                await transaction.RollbackAsync(ct);
-                return NotFound(new { error = "Invite not found." });
-            }
+                // Keeps the workspace shared until the join commits. Making it private (WorkspacePublicityService) updates
+                // this row, so it waits for the join and then finds the new member. The other way around, the join waits
+                // here, starts over and finds the workspace private. Without the lock both can succeed, and the joiner
+                // keeps an access row in a private workspace.
+                await _context.Database.ExecuteSqlAsync(
+                    $"SELECT 1 FROM \"Workspaces\" WHERE \"Id\" = {preview.WorkspaceId} FOR SHARE", ct);
 
-            var validationError = await ValidateInviteRedemptionAsync(invite, providedToken, callerId, ct);
-            if (validationError != null)
-            {
-                await transaction.RollbackAsync(ct);
-                return validationError;
-            }
+                var invite = await _context.WorkspaceInvites
+                    .AsNoTracking()
+                    .Include(i => i.Workspace)
+                    .FirstOrDefaultAsync(i => i.Id == request.Id, ct);
 
-            var redeemedAt = DateTime.UtcNow;
-            var rowsAffected = await _context.WorkspaceInvites
-                .Where(i => i.Id == invite.Id && i.RedeemedAt == null && i.Expiration > redeemedAt)
-                .ExecuteUpdateAsync(s => s.SetProperty(i => i.RedeemedAt, redeemedAt), ct);
+                if (invite == null || !InviteToken.Matches(invite.Hash, providedToken))
+                    return TxOutcome<JoinedWorkspace>.Fail(NotFound(new { error = "Invite not found." }));
 
-            if (rowsAffected == 0)
-            {
-                await transaction.RollbackAsync(ct);
-                return BadRequest(new { error = "Invite has already been used." });
-            }
+                var ownerId = invite.Workspace.OwnerId;
 
-            var access = new WorkspaceAccess
-            {
-                UserId = callerId,
-                WorkspaceId = invite.WorkspaceId,
-                Permission = invite.DefaultPermission,
-            };
+                // A repeated join (a retry after the first one committed) answers with the access the caller already
+                // has, and an unused link stays unused.
+                var existing = await _context.WorkspaceAccesses
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(wa => wa.WorkspaceId == invite.WorkspaceId && wa.UserId == callerId, ct);
+                if (existing != null)
+                    return TxOutcome<JoinedWorkspace>.Ok(new JoinedWorkspace(existing, ownerId, IsNew: false));
 
-            await _context.WorkspaceAccesses.AddAsync(access, ct);
-            var joiner = new WorkspaceMember(callerId, invite.WorkspaceId, invite.Workspace.OwnerId,
-                invite.Workspace.Publicity, access.Permission);
-            await _activityLog.RecordAsync(
-                joiner, WorkspaceLogAction.MemberJoined, WorkspaceLogEntityType.Member, null,
-                new MemberLogPayload([null, access.Permission]), ct, subjectUserId: callerId);
-            await _context.SaveChangesAsync(ct);
-            await transaction.CommitAsync(ct);
+                if (RedemptionError(invite) is string error)
+                    return TxOutcome<JoinedWorkspace>.Fail(BadRequest(new { error }));
 
-            await InvalidateJoinCachesAsync(invite.WorkspaceId, callerId, invite.Workspace.OwnerId, ct);
-            await _realtime.NotifyAsync(invite.WorkspaceId, WorkspaceRealtimeTopic.Access, SignalRConnectionIdToExclude);
-            await _realtime.NotifyAsync(invite.WorkspaceId, WorkspaceRealtimeTopic.Invites, SignalRConnectionIdToExclude);
+                var redeemedAt = DateTime.UtcNow;
+                var rowsAffected = await _context.WorkspaceInvites
+                    .Where(i => i.Id == invite.Id && i.RedeemedAt == null && i.Expiration > redeemedAt)
+                    .ExecuteUpdateAsync(s => s.SetProperty(i => i.RedeemedAt, redeemedAt), ct);
 
-            return Created((string?)null, WorkspaceUtil.ToDto(access));
-        }
-        catch (Exception ex) when (PostgresConcurrency.IsSerializationFailure(ex))
-        {
-            await transaction.RollbackAsync(ct);
-            return Conflict(new { error = "Concurrent update detected. Please retry." });
+                if (rowsAffected == 0)
+                    return TxOutcome<JoinedWorkspace>.Fail(BadRequest(new { error = "Invite has already been used." }));
+
+                var access = new WorkspaceAccess
+                {
+                    UserId = callerId,
+                    WorkspaceId = invite.WorkspaceId,
+                    Permission = invite.DefaultPermission,
+                };
+
+                _context.WorkspaceAccesses.Add(access);
+                var joiner = new WorkspaceMember(
+                    callerId, invite.WorkspaceId, ownerId, invite.Workspace.Publicity, access.Permission);
+                await _activityLog.RecordAsync(
+                    joiner, WorkspaceLogAction.MemberJoined, WorkspaceLogEntityType.Member, null,
+                    new MemberLogPayload([null, access.Permission]), ct, subjectUserId: callerId);
+                await _context.SaveChangesAsync(ct);
+
+                return TxOutcome<JoinedWorkspace>.Ok(new JoinedWorkspace(access, ownerId, IsNew: true));
+            }, ct);
         }
         catch (DbUpdateException)
         {
-            await transaction.RollbackAsync(ct);
             return Conflict(new { error = "Failed to join workspace." });
         }
+
+        if (outcome is null)
+            return Conflict(new { error = "Concurrent update detected. Please retry." });
+        if (outcome.Failure is not null)
+            return outcome.Failure;
+
+        var joined = outcome.Value!;
+        var response = WorkspaceUtil.ToDto(joined.Access, joined.OwnerId);
+        if (!joined.IsNew)
+            return Ok(response);
+
+        await InvalidateJoinCachesAsync(joined.Access.WorkspaceId, callerId, joined.OwnerId);
+        await _realtime.NotifyAsync(joined.Access.WorkspaceId, WorkspaceRealtimeTopic.Access, SignalRConnectionIdToExclude);
+        await _realtime.NotifyAsync(joined.Access.WorkspaceId, WorkspaceRealtimeTopic.Invites, SignalRConnectionIdToExclude);
+
+        return Created((string?)null, response);
     }
+
+    /// <param name="IsNew">False when the caller was already a member, and nothing changed.</param>
+    private sealed record JoinedWorkspace(WorkspaceAccess Access, Guid OwnerId, bool IsNew);
 }
 
 public class JoinWorkspaceInviteRequest

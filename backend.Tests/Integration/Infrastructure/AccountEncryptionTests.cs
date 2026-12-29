@@ -158,9 +158,11 @@ public class AccountEncryptionTests(PostgresIntegrationFixture fixture)
 
         Assert.Equal(1, await MigrateCommand.RunAsync(after, NullLogger.Instance, Ct));
 
-        Assert.Equal("sam@example.com", (await RowAsync(before, id)).Email);
         await using var check = before.CreateAsyncScope();
-        var applied = await check.ServiceProvider.GetRequiredService<DataContext>().Database.GetAppliedMigrationsAsync(Ct);
+        var context = check.ServiceProvider.GetRequiredService<DataContext>();
+        // Only the email: the table doesn't have the columns of later migrations.
+        Assert.Equal("sam@example.com", await context.Users.Where(u => u.Id == id).Select(u => u.Email).SingleAsync(Ct));
+        var applied = await context.Database.GetAppliedMigrationsAsync(Ct);
         Assert.Equal(MigrationBefore, applied.Last());
     }
 

@@ -1,12 +1,10 @@
 namespace backend.Models;
 
 /// <summary>
-/// How one user sees the boards of one workspace. Their own choice: it changes nothing for the other members. No row
-/// means the defaults below, so the row is only created once the user changes something.
+/// How one member sees the boards of one workspace. Their own choice: it changes nothing for the other members. No row
+/// means the defaults below, so the row is only created once they change something. It hangs off their
+/// <see cref="WorkspaceAccess"/>, so it goes when they leave or are removed.
 /// </summary>
-/// <remarks>
-/// Not on <see cref="WorkspaceAccess"/>, because the owner of a private workspace can lack a row there.
-/// </remarks>
 public class UserWorkspaceSettings
 {
     public Guid UserId { get; set; }

@@ -57,17 +57,11 @@ public sealed class WorkspaceQuery(
     /// The cached workspace list is per user and carries workspace-level fields (name, board count,
     /// member count), so a change to the workspace must evict it for every member, not only the caller.
     /// </summary>
-    public async Task InvalidateWorkspaceListsForMembersAsync(
-        Guid workspaceId,
-        Guid callerUserId,
-        CancellationToken ct = default)
+    public async Task InvalidateWorkspaceListsForMembersAsync(Guid workspaceId, CancellationToken ct = default)
     {
-        var memberIds = await _db.GetWorkspaceMemberUserIdsAsync(workspaceId, ct);
+        var memberIds = await GetCurrentMemberIdsAsync(workspaceId, ct);
 
-        await Task.WhenAll(memberIds
-            .Append(callerUserId)
-            .Distinct()
-            .Select(userId => InvalidateWorkspacesAsync(userId, ct)));
+        await Task.WhenAll(memberIds.Select(userId => InvalidateWorkspacesAsync(userId, ct)));
     }
 
     /// <summary>
@@ -88,7 +82,7 @@ public sealed class WorkspaceQuery(
                 .Select(w => new WorkspaceEmailNotificationsDto(
                     w.Id,
                     w.Name,
-                    // An owner can lack an access row until something creates it. Emails are off until then.
+                    // The cached list can still have a workspace they just left.
                     intervals.GetValueOrDefault(w.Id, EmailNotificationInterval.Off)))
         ];
     }
@@ -111,36 +105,33 @@ public sealed class WorkspaceQuery(
             .ToList();
     }
 
-    public async Task<IReadOnlySet<Guid>> GetWorkspaceMemberIdsAsync(
-        Guid workspaceId,
-        Guid ownerId,
-        CancellationToken ct = default)
+    /// <summary>
+    /// The people a response about this workspace may show: its current members, or null in a private workspace, which shows
+    /// no people. Cached.
+    /// </summary>
+    public async Task<IReadOnlySet<Guid>?> GetVisibleMemberIdsAsync(WorkspaceMember member, CancellationToken ct = default)
     {
-        var accessList = await GetWorkspaceAccessListAsync(workspaceId, ct);
-        var memberIds = accessList.Select(a => a.UserId).ToHashSet();
-        memberIds.Add(ownerId);
-        return memberIds;
+        if (!member.IsShared) return null;
+
+        var accessList = await GetWorkspaceAccessListAsync(member.WorkspaceId, ct);
+        return accessList.Select(a => a.UserId).ToHashSet();
     }
+
+    /// <summary>
+    /// Everyone in the workspace, the owner too. Not cached: this is for telling people about a change or evicting what is
+    /// cached for them, where an outdated list would miss someone.
+    /// </summary>
+    public Task<List<Guid>> GetCurrentMemberIdsAsync(Guid workspaceId, CancellationToken ct = default) =>
+        _db.FetchMemberIdsFromDbAsync(workspaceId, ct);
 
     public Task InvalidateWorkspaceAccessAsync(Guid workspaceId, CancellationToken ct = default) =>
         cache.RemoveAsync(WorkspaceAccessKey(workspaceId), token: ct).AsTask();
 
-    /// <summary>Evicts the access list of every workspace this user is a member of or owns.</summary>
+    /// <summary>Evicts the access list of every workspace this user is a member of.</summary>
     public async Task InvalidateWorkspaceAccessForUserAsync(Guid userId, CancellationToken ct = default)
     {
-        foreach (var workspaceId in await _db.GetAccessWorkspaceIdsForUserAsync(userId, ct))
+        foreach (var workspaceId in await _db.FetchWorkspaceIdsFromDbAsync(userId, ct))
             await InvalidateWorkspaceAccessAsync(workspaceId, ct);
-    }
-
-    public async Task EnsureWorkspaceOwnerAccessAsync(WorkspaceMember member, CancellationToken ct = default)
-    {
-        if (!member.IsShared)
-            return;
-
-        var created = await _db.EnsureWorkspaceOwnerAccessAsync(member, ct);
-
-        if (created)
-            await InvalidateWorkspaceAccessAsync(member.WorkspaceId, ct);
     }
 
     // ---- Invites, per workspace ----
@@ -232,30 +223,26 @@ public sealed class WorkspaceQuery(
     {
         public async Task<List<WorkspaceDto>> FetchWorkspacesFromDbAsync(Guid userId, CancellationToken ct)
         {
-            var workspaces = await context.Workspaces
+            var workspaces = await context.WorkspaceAccesses
                 .AsNoTracking()
-                .Where(w => w.OwnerId == userId
-                    || w.WorkspaceAccess!.Any(wa =>
-                        wa.UserId == userId))
+                .Where(wa => wa.UserId == userId)
                 // Stable order: an UPDATE writes a new row version in Postgres, so without this
                 // a workspace that was just renamed or shared moves around in the list.
-                .OrderBy(w => w.CreatedAt)
-                .ThenBy(w => w.Id)
-                .Select(w => new
+                .OrderBy(wa => wa.Workspace.CreatedAt)
+                .ThenBy(wa => wa.WorkspaceId)
+                .Select(wa => new
                 {
-                    w.Id,
-                    w.Name,
-                    w.DataKey,
-                    w.Publicity,
-                    w.OwnerId,
-                    Access = w.WorkspaceAccess!
-                        .Where(wa => wa.UserId == userId)
-                        .Select(wa => (WorkspacePermission?)wa.Permission)
-                        .FirstOrDefault(),
-                    BoardCount = w.Boards!.Count,
-                    NumberOfMembers = w.WorkspaceAccess!.Count(wa => wa.Permission != WorkspacePermission.Owner),
-                    w.CreatedAt,
-                    w.UpdatedAt
+                    wa.Workspace.Id,
+                    wa.Workspace.Name,
+                    wa.Workspace.DataKey,
+                    wa.Workspace.Publicity,
+                    wa.Workspace.OwnerId,
+                    wa.Permission,
+                    BoardCount = wa.Workspace.Boards!.Count,
+                    // The owner is not counted.
+                    NumberOfMembers = wa.Workspace.WorkspaceAccess!.Count(a => a.UserId != wa.Workspace.OwnerId),
+                    wa.Workspace.CreatedAt,
+                    wa.Workspace.UpdatedAt
                 })
                 .ToListAsync(ct);
 
@@ -266,7 +253,7 @@ public sealed class WorkspaceQuery(
                     Id = w.Id,
                     Name = crypto.Decrypt(w.Name, w.DataKey),
                     Publicity = w.Publicity,
-                    Access = w.Access ?? (w.OwnerId == userId ? WorkspacePermission.Owner : WorkspacePermission.Read),
+                    Access = WorkspaceRules.EffectivePermission(userId, w.OwnerId, w.Permission),
                     BoardCount = w.BoardCount,
                     NumberOfMembers = w.NumberOfMembers,
                     CreatedAt = w.CreatedAt,
@@ -284,56 +271,30 @@ public sealed class WorkspaceQuery(
                 .Select(wa => new { wa.WorkspaceId, wa.EmailInterval })
                 .ToDictionaryAsync(wa => wa.WorkspaceId, wa => wa.EmailInterval, ct);
 
-        public async Task<List<Guid>> GetWorkspaceMemberUserIdsAsync(Guid workspaceId, CancellationToken ct) =>
+        public async Task<List<Guid>> FetchMemberIdsFromDbAsync(Guid workspaceId, CancellationToken ct) =>
             await context.WorkspaceAccesses
                 .AsNoTracking()
                 .Where(wa => wa.WorkspaceId == workspaceId)
                 .Select(wa => wa.UserId)
                 .ToListAsync(ct);
 
-        public async Task<List<Guid>> GetAccessWorkspaceIdsForUserAsync(Guid userId, CancellationToken ct)
-        {
-            var memberWorkspaceIds = await context.WorkspaceAccesses
-                .AsNoTracking()
-                .Where(wa => wa.UserId == userId)
-                .Select(wa => wa.WorkspaceId)
-                .ToListAsync(ct);
-
-            var ownedWorkspaceIds = await context.Workspaces
-                .AsNoTracking()
-                .Where(w => w.OwnerId == userId)
-                .Select(w => w.Id)
-                .ToListAsync(ct);
-
-            return memberWorkspaceIds.Concat(ownedWorkspaceIds).Distinct().ToList();
-        }
-
         public async Task<List<WorkspaceAccessDto>> FetchWorkspaceAccessRowsFromDbAsync(
             Guid workspaceId,
             CancellationToken ct)
         {
-            var workspaceExists = await context.Workspaces
-                .AsNoTracking()
-                .AnyAsync(w => w.Id == workspaceId, ct);
-
-            if (!workspaceExists)
-                return [];
-
-            // A left join, because access rows have no foreign key to the user: a missing account shows no name.
             var rows = await (
                 from wa in context.WorkspaceAccesses.AsNoTracking()
                 where wa.WorkspaceId == workspaceId
-                join user in context.Users.AsNoTracking()
-                    on wa.UserId equals user.Id into users
-                from user in users.DefaultIfEmpty()
+                join user in context.Users.AsNoTracking() on wa.UserId equals user.Id
                 select new
                 {
                     wa.UserId,
                     wa.WorkspaceId,
                     wa.Permission,
-                    DisplayName = user == null ? null : user.DisplayName,
-                    DataKey = user == null ? null : user.DataKey,
-                    AvatarColor = user == null ? null : user.AvatarColor,
+                    wa.Workspace.OwnerId,
+                    user.DisplayName,
+                    user.DataKey,
+                    user.AvatarColor,
                 })
                 .ToListAsync(ct);
 
@@ -343,10 +304,8 @@ public sealed class WorkspaceQuery(
                 Id = row.UserId,
                 UserId = row.UserId,
                 WorkspaceId = row.WorkspaceId,
-                Permission = row.Permission,
-                Username = row.DisplayName is null || row.DataKey is null
-                    ? string.Empty
-                    : UserProfileCrypto.DecryptDisplayName(row.DisplayName, row.DataKey, crypto),
+                Permission = WorkspaceRules.EffectivePermission(row.UserId, row.OwnerId, row.Permission),
+                Username = UserProfileCrypto.DecryptDisplayName(row.DisplayName, row.DataKey, crypto),
                 AvatarColor = row.AvatarColor != null ? ColorDto.FromEntity(row.AvatarColor) : null,
             }).ToList();
         }
@@ -360,10 +319,7 @@ public sealed class WorkspaceQuery(
                 {
                     Id = i.Id,
                     // Every access change invalidates this list, so the check stays current.
-                    OwnerId = i.OwnerId == i.Workspace.OwnerId
-                        || i.Workspace.WorkspaceAccess!.Any(a => a.UserId == i.OwnerId)
-                            ? i.OwnerId
-                            : null,
+                    OwnerId = i.Workspace.WorkspaceAccess!.Any(a => a.UserId == i.OwnerId) ? i.OwnerId : null,
                     WorkspaceId = i.WorkspaceId,
                     DefaultPermission = i.DefaultPermission,
                     Expiration = i.Expiration,
@@ -376,9 +332,6 @@ public sealed class WorkspaceQuery(
                 .ThenBy(i => i.Expiration)
                 .ToList();
         }
-
-        public async Task<bool> EnsureWorkspaceOwnerAccessAsync(WorkspaceMember member, CancellationToken ct) =>
-            await WorkspaceOwnerAccess.EnsureOwnerAccessAsync(context, member.OwnerId, member.WorkspaceId, ct);
 
         public async Task<string?> FetchWorkspaceNameFromDbAsync(Guid workspaceId, CancellationToken ct)
         {
@@ -435,11 +388,10 @@ public sealed class WorkspaceQuery(
                 .CountAsync(ct);
 
         public async Task<List<Guid>> FetchWorkspaceIdsFromDbAsync(Guid userId, CancellationToken ct) =>
-            await context.Workspaces
+            await context.WorkspaceAccesses
                 .AsNoTracking()
-                .Where(w => w.OwnerId == userId
-                    || w.WorkspaceAccess!.Any(wa => wa.UserId == userId))
-                .Select(w => w.Id)
+                .Where(wa => wa.UserId == userId)
+                .Select(wa => wa.WorkspaceId)
                 .ToListAsync(ct);
 
         public async Task<EnsureDefaultWorkspaceResult> EnsureDefaultUserWorkspaceAsync(Guid userId, CancellationToken ct)
@@ -450,13 +402,14 @@ public sealed class WorkspaceQuery(
             {
                 if (await context.Workspaces.AnyAsync(w => w.OwnerId == userId, ct))
                 {
-                    await transaction.CommitAsync(ct);
+                    await transaction.CommitAsync(CancellationToken.None);
                     return EnsureDefaultWorkspaceResult.AlreadyExisted;
                 }
 
-                await AddDefaultWorkspaceEntitiesAsync(userId, ct);
+                // The name must match boardTemplates.setup.defaultWorkspaceName in the frontend english.ts.
+                context.Workspaces.Add(WorkspaceFactory.Create(crypto, userId, "Standard Workspace"));
                 await context.SaveChangesAsync(ct);
-                await transaction.CommitAsync(ct);
+                await transaction.CommitAsync(CancellationToken.None);
                 return EnsureDefaultWorkspaceResult.Created;
             }
             catch (Exception ex) when (PostgresConcurrency.IsSerializationFailure(ex) || ex is DbUpdateException)
@@ -486,31 +439,5 @@ public sealed class WorkspaceQuery(
 
         private async Task<bool> UserHasWorkspaceAsync(Guid userId, CancellationToken ct) =>
             await context.Workspaces.AnyAsync(w => w.OwnerId == userId, ct);
-
-        private async Task AddDefaultWorkspaceEntitiesAsync(Guid userId, CancellationToken ct)
-        {
-            var workspaceId = Guid.CreateVersion7();
-            var dataKey = crypto.CreateDataKey();
-
-            await context.Workspaces.AddAsync(new Workspace
-            {
-                Id = workspaceId,
-                OwnerId = userId,
-                // Must match boardTemplates.setup.defaultWorkspaceName in the frontend english.ts.
-                Name = crypto.Encrypt("Standard Workspace", dataKey),
-                DataKey = dataKey,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow,
-            }, ct);
-
-            await context.WorkspaceSettings.AddAsync(new WorkspaceSettings
-            {
-                Id = Guid.CreateVersion7(),
-                WorkspaceId = workspaceId,
-                Preferences = new WorkspacePreferences(),
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow,
-            }, ct);
-        }
     }
 }

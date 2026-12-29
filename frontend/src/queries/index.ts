@@ -4,6 +4,7 @@ export * from "./archive";
 export * from "./auth";
 export * from "./boards";
 export * from "./categories";
+export * from "./instance";
 export { queryKeys } from "./keys";
 export * from "./notifications";
 export { requireWorkspaceId } from "./shared";

@@ -65,7 +65,7 @@ public sealed class UserAccountDeletion(
             await workspaceQuery.InvalidateWorkspaceAccessAsync(workspaceId, ct);
             await workspaceQuery.InvalidateWorkspaceInvitesAsync(workspaceId, ct);
             // Member counts in the remaining members' workspace lists.
-            await workspaceQuery.InvalidateWorkspaceListsForMembersAsync(workspaceId, userId, ct);
+            await workspaceQuery.InvalidateWorkspaceListsForMembersAsync(workspaceId, ct);
         }
 
         await workspaceQuery.InvalidateWorkspacesAsync(userId, ct);

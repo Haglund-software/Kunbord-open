@@ -28,13 +28,22 @@ interface NameFieldProps extends SetupFieldProps {
 	nameMissing: boolean;
 }
 
+interface WorkspaceSetupFormProps extends NameFieldProps {
+	/** Off for someone who can't use AI: the workspace's setting then stays as it is. */
+	showAiChoice: boolean;
+}
+
 /** The workspace's name, language and AI setting, above the templates. */
-export function WorkspaceSetupForm({ nameMissing, ...props }: NameFieldProps) {
+export function WorkspaceSetupForm({
+	nameMissing,
+	showAiChoice,
+	...props
+}: WorkspaceSetupFormProps) {
 	return (
 		<VStack align="stretch" gap={6} w="full" maxW="xl" mx="auto">
 			<NameField nameMissing={nameMissing} {...props} />
 			<LanguageField {...props} />
-			<AiField {...props} />
+			{showAiChoice && <AiField {...props} />}
 		</VStack>
 	);
 }

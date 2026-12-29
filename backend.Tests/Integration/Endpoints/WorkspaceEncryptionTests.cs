@@ -90,7 +90,8 @@ public class WorkspaceEncryptionTests(PostgresIntegrationFixture fixture)
         var ct = TestContext.Current.CancellationToken;
         using var scope = fixture.Factory.Services.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<DataContext>();
-        context.Workspaces.Add(NewWorkspace(new byte[length]));
+        var crypto = scope.ServiceProvider.GetRequiredService<ICryptoService>();
+        context.Workspaces.Add(await NewWorkspaceAsync(crypto, new byte[length]));
 
         var ex = await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync(ct));
 
@@ -107,7 +108,7 @@ public class WorkspaceEncryptionTests(PostgresIntegrationFixture fixture)
 
         var unreadableKey = crypto.CreateDataKey();
         unreadableKey[0] = 200;
-        var workspace = NewWorkspace(unreadableKey);
+        var workspace = await NewWorkspaceAsync(crypto, unreadableKey);
         context.Workspaces.Add(workspace);
         await context.SaveChangesAsync(ct);
 
@@ -176,15 +177,13 @@ public class WorkspaceEncryptionTests(PostgresIntegrationFixture fixture)
 
     private HttpClient NewClient() => fixture.CreateClientForUser($"user_encryption_{Guid.NewGuid():N}");
 
-    private static Models.Workspace NewWorkspace(byte[] dataKey) => new()
+    private async Task<Models.Workspace> NewWorkspaceAsync(ICryptoService crypto, byte[] dataKey)
     {
-        Id = Guid.CreateVersion7(),
-        OwnerId = TestUsers.Id($"user_encryption_seed_{Guid.NewGuid():N}"),
-        Name = "seed",
-        DataKey = dataKey,
-        CreatedAt = DateTime.UtcNow,
-        UpdatedAt = DateTime.UtcNow,
-    };
+        var ownerId = await fixture.CreateAccountAsync("user_encryption_seed");
+        var workspace = WorkspaceFactory.Create(crypto, ownerId, "seed");
+        workspace.DataKey = dataKey;
+        return workspace;
+    }
 
     private static async Task<WorkspaceDto> CreateWorkspaceAsync(HttpClient client)
     {

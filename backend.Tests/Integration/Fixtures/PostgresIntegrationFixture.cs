@@ -5,6 +5,7 @@ using backend.Tests.Integration.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Npgsql;
 using Testcontainers.PostgreSql;
 using Xunit;
 
@@ -52,6 +53,34 @@ public class PostgresIntegrationFixture : IAsyncLifetime
 
     /// <summary>Signs in as a user whose id came from <see cref="TestUsers.Id"/>.</summary>
     public HttpClient CreateClientForUser(Guid userId) => CreateClientForUser(TestUsers.NameOf(userId));
+
+    /// <summary>
+    /// A new test user with an account, for a test that writes their id to the database before they have made a request.
+    /// </summary>
+    public async Task<Guid> CreateAccountAsync(string namePrefix)
+    {
+        var userId = TestUsers.Id($"{namePrefix}_{Guid.NewGuid():N}");
+        await using var scope = Factory.Services.CreateAsyncScope();
+        await TestUsers.EnsureAccountAsync(scope.ServiceProvider, userId, TestContext.Current.CancellationToken);
+        return userId;
+    }
+
+    /// <summary>
+    /// Opens a transaction for one side of a race, and runs <paramref name="sql"/> in it. Then start the other side, await
+    /// <see cref="HeldTransaction.WaitUntilItBlocksAsync"/>, and commit.
+    /// </summary>
+    public async Task<HeldTransaction> HoldTransactionAsync(string sql, params object[] parameters)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var connection = new NpgsqlConnection(ConnectionString);
+        await connection.OpenAsync(ct);
+        var transaction = await connection.BeginTransactionAsync(ct);
+        await using var command = new NpgsqlCommand(sql, connection, transaction);
+        foreach (var parameter in parameters)
+            command.Parameters.Add(new NpgsqlParameter { Value = parameter });
+        await command.ExecuteNonQueryAsync(ct);
+        return new HeldTransaction(ConnectionString, connection, transaction);
+    }
 
     /// <summary>
     /// Runs one of the purges the way its job does, or with the periods in <paramref name="options"/>. It deletes from the

@@ -20,6 +20,7 @@ public class Workspace
 {
     public Guid Id { get; set; }
 
+    /// <summary>The only record of who owns the workspace. Always one of its members (<see cref="WorkspaceAccess"/>).</summary>
     public Guid OwnerId { get; set; }
 
     [Required(ErrorMessage = "Workspace name is required")]

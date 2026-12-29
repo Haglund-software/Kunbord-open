@@ -272,6 +272,113 @@ public class WorkspaceInviteFlowTests(PostgresIntegrationFixture fixture)
         Assert.Equal(HttpStatusCode.NotFound, joinResponse.StatusCode);
     }
 
+    [Fact]
+    public async Task JoinWorkspace_WhileItIsMadePrivate_IsRefused()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var ownerClient = CreateOwnerClient();
+        var workspace = await CreateSharedWorkspaceAsync(ownerClient);
+        var invite = await CreateInviteAsync(ownerClient, workspace.Id);
+        var joinerId = NewJoinerId();
+        using var joinerClient = fixture.CreateClientForUser(joinerId);
+        // The update WorkspacePublicityService starts with.
+        await using var makingPrivate = await fixture.HoldTransactionAsync(
+            """UPDATE "Workspaces" SET "Publicity" = 0 WHERE "Id" = $1""", workspace.Id);
+
+        var join = JoinAsync(joinerClient, invite);
+        await makingPrivate.WaitUntilItBlocksAsync(join);
+        await makingPrivate.CommitAsync();
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await join).StatusCode);
+        Assert.False(await HasAccessRowAsync(workspace.Id, joinerId, ct));
+    }
+
+    /// <summary>The join locks the workspace row, so any change to that row aborts it once. It must then start over.</summary>
+    [Fact]
+    public async Task JoinWorkspace_WhileItIsRenamed_Succeeds()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var ownerClient = CreateOwnerClient();
+        var workspace = await CreateSharedWorkspaceAsync(ownerClient);
+        var invite = await CreateInviteAsync(ownerClient, workspace.Id);
+        var joinerId = NewJoinerId();
+        using var joinerClient = fixture.CreateClientForUser(joinerId);
+        await using var renaming = await fixture.HoldTransactionAsync(
+            """UPDATE "Workspaces" SET "UpdatedAt" = now() WHERE "Id" = $1""", workspace.Id);
+
+        var join = JoinAsync(joinerClient, invite);
+        await renaming.WaitUntilItBlocksAsync(join);
+        await renaming.CommitAsync();
+
+        Assert.Equal(HttpStatusCode.Created, (await join).StatusCode);
+        Assert.True(await HasAccessRowAsync(workspace.Id, joinerId, ct));
+    }
+
+    [Fact]
+    public async Task MakingAWorkspacePrivate_WhileSomeoneJoins_IsRefused()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var ownerClient = CreateOwnerClient();
+        var workspace = await CreateSharedWorkspaceAsync(ownerClient);
+        var joinerId = await fixture.CreateAccountAsync("user_integration_joiner");
+        // The lock and the row of JoinWorkspace.
+        await using var join = await fixture.HoldTransactionAsync(
+            """
+            WITH locked AS (SELECT "Id" FROM "Workspaces" WHERE "Id" = $1 FOR SHARE)
+            INSERT INTO "WorkspaceAccesses" ("UserId", "WorkspaceId", "Permission", "EmailInterval")
+            SELECT $2, "Id", 0, 0 FROM locked
+            """,
+            workspace.Id, joinerId);
+
+        var makingPrivate = SetPublicityAsync(ownerClient, workspace.Id, WorkspacePublicity.Private);
+        await join.WaitUntilItBlocksAsync(makingPrivate);
+        await join.CommitAsync();
+
+        var response = await makingPrivate;
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Contains(WorkspacePublicityService.WorkspaceHasMembersCode, await response.Content.ReadAsStringAsync(ct));
+        Assert.True(await HasAccessRowAsync(workspace.Id, joinerId, ct));
+    }
+
+    /// <summary>The two real requests at once: whoever wins, no collaborator is left in a private workspace.</summary>
+    [Fact]
+    public async Task JoiningAndMakingPrivate_AtTheSameTime_NeverBothSucceed()
+    {
+        using var ownerClient = CreateOwnerClient();
+        for (var i = 0; i < 10; i++)
+        {
+            var workspace = await CreateSharedWorkspaceAsync(ownerClient);
+            var invite = await CreateInviteAsync(ownerClient, workspace.Id);
+            var joinerId = await fixture.CreateAccountAsync("user_integration_joiner");
+            using var joinerClient = fixture.CreateClientForUser(joinerId);
+
+            var responses = await Task.WhenAll(
+                JoinAsync(joinerClient, invite),
+                SetPublicityAsync(ownerClient, workspace.Id, WorkspacePublicity.Private));
+
+            var (joined, madePrivate) = (responses[0], responses[1]);
+            Assert.NotEqual(joined.IsSuccessStatusCode, madePrivate.IsSuccessStatusCode);
+            Assert.True((int)joined.StatusCode < 500 && (int)madePrivate.StatusCode < 500);
+            Assert.Equal(
+                joined.IsSuccessStatusCode,
+                await HasAccessRowAsync(workspace.Id, joinerId, TestContext.Current.CancellationToken));
+        }
+    }
+
+    private async Task<bool> HasAccessRowAsync(Guid workspaceId, Guid userId, CancellationToken ct)
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<DataContext>().WorkspaceAccesses
+            .AnyAsync(a => a.WorkspaceId == workspaceId && a.UserId == userId, ct);
+    }
+
+    private static Task<HttpResponseMessage> SetPublicityAsync(
+        HttpClient client, Guid workspaceId, WorkspacePublicity publicity) =>
+        client.PutAsJsonAsync(
+            $"/api/workspace/{workspaceId}/publicity",
+            new ChangeWorkspacePublicityRequest { Publicity = publicity },
+            TestContext.Current.CancellationToken);
+
     private static async Task<HttpResponseMessage> JoinAsync(
         HttpClient client,
         WorkspaceInviteCreatedDto invite)

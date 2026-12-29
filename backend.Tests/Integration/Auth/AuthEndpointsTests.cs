@@ -43,7 +43,12 @@ public class AuthEndpointsTests(PostgresIntegrationFixture fixture)
         var owner = await RegisterAsync(first, email);
         Assert.Equal(InstanceRoles.Owner, owner.Role);
         Assert.False(owner.EmailConfirmationRequired);
-        Assert.Equal(new SessionDto(true, owner.UserId, "a****@example.com", false, InstanceRoles.Owner), await SessionAsync(first));
+        // The Owner may do everything, also what a new account can't yet.
+        Assert.Equal(
+            new SessionDto(
+                true, owner.UserId, "a****@example.com", false, InstanceRoles.Owner,
+                AiEnabled: true, CanUseAi: true, CanCreateWorkspaces: true),
+            await SessionAsync(first));
 
         using var second = fixture.Factory.CreateClient();
         Assert.Equal(InstanceRoles.Member, (await RegisterAsync(second, NewEmail())).Role);

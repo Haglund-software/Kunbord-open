@@ -28,7 +28,9 @@ Either way, edit `.env` and fill in:
 - **Database** — `DATABASE_URL`, the address of a PostgreSQL database, version 17 or newer. See
   [Database](#database) below
 - **AI suggestions** (optional) — `NEON_AI_GATEWAY_BASE_URL`, `NEON_AI_GATEWAY_TOKEN` and `NEON_AI_MODEL` for the Neon AI
-  Gateway. Without them everything else works, and asking for a suggestion returns an error
+  Gateway. Without them everything else works, and asking for a suggestion returns an error. New accounts can't use AI
+  until the Owner or an admin turns it on for them in Settings > Users and permissions. Settings > AI has a switch that
+  turns AI off for everyone. Accounts from before these settings existed can still use AI
 - **Address** — `PUBLIC_URL`, the address people open Kunbord on (default `http://localhost`). Links in account emails
   point there. Kunbord answers on every address that reaches the machine, such as `http://localhost` and
   `http://192.168.1.50`. With an `https://` address, signing in needs HTTPS everywhere except on `localhost`.

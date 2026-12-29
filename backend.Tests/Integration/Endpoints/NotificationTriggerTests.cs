@@ -132,6 +132,52 @@ public class NotificationTriggerTests(PostgresIntegrationFixture fixture)
         Assert.Empty((await InboxAsync(owner)).Items);
     }
 
+    [Fact]
+    public async Task ARecipientWhoseAccountIsBeingDeleted_DoesNotCostTheOthersTheirNotification()
+    {
+        var deletedId = await fixture.CreateAccountAsync("user_ntf_deleted");
+        var otherId = await fixture.CreateAccountAsync("user_ntf_other");
+        await using var deletion = await fixture.HoldTransactionAsync(
+            """DELETE FROM "AspNetUsers" WHERE "Id" = $1""", deletedId);
+
+        var creation = CreateNotificationAsync([deletedId, otherId]);
+        await deletion.WaitUntilItBlocksAsync(creation);
+        await deletion.CommitAsync();
+        await creation;
+
+        Assert.Single(await NotificationsOfAsync(otherId));
+        Assert.Empty(await NotificationsOfAsync(deletedId));
+    }
+
+    [Fact]
+    public async Task ANotificationFromADeletedAccount_IsKeptWithoutItsActor()
+    {
+        var recipientId = await fixture.CreateAccountAsync("user_ntf_recipient");
+
+        await CreateNotificationAsync([recipientId], actorUserId: Guid.NewGuid());
+
+        Assert.Null(Assert.Single(await NotificationsOfAsync(recipientId)).ActorUserId);
+    }
+
+    private async Task CreateNotificationAsync(Guid[] recipients, Guid? actorUserId = null)
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<INotificationService>().CreateAsync(
+            recipients,
+            NotificationKind.WorkspaceLoggingEnabled,
+            actorUserId,
+            ct: TestContext.Current.CancellationToken);
+    }
+
+    private async Task<List<Notification>> NotificationsOfAsync(Guid userId)
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<DataContext>().Notifications
+            .AsNoTracking()
+            .Where(n => n.OwnerId == userId)
+            .ToListAsync(TestContext.Current.CancellationToken);
+    }
+
     private static async Task<NotificationListDto> InboxAsync(HttpClient client) =>
         (await client.GetFromJsonAsync<NotificationListDto>("/api/notifications"))!;
 

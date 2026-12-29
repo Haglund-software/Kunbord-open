@@ -148,7 +148,7 @@ export const en: ITranslations = {
 	},
 	settings: {
 		layout: {
-			users: "Users",
+			users: "Users and permissions",
 			global: "Global",
 			workspaceSpecific: "Workspace specific",
 			allSettings: "All settings",
@@ -461,6 +461,8 @@ export const en: ITranslations = {
 				nameLabel: "Name",
 				namePlaceholder: "e.g. Personal, Work, Side project",
 				createTooltip: "Create a new workspace",
+				createNotAllowed:
+					"You can't create workspaces. Ask the owner or an admin of this Kunbord for access.",
 				renameTooltip: "Rename workspace",
 				deleteTooltip: "Delete workspace and all its boards",
 				cannotDeleteOnlyTooltip: "Cannot delete your only workspace",
@@ -580,7 +582,7 @@ export const en: ITranslations = {
 			},
 		},
 		users: {
-			title: "Users",
+			title: "Users and permissions",
 			description:
 				"Everyone with an account on this Kunbord. Workspace access is set per workspace, on its Members page.",
 			loading: "Loading users…",
@@ -588,17 +590,37 @@ export const en: ITranslations = {
 			tryAgain: "Try again",
 			rolesTitle: "What each role means",
 			listTitle: "All users",
+			permissionsExplainer:
+				"“AI” lets someone use AI suggestions in every workspace that has them on. “Create workspaces” lets them make new ones; everyone keeps those they have. Changes are saved at once. New users start without AI.",
+			permissionsAiOff:
+				"AI is off for everyone, so the AI switches have no effect until it is turned on again on the AI page.",
+			permissionsLoadFailed: "Could not load what each user can do.",
 			table: {
 				name: "Name",
 				role: "Role",
+				ai: "AI",
+				createWorkspaces: "Create workspaces",
 			},
+			aiAriaLabel: (name: string) => `AI for ${name}`,
+			createWorkspacesAriaLabel: (name: string) =>
+				`Create workspaces for ${name}`,
+			roleSelectAriaLabel: (name: string) => `Role for ${name}`,
+			saveRoleAriaLabel: (name: string) => `Save the role for ${name}`,
+			saveFailed: "Could not save the change.",
+			saveFailedDescription:
+				"The list now shows what is saved. Please try again.",
 			roles: {
 				Owner: "Owner",
+				Admin: "Admin",
 				Member: "User",
 			},
 			roleDescriptions: {
-				Owner: "Set up this Kunbord. There is only one.",
-				Member: "Can create workspaces and join those they are invited to.",
+				Owner:
+					"Set up this Kunbord. Can do what an admin can, for admins too, and chooses the admins. There is only one.",
+				Admin:
+					"Decides which users can use AI and create workspaces, and can turn AI off for everyone. Can't open other people's workspaces.",
+				Member:
+					"Can join workspaces they are invited to. The owner and admins decide whether they can use AI and create workspaces.",
 			},
 		},
 		aiUsage: {
@@ -608,6 +630,17 @@ export const en: ITranslations = {
 			loading: "Loading AI usage…",
 			loadFailed: "Could not load AI usage.",
 			tryAgain: "Try again",
+			instanceTitle: "AI for this Kunbord",
+			instanceToggle: "Allow AI",
+			instanceToggleDescription:
+				"When this is off, nobody can use AI. When it is on, users who are allowed to can use it, in workspaces that have it on. Those settings are kept either way.",
+			instanceSaveFailed: "Could not turn AI on or off.",
+			instanceOff:
+				"AI is turned off for everyone on this Kunbord. The owner or an admin can turn it on.",
+			notPermitted:
+				"You can't use AI suggestions. Ask the owner or an admin of this Kunbord for access. You still decide whether others can use them in your workspaces.",
+			workspacesInstanceOff:
+				"AI is off for everyone on this Kunbord. Your choices are kept for when it is turned on again.",
 			tokensTitle: "AI tokens this month",
 			meterLabel: "Tokens used",
 			meterInfo:
@@ -701,6 +734,9 @@ export const en: ITranslations = {
 				disabledTitle: "AI suggestions are off",
 				disabled:
 					"The workspace owner turned off AI suggestions for this workspace.",
+				instanceDisabled: "AI is turned off for everyone on this Kunbord.",
+				notPermittedTitle: "You can't use AI suggestions",
+				notPermitted: "Ask the owner or an admin of this Kunbord for access.",
 			},
 		},
 		workspaceInvites: {

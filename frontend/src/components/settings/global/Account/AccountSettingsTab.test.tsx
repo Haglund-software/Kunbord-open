@@ -55,6 +55,9 @@ const ADA: Session = {
 	maskedEmail: "a****@example.com",
 	emailConfirmed: false,
 	role: "Member",
+	aiEnabled: true,
+	canUseAi: false,
+	canCreateWorkspaces: true,
 };
 
 let queryClient: QueryClient;

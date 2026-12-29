@@ -13,6 +13,12 @@ export const AI_RATE_LIMITED_CODE = "ai_rate_limited";
 /** 403: the workspace has AI text suggestions turned off. */
 export const AI_DISABLED_CODE = "ai_text_suggestions_disabled";
 
+/** 403: AI is turned off for the whole Kunbord. */
+export const AI_INSTANCE_DISABLED_CODE = "ai_instance_disabled";
+
+/** 403: the caller may not use AI, in any workspace. */
+export const AI_NOT_PERMITTED_CODE = "ai_not_permitted";
+
 /**
  * The `userId` of the owner's row that combines collaborators who deleted their accounts
  * (`AiUsageCounter.DeletedAccountsActorId` in the backend).
@@ -86,21 +92,23 @@ export function formatTokenCount(tokens: number, locale: string): string {
 }
 
 /**
- * The `code` of a 403 or 429 AI error body, or "" for anything else. Reads a clone, so the
- * response body is still there for other handlers.
+ * The `code` of a 403 or 429 AI error body, or "" for anything else. ky has usually read the body into `data`
+ * already, and a body that has been read cannot be cloned.
  */
 export async function readAiErrorCode(error: unknown): Promise<string> {
 	if (!isHTTPError(error)) return "";
 	const status = error.response.status;
 	if (status !== 403 && status !== 429) return "";
-	try {
-		const data: unknown = await error.response.clone().json();
-		if (typeof data !== "object" || data === null || !("code" in data)) {
+	let data: unknown = error.data;
+	if (data === undefined) {
+		try {
+			data = await error.response.clone().json();
+		} catch {
 			return "";
 		}
-		const code = (data as Record<string, unknown>).code;
-		return typeof code === "string" ? code : "";
-	} catch {
+	}
+	if (typeof data !== "object" || data === null || !("code" in data)) {
 		return "";
 	}
+	return typeof data.code === "string" ? data.code : "";
 }

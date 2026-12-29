@@ -240,6 +240,70 @@ public class AiUsageTests(PostgresIntegrationFixture fixture)
         Assert.Equal(0, (await GetUsage(owner)).Pool.Used);
     }
 
+    [Theory]
+    [InlineData(AiEndpoints.AiInstanceDisabledCode)]
+    [InlineData(AiEndpoints.AiNotPermittedCode)]
+    public async Task AiOffForEveryoneOrForTheCaller_EveryAiCall_Returns403_AndIsNotCharged(string code)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ownerId = TestUsers.Id($"user_ai_denied_{Guid.NewGuid():N}");
+        using var owner = fixture.CreateClientForUser(ownerId);
+        var workspaceId = await CreateAiWorkspaceAsync(owner);
+        var board = await CreateBoardAsync(owner, workspaceId);
+
+        try
+        {
+            if (code == AiEndpoints.AiInstanceDisabledCode)
+                await fixture.SetAiEnabledAsync(false, ct);
+            else
+                await fixture.SetPermissionsAsync(ownerId, ai: false, workspaces: true, ct);
+
+            foreach (var response in new[]
+                     {
+                         await GenerateName(owner, workspaceId),
+                         await GenerateDescription(owner, workspaceId),
+                         await GenerateCategories(owner, workspaceId),
+                         await DraftItems(owner, workspaceId, board.Id),
+                     })
+            {
+                Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+                using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+                Assert.Equal(code, body.RootElement.GetProperty("code").GetString());
+            }
+
+            Assert.Equal(0, (await GetUsage(owner)).Pool.Used);
+        }
+        finally
+        {
+            await fixture.SetAiEnabledAsync(true, CancellationToken.None);
+        }
+
+        // Back on, the workspace's own setting still is too.
+        await fixture.SetPermissionsAsync(ownerId, ai: true, workspaces: true, ct);
+        Assert.Equal(HttpStatusCode.OK, (await GenerateName(owner, workspaceId)).StatusCode);
+    }
+
+    [Fact]
+    public async Task ThePermission_IsTheCallers_NotTheWorkspaceOwners()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ownerId = TestUsers.Id($"user_ai_perm_owner_{Guid.NewGuid():N}");
+        var memberId = TestUsers.Id($"user_ai_perm_member_{Guid.NewGuid():N}");
+        using var owner = fixture.CreateClientForUser(ownerId);
+        using var member = fixture.CreateClientForUser(memberId);
+        var workspaceId = await CreateAiWorkspaceAsync(owner, aiEnabled: false);
+        await AddCollaboratorAsync(owner, member, workspaceId, memberId);
+
+        // The owner may not use AI, but still decides whether the others in their workspace do.
+        await fixture.SetPermissionsAsync(ownerId, ai: false, workspaces: true, ct);
+        Assert.Equal(HttpStatusCode.OK, (await SetAiTextSuggestions(owner, workspaceId, true)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await GenerateName(owner, workspaceId)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await GenerateName(member, workspaceId)).StatusCode);
+
+        await fixture.SetPermissionsAsync(memberId, ai: false, workspaces: true, ct);
+        Assert.Equal(HttpStatusCode.Forbidden, (await GenerateName(member, workspaceId)).StatusCode);
+    }
+
     [Fact]
     public async Task OnlyTheOwner_CanTurnAiTextSuggestionsOn()
     {
@@ -538,6 +602,28 @@ public class AiUsageTests(PostgresIntegrationFixture fixture)
         var usage = await GetWorkspaceUsage(owner, workspaceId);
         Assert.Equal(10_000, usage.Members.Single(m => m.UserId == editorId).MonthlyTokenLimit);
         Assert.Equal(20_000, usage.Members.Single(m => m.UserId == adminId).MonthlyTokenLimit);
+    }
+
+    [Fact]
+    public async Task NobodyLimitsTheOwner_WhoseAccessRowSaysAdmin()
+    {
+        var ownerId = TestUsers.Id($"user_ai_owner_limit_{Guid.NewGuid():N}");
+        using var owner = fixture.CreateClientForUser(ownerId);
+        var workspaceId = await CreateAiWorkspaceAsync(owner);
+        var adminId = TestUsers.Id($"user_ai_owner_limit_admin_{Guid.NewGuid():N}");
+        using var admin = fixture.CreateClientForUser(adminId);
+        await fixture.AddCollaboratorAsync(
+            owner, workspaceId, adminId, WorkspacePermission.Admin, TestContext.Current.CancellationToken);
+
+        foreach (var client in (HttpClient[])[owner, admin])
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, (await SetLimit(client, workspaceId, ownerId, 5_000)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await SetLimit(client, workspaceId, ownerId, null)).StatusCode);
+            var row = (await GetWorkspaceUsage(client, workspaceId)).Members.Single(m => m.UserId == ownerId);
+            Assert.Equal((false, null), (row.CanSetLimit, row.MonthlyTokenLimit));
+        }
+        // The owner limits an admin, so it is not the caller who is refused above.
+        Assert.Equal(HttpStatusCode.OK, (await SetLimit(owner, workspaceId, adminId, 5_000)).StatusCode);
     }
 
     [Fact]

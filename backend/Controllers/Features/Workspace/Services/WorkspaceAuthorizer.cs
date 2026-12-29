@@ -31,29 +31,16 @@ public class WorkspaceAuthorizer(DataContext context) : IWorkspaceAuthorizer
         if (workspaceId == Guid.Empty)
             return null;
 
-        var row = await context.Workspaces
+        var row = await context.WorkspaceAccesses
             .AsNoTracking()
-            .Where(w => w.Id == workspaceId)
-            .Select(w => new
-            {
-                w.OwnerId,
-                w.Publicity,
-                Permission = w.WorkspaceAccess!
-                    .Where(a => a.UserId == userId)
-                    .Select(a => (WorkspacePermission?)a.Permission)
-                    .FirstOrDefault(),
-            })
+            .Where(wa => wa.WorkspaceId == workspaceId && wa.UserId == userId)
+            .Select(wa => new { wa.Workspace.OwnerId, wa.Workspace.Publicity, wa.Permission })
             .SingleOrDefaultAsync(ct);
-
-        if (row == null)
+        if (row is null)
             return null;
 
-        var isAccountOwner = row.OwnerId == userId;
-        if (!isAccountOwner && row.Permission == null)
-            return null;
-
-        var permission = isAccountOwner ? WorkspacePermission.Owner : row.Permission!.Value;
-
-        return new WorkspaceMember(userId, workspaceId, row.OwnerId, row.Publicity, permission);
+        return new WorkspaceMember(
+            userId, workspaceId, row.OwnerId, row.Publicity,
+            WorkspaceRules.EffectivePermission(userId, row.OwnerId, row.Permission));
     }
 }

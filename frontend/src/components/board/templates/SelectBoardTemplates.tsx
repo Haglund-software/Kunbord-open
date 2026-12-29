@@ -15,6 +15,8 @@ interface SelectBoardTemplatesProps {
 	canSelect: boolean;
 	/** Shows the name, language and AI choices; only the owner can save them. */
 	showSetup: boolean;
+	/** False for someone who can't use AI: `showSetup` then leaves the AI choice out. */
+	showAiChoice: boolean;
 	workspaceName: string;
 	/** The workspace's current AI setting; new workspaces start with it off. */
 	aiEnabled: boolean;
@@ -29,6 +31,7 @@ interface SelectBoardTemplatesProps {
 export function SelectBoardTemplates({
 	canSelect,
 	showSetup,
+	showAiChoice,
 	onSelect,
 	...current
 }: SelectBoardTemplatesProps) {
@@ -92,6 +95,7 @@ export function SelectBoardTemplates({
 						choices={choices}
 						disabled={isApplying}
 						nameMissing={nameMissing}
+						showAiChoice={showAiChoice}
 					/>
 				)}
 

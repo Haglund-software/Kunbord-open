@@ -102,7 +102,6 @@ public class WorkspaceLogsEndpoints : WorkspaceScopedController
 
         var names = await CurrentMemberNamesAsync(
             workspaceId,
-            auth.Member.OwnerId,
             rows.SelectMany(r => new[] { r.ActorUserId, r.SubjectUserId })
                 .Concat(payloads.SelectMany(p => AssigneeChange(p) ?? [])),
             ct);
@@ -129,12 +128,12 @@ public class WorkspaceLogsEndpoints : WorkspaceScopedController
     }
 
     /// <summary>
-    /// Display names for those of <paramref name="userIds"/> who are members of the workspace <b>now</b>: the
-    /// account owner and users with an access row. Removed members are left out, the same way an assignee who
-    /// left shows as "Former collaborator"; if they rejoin, their name comes back.
+    /// Display names for those of <paramref name="userIds"/> who are members of the workspace <b>now</b>. Removed
+    /// members are left out, the same way an assignee who left shows as "Former collaborator"; if they rejoin, their
+    /// name comes back.
     /// </summary>
     private async Task<Dictionary<Guid, string?>> CurrentMemberNamesAsync(
-        Guid workspaceId, Guid ownerId, IEnumerable<Guid?> userIds, CancellationToken ct)
+        Guid workspaceId, IEnumerable<Guid?> userIds, CancellationToken ct)
     {
         var ids = userIds.OfType<Guid>().Distinct().ToList();
         if (ids.Count == 0) return [];
@@ -144,8 +143,6 @@ public class WorkspaceLogsEndpoints : WorkspaceScopedController
             .Where(wa => wa.WorkspaceId == workspaceId && ids.Contains(wa.UserId))
             .Select(wa => wa.UserId)
             .ToListAsync(ct);
-        // The owner may have no access row (a workspace that was never shared before).
-        if (ids.Contains(ownerId) && !memberIds.Contains(ownerId)) memberIds.Add(ownerId);
 
         // Every current member is a key; the name is null when their account is missing.
         var names = memberIds.ToDictionary(id => id, _ => (string?)null);

@@ -22,6 +22,7 @@ import {
 import { Flex } from "@chakra-ui/react/flex";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
+import { isHTTPError } from "ky";
 import { Check, OctagonAlert, Pencil, PlusCircle, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { createWorkspace, deleteWorkspace, renameWorkspace } from "@/api";
@@ -35,6 +36,7 @@ import { Tooltip } from "@/components/ui/common/tooltip";
 import { WorkspacePublicityRow } from "@/components/ui/workspace/WorkspacePublicityRow";
 import { WorkspaceStatusBadges } from "@/components/ui/workspace/WorkspaceStatusBadges";
 import { translations } from "@/i18n/translations";
+import { useAuth } from "@/lib/auth/session";
 import type { Workspace } from "@/lib/types/workspace";
 import { SelectedWorkspaceIdAtom } from "@/lib/workspace/selectedWorkspace";
 import {
@@ -58,7 +60,7 @@ function successToast(title: string, description?: string) {
 
 // ─── New Workspace Dialog ─────────────────────────────────────────────────────
 
-function NewWorkspaceDialog() {
+function NewWorkspaceDialog({ canCreate }: { canCreate: boolean }) {
 	const [open, setOpen] = useState(false);
 	const [name, setName] = useState("");
 	const queryClient = useQueryClient();
@@ -85,8 +87,15 @@ function NewWorkspaceDialog() {
 			handleClose();
 			mutation.reset();
 		},
-		onError: () => {
-			errorToast(t.toasts.createFailed, t.toasts.tryAgain);
+		onError: (error) => {
+			if (isHTTPError(error) && error.response.status === 403) {
+				// No longer allowed since the session was loaded; the new one disables the button.
+				errorToast(t.toasts.createFailed, t.createNotAllowed);
+				handleClose();
+				void queryClient.invalidateQueries({ queryKey: queryKeys.session });
+			} else {
+				errorToast(t.toasts.createFailed, t.toasts.tryAgain);
+			}
 			mutation.reset();
 		},
 	});
@@ -113,10 +122,11 @@ function NewWorkspaceDialog() {
 				else setOpen(true);
 			}}
 		>
-			<Tooltip content={t.createTooltip}>
+			<Tooltip content={t.createTooltip} disabled={!canCreate}>
 				<Box as="span" display="inline-flex">
 					<Dialog.Trigger asChild>
 						<Button
+							disabled={!canCreate}
 							placeSelf={"end"}
 							justifyContent="flex-end"
 							color={"fg/85"}
@@ -675,6 +685,9 @@ export function WorkspaceManager({
 	const ownedCount = workspaces.filter(
 		(w) => w.access === "owner" || w.access == null,
 	).length;
+	const { session } = useAuth();
+	// Unknown while the session loads, and the server checks it anyway.
+	const canCreate = session?.canCreateWorkspaces !== false;
 
 	return (
 		<Box maxW={"full"} py="0">
@@ -690,8 +703,14 @@ export function WorkspaceManager({
 						{ownedCount}
 					</Badge>
 				</Heading>
-				<NewWorkspaceDialog />
+				<NewWorkspaceDialog canCreate={canCreate} />
 			</Flex>
+			{/* Not a tooltip: a disabled button opens none on touch or from the keyboard. */}
+			{canCreate ? null : (
+				<Text color="fg.muted" fontSize="sm" mb="3">
+					{t.createNotAllowed}
+				</Text>
+			)}
 			<SimpleGrid columns={[1, null, 1]} gap="3">
 				{workspaces.map((w) => (
 					<WorkspaceCard

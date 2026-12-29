@@ -77,7 +77,7 @@ public class ArchiveEndpoints : WorkspaceScopedController
 
         // The cached list is shared between requests, so it is copied, never changed, to hide collaborator
         // fields (private) or former members' ids (shared).
-        var memberIds = await MemberIdsAsync(auth.Member, ct);
+        var memberIds = await _workspaceQuery.GetVisibleMemberIdsAsync(auth.Member, ct);
         return Ok(items.Select(item => ForViewer(item, memberIds)).ToList());
     }
 
@@ -166,7 +166,7 @@ public class ArchiveEndpoints : WorkspaceScopedController
             _crypto.Decrypt(archivedItem.Name, dataKey),
             _crypto.Decrypt(archivedItem.Description, dataKey),
             archivedItem.SourceBoardName == null ? null : _crypto.Decrypt(archivedItem.SourceBoardName, dataKey),
-            await MemberIdsAsync(member, ct));
+            await _workspaceQuery.GetVisibleMemberIdsAsync(member, ct));
 
         return CreatedAtAction(nameof(GetArchive), new { workspaceId = request.WorkspaceId }, dto);
     }
@@ -306,7 +306,7 @@ public class ArchiveEndpoints : WorkspaceScopedController
                 _crypto.Decrypt(existing.Name, dataKey),
                 _crypto.Decrypt(existing.Description, dataKey),
                 existing.SourceBoardName == null ? null : _crypto.Decrypt(existing.SourceBoardName, dataKey),
-                await MemberIdsAsync(member, ct)));
+                await _workspaceQuery.GetVisibleMemberIdsAsync(member, ct)));
 
         Guid? assigneeUserId = null;
         if (member.IsShared)
@@ -395,7 +395,7 @@ public class ArchiveEndpoints : WorkspaceScopedController
             _categoryQuery.InvalidateCategoriesAsync(request.WorkspaceId, CancellationToken.None),
             _workspaceQuery.InvalidateWorkspacesAsync(member.UserId, CancellationToken.None));
 
-        var dto = ToDto(archivedItem, trimmedName, description, null, await MemberIdsAsync(member, ct));
+        var dto = ToDto(archivedItem, trimmedName, description, null, await _workspaceQuery.GetVisibleMemberIdsAsync(member, ct));
 
         return CreatedAtAction(nameof(GetArchive), new { workspaceId = request.WorkspaceId }, dto);
     }
@@ -688,12 +688,6 @@ public class ArchiveEndpoints : WorkspaceScopedController
     private ActionResult ConcurrencyConflict() =>
         Conflict(new { error = "Concurrent update detected. Please retry." });
 
-    /// <summary>Current members of a shared workspace, or null for a private one, which shows no people.</summary>
-    private async Task<IReadOnlySet<Guid>?> MemberIdsAsync(WorkspaceMember member, CancellationToken ct) =>
-        member.IsShared
-            ? await _workspaceQuery.GetWorkspaceMemberIdsAsync(member.WorkspaceId, member.OwnerId, ct)
-            : null;
-
     private static ArchivedItemDto ToDto(
         ArchivedItem source,
         string name,
@@ -767,6 +761,7 @@ public class CreateArchivedItemRequest
     [MaxLength(200)]
     public string? Description { get; set; }
 
+    [EnumDataType(typeof(ItemPriority))]
     public ItemPriority Priority { get; set; } = ItemPriority.None;
 
     public Guid? CategoryId { get; set; }

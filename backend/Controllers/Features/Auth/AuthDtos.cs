@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using backend.Authorization;
 using backend.Models;
 using backend.Startup;
 
@@ -20,10 +21,21 @@ public sealed record AuthConfigDto(
 /// <summary>The caller's sign-in state. Always returned with 200, signed in or not.</summary>
 /// <param name="MaskedEmail">The address as <see cref="EmailMask"/> shows it. The whole one is only sent by
 /// <c>reveal-email</c>.</param>
-/// <param name="Role">The instance role (<c>Owner</c> or <c>Member</c>); null for an account without one.</param>
-public sealed record SessionDto(bool SignedIn, Guid? UserId, string? MaskedEmail, bool EmailConfirmed, string? Role)
+/// <param name="Role">The instance role (<see cref="InstanceRoles"/>); null when signed out.</param>
+/// <param name="AiEnabled">AI is on for the whole instance. False when signed out, whatever the setting is.</param>
+/// <param name="CanUseAi">The account may use AI while <paramref name="AiEnabled"/>, where a workspace has it on.</param>
+/// <param name="CanCreateWorkspaces">The account may create workspaces.</param>
+public sealed record SessionDto(
+    bool SignedIn,
+    Guid? UserId = null,
+    string? MaskedEmail = null,
+    bool EmailConfirmed = false,
+    string? Role = null,
+    bool AiEnabled = false,
+    bool CanUseAi = false,
+    bool CanCreateWorkspaces = false)
 {
-    public static readonly SessionDto SignedOut = new(false, null, null, false, null);
+    public static readonly SessionDto SignedOut = new(SignedIn: false);
 }
 
 /// <param name="EmailConfirmationRequired">True when the account cannot sign in until its email is confirmed; the

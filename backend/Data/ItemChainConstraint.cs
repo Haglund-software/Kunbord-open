@@ -1,8 +1,7 @@
 namespace backend.Data;
 
 /// <summary>
-/// SQL for the uniqueness rule on an item's (BoardId, PreviousItem). Shared by the migration and by the
-/// integration-test bootstrap, which builds its schema with EnsureCreated and so never runs migrations.
+/// SQL for the uniqueness rule on an item's (BoardId, PreviousItem). See <see cref="DatabaseObjects"/>.
 /// </summary>
 public static class ItemChainConstraint
 {

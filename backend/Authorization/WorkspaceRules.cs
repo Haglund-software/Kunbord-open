@@ -5,10 +5,17 @@ namespace backend.Authorization;
 /// <summary>
 /// Domain guardrails for collaborator permissions. Controllers should call these before persisting changes.
 /// Capability checks live on <see cref="WorkspaceMember"/>, and publicity rules on
-/// <see cref="backend.Services.WorkspacePublicityService"/>.
+/// <see cref="backend.Features.WorkspacePublicityService"/>.
 /// </summary>
 public static class WorkspaceRules
 {
+    /// <summary>
+    /// The permission that authorization and API responses use: Owner for whoever owns the workspace, and otherwise what
+    /// their access row says.
+    /// </summary>
+    public static WorkspacePermission EffectivePermission(Guid userId, Guid ownerId, WorkspacePermission stored) =>
+        userId == ownerId ? WorkspacePermission.Owner : stored;
+
     public static bool IsValidCollaboratorPermission(WorkspacePermission permission) =>
         Enum.IsDefined(permission) && permission != WorkspacePermission.Owner;
 
@@ -23,7 +30,7 @@ public static class WorkspaceRules
 
     /// <summary>
     /// Moving a collaborator from one level to another needs the right to grant both, so admins can neither
-    /// make an admin nor change one (themselves included), and nobody changes the owner row.
+    /// make an admin nor change one (themselves included). The caller must refuse the owner first: their row says Admin.
     /// </summary>
     public static bool CanChangeCollaboratorPermission(
         WorkspacePermission caller,

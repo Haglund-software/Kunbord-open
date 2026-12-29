@@ -218,8 +218,9 @@ public sealed class AiQuotaService(DataContext context, IOptions<AiQuotaOptions>
                 .Where(wa => wa.WorkspaceId == member.WorkspaceId)
                 .Select(wa => new { wa.UserId, wa.Permission })
                 .ToListAsync(ct);
-            var permissions = currentMembers.ToDictionary(m => m.UserId, m => m.Permission);
-            permissions.TryAdd(member.OwnerId, WorkspacePermission.Owner);
+            var permissions = currentMembers.ToDictionary(
+                m => m.UserId,
+                m => WorkspaceRules.EffectivePermission(m.UserId, member.OwnerId, m.Permission));
             var allocations = await context.AiTokenAllocations
                 .AsNoTracking()
                 .Where(a => a.WorkspaceId == member.WorkspaceId)
@@ -332,7 +333,9 @@ public sealed class AiQuotaService(DataContext context, IOptions<AiQuotaOptions>
             .SingleOrDefaultAsync(ct);
         if (target is not WorkspacePermission checkedPermission)
             return AiLimitResult.MemberNotFound;
-        if (!WorkspaceRules.CanSetAiLimit(caller.Permission, checkedPermission))
+        if (!WorkspaceRules.CanSetAiLimit(
+                caller.Permission,
+                WorkspaceRules.EffectivePermission(memberUserId, caller.OwnerId, checkedPermission)))
             return AiLimitResult.NotAllowed;
 
         // Both writes only apply while the member is still at the level that was checked, like a permission change,

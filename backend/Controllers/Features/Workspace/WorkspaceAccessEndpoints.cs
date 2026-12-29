@@ -37,7 +37,7 @@ public class WorkspaceAccessEndpoints : WorkspaceScopedController
     }
 
     /// <summary>
-    /// List all collaborator access rows for a workspace
+    /// List everyone in a shared workspace, the owner included. Empty for a private one, which shows no people.
     /// </summary>
     [HttpGet]
     [ProducesResponseType(StatusCodes.Status200OK)]
@@ -50,10 +50,9 @@ public class WorkspaceAccessEndpoints : WorkspaceScopedController
         var auth = await AuthorizeAsync(workspaceId, WorkspaceCapability.View, ct);
         if (!auth.Succeeded) return Reject(auth);
 
-        await _workspaceQuery.EnsureWorkspaceOwnerAccessAsync(auth.Member, ct);
-        var accessList = await _workspaceQuery.GetWorkspaceAccessListAsync(workspaceId, ct);
-
-        return Ok(accessList);
+        return Ok(auth.Member.IsShared
+            ? await _workspaceQuery.GetWorkspaceAccessListAsync(workspaceId, ct)
+            : []);
     }
 
     /// <summary>
@@ -129,16 +128,17 @@ public class WorkspaceAccessEndpoints : WorkspaceScopedController
                 await _context.SaveChangesAsync(ct);
             }
 
-            await transaction.CommitAsync(ct);
+            await transaction.CommitAsync(CancellationToken.None);
         }
 
         access.Permission = request.Permission;
 
-        await _workspaceQuery.InvalidateWorkspaceAccessAsync(workspaceId, ct);
-        await _workspaceQuery.InvalidateWorkspacesAsync(userId, ct);
+        // Not tied to the request: the client going away must not leave the old permission cached.
+        await _workspaceQuery.InvalidateWorkspaceAccessAsync(workspaceId, CancellationToken.None);
+        await _workspaceQuery.InvalidateWorkspacesAsync(userId, CancellationToken.None);
         await _realtime.NotifyAsync(workspaceId, WorkspaceRealtimeTopic.Access, SignalRConnectionIdToExclude);
 
-        return Ok(WorkspaceUtil.ToDto(access));
+        return Ok(WorkspaceUtil.ToDto(access, workspace.OwnerId));
     }
 
     /// <summary>
@@ -176,21 +176,20 @@ public class WorkspaceAccessEndpoints : WorkspaceScopedController
         // One SaveChangesAsync, so the deletes, the revoked invites and the log row commit together.
         _context.WorkspaceAccesses.Remove(access);
         await RevokeOpenInvitesAsync(workspaceId, userId, ct);
-        await RemoveUserSettingsAsync(workspaceId, userId, ct);
         await _activityLog.RecordAsync(
             workspace, WorkspaceLogAction.MemberRemoved, WorkspaceLogEntityType.Member, null,
             new MemberLogPayload([access.Permission, null]), ct, subjectUserId: userId);
 
         try
         {
-            await _context.SaveChangesAsync(ct);
+            await _context.SaveChangesAsync(CancellationToken.None);
         }
         catch (DbUpdateConcurrencyException)
         {
             return NotFound(new { error = "Workspace access not found." });
         }
 
-        await OnAccessRemovedAsync(workspace, userId, ct);
+        await OnAccessRemovedAsync(workspace, userId);
 
         return NoContent();
     }
@@ -225,21 +224,20 @@ public class WorkspaceAccessEndpoints : WorkspaceScopedController
         // One SaveChangesAsync, so the deletes, the revoked invites and the log row commit together.
         _context.WorkspaceAccesses.Remove(access);
         await RevokeOpenInvitesAsync(workspaceId, member.UserId, ct);
-        await RemoveUserSettingsAsync(workspaceId, member.UserId, ct);
         await _activityLog.RecordAsync(
             member, WorkspaceLogAction.MemberLeft, WorkspaceLogEntityType.Member, null,
             new MemberLogPayload([access.Permission, null]), ct, subjectUserId: member.UserId);
 
         try
         {
-            await _context.SaveChangesAsync(ct);
+            await _context.SaveChangesAsync(CancellationToken.None);
         }
         catch (DbUpdateConcurrencyException)
         {
             return NotFound(new { error = "Workspace access not found." });
         }
 
-        await OnAccessRemovedAsync(member, member.UserId, ct);
+        await OnAccessRemovedAsync(member, member.UserId);
 
         return NoContent();
     }
@@ -282,8 +280,6 @@ public class WorkspaceAccessEndpoints : WorkspaceScopedController
         if (!member.IsShared)
             return BadRequest(new { error = "Only shared workspaces have notification emails." });
 
-        await _workspaceQuery.EnsureWorkspaceOwnerAccessAsync(member, ct);
-
         var mine = _context.WorkspaceAccesses.Where(wa => wa.WorkspaceId == workspaceId && wa.UserId == member.UserId);
         var now = DateTime.UtcNow;
         var updated = interval == EmailNotificationInterval.Off
@@ -313,23 +309,20 @@ public class WorkspaceAccessEndpoints : WorkspaceScopedController
         _context.WorkspaceInvites.RemoveRange(openInvites);
     }
 
-    /// <summary>Someone who joins again starts with the defaults. Tracked, like the revoked invites.</summary>
-    private async Task RemoveUserSettingsAsync(Guid workspaceId, Guid userId, CancellationToken ct)
+    /// <summary>
+    /// Runs after the removal is saved. Not tied to the request: the client going away must not leave the person in a cache
+    /// or in the realtime group.
+    /// </summary>
+    private async Task OnAccessRemovedAsync(WorkspaceMember workspace, Guid userId)
     {
-        var settings = await _context.UserWorkspaceSettings
-            .Where(s => s.WorkspaceId == workspaceId && s.UserId == userId)
-            .ToListAsync(ct);
-        _context.UserWorkspaceSettings.RemoveRange(settings);
-    }
-
-    private async Task OnAccessRemovedAsync(WorkspaceMember workspace, Guid userId, CancellationToken ct)
-    {
-        await _workspaceQuery.InvalidateWorkspaceAccessAsync(workspace.WorkspaceId, ct);
+        await _workspaceQuery.InvalidateWorkspaceAccessAsync(workspace.WorkspaceId);
         // The invite list names its creators, and the removed member's open links are gone.
-        await _workspaceQuery.InvalidateWorkspaceInvitesAsync(workspace.WorkspaceId, ct);
-        await _workspaceQuery.InvalidateWorkspacesAsync(userId, ct);
-        await _workspaceQuery.InvalidateCanViewUserInfoAsync(userId, ct);
-        await _workspaceQuery.InvalidateCanViewUserInfoAsync(workspace.OwnerId, ct);
+        await _workspaceQuery.InvalidateWorkspaceInvitesAsync(workspace.WorkspaceId);
+        await _workspaceQuery.InvalidateWorkspacesAsync(userId);
+        // The lists of those who remain have the member count.
+        await _workspaceQuery.InvalidateWorkspaceListsForMembersAsync(workspace.WorkspaceId);
+        await _workspaceQuery.InvalidateCanViewUserInfoAsync(userId);
+        await _workspaceQuery.InvalidateCanViewUserInfoAsync(workspace.OwnerId);
         await _realtime.NotifyAsync(workspace.WorkspaceId, WorkspaceRealtimeTopic.Access, SignalRConnectionIdToExclude);
         await _realtime.NotifyAsync(workspace.WorkspaceId, WorkspaceRealtimeTopic.Invites, SignalRConnectionIdToExclude);
         await _realtime.RemoveUserFromWorkspaceAsync(userId, workspace.WorkspaceId);

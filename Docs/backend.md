@@ -295,7 +295,7 @@ allows no more than one. No role opens other people's workspaces.
 Each feature lives in its own folder under `backend/Controllers/Features/<Feature>/`:
 
 - `<Feature>Endpoints.cs`: the controllers. Routes are pinned with `[Route("api/...")]`, so renaming a class never changes a URL.
-- `<Feature>Query.cs`: reads and cache invalidation for the feature. The public methods are cached (FusionCache) and call a private nested `QueryOnly` class. `QueryOnly` is the only code that touches `DataContext`, so moving a feature's reads to Dapper means replacing that class and leaving the public methods alone.
+- `<Feature>Query.cs`: reads and cache invalidation for the feature. The public methods call a private nested `QueryOnly` class, and most of them cache what it returns (FusionCache). `QueryOnly` is the only code that touches `DataContext`, so moving a feature's reads to Dapper means replacing that class and leaving the public methods alone.
 - `<Feature>Util.cs`: static helpers used by more than one of the feature's endpoint files.
 - `Services/`: services owned by this feature only.
 

@@ -57,11 +57,11 @@ public class LinkedListTraversalTests
 
     [Fact]
     public void OrderPrivateBoards_ReturnsEmpty_WhenNull()
-        => Assert.Empty(LinkedListTraversal.OrderPrivateBoards(null));
+        => Assert.Empty(LinkedListTraversal.OrderPrivateBoards<BoardDto>(null));
 
     [Fact]
     public void OrderPrivateBoards_ReturnsEmpty_WhenEmptyCollection()
-        => Assert.Empty(LinkedListTraversal.OrderPrivateBoards([]));
+        => Assert.Empty(LinkedListTraversal.OrderPrivateBoards<BoardDto>([]));
 
     // --- single board ---
 

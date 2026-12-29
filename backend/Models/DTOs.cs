@@ -2,13 +2,18 @@ using System.Text.Json.Serialization;
 
 namespace backend.Models;
 
-public class BoardDto
+/// <summary>A board without its items, which <c>GET api/board/{id}/items</c> returns.</summary>
+public class BoardHeaderDto
 {
     public Guid Id { get; set; }
     public string Name { get; set; } = string.Empty;
     public string? Description { get; set; }
     public Guid? PreviousBoard { get; set; }
     public ColorDto? BoardColor { get; set; }
+}
+
+public class BoardDto : BoardHeaderDto
+{
     public List<ItemDto> Items { get; set; } = [];
 }
 
@@ -51,13 +56,8 @@ public class ArchivedItemDto
 
 
 
-public class BoardSummaryDto
+public class BoardSummaryDto : BoardHeaderDto
 {
-    public Guid Id { get; set; }
-    public string Name { get; set; } = string.Empty;
-    public string? Description { get; set; }
-    public Guid? PreviousBoard { get; set; }
-    public ColorDto? BoardColor { get; set; }
     public int ItemCount { get; set; }
 }
 

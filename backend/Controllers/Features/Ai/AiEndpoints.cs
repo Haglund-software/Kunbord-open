@@ -263,7 +263,7 @@ public class AiEndpoints : WorkspaceScopedController
             return BadRequest(new { error = "Prompt cannot be empty." });
 
         // The board, and so its name, comes from the workspace, never from the client.
-        var boards = (await _boardQuery.GetBoardDetailsAsync(workspaceId, ct)).ToList();
+        var boards = await _boardQuery.GetBoardDetailsAsync(workspaceId, ct);
         var board = boards.FirstOrDefault(b => b.Id == request.BoardId);
         if (board is null)
             return NotFound(new { error = "Board not found." });

@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using backend.Data;
+using backend.Features;
 using backend.Models;
 using backend.Services;
 using Microsoft.EntityFrameworkCore;
@@ -58,5 +59,8 @@ public static class TestUsers
                     {profile.DataKey}, {profile.DisplayName}, {profile.DisplayNameHash}, TRUE)
             ON CONFLICT ("Id") DO NOTHING
             """, ct);
+
+        // As sign-up does: a list of all users cached by an earlier test would miss this account.
+        await services.GetRequiredService<UserQuery>().InvalidateAllUsersAsync(ct);
     }
 }

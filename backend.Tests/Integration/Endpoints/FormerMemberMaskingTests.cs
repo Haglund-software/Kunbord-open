@@ -53,6 +53,11 @@ public class FormerMemberMaskingTests(PostgresIntegrationFixture fixture)
             .Single(i => i.GetProperty("id").GetGuid() == assigned);
         AssertFormer(boardItem, "assigneeUserId", "assigneeIsFormer");
 
+        var items = await GetJsonAsync(ownerClient, $"/api/board/{boardId}/items?workspaceId={workspaceId}", adminId);
+        AssertFormer(
+            items.EnumerateArray().Single(i => i.GetProperty("id").GetGuid() == assigned),
+            "assigneeUserId", "assigneeIsFormer");
+
         var archive = await GetJsonAsync(ownerClient, $"/api/archive?workspaceId={workspaceId}", adminId);
         var archivedItem = archive.EnumerateArray().Single(i => i.GetProperty("id").GetGuid() == archived);
         AssertFormer(archivedItem, "assigneeUserId", "assigneeIsFormer");

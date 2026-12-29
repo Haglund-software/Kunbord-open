@@ -214,7 +214,53 @@ public class BoardEndpoints : WorkspaceScopedController
     }
 
     /// <summary>
-    /// Get all boards in a workspace including items returning ordered reverse linked list.
+    /// Get every board in a workspace in order, without items: <see cref="GetBoardItems"/> returns those per board.
+    /// </summary>
+    [HttpGet("names")]
+    [Produces("application/json")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<List<BoardHeaderDto>>> GetAllBoardNames(
+        [FromQuery] Guid workspaceId, CancellationToken ct = default)
+    {
+        var auth = await AuthorizeAsync(workspaceId, WorkspaceCapability.View, ct);
+        if (!auth.Succeeded) return Reject(auth);
+
+        var dataKey = await _workspaceQuery.GetWorkspaceDataKeyAsync(workspaceId, ct);
+        if (dataKey is null)
+            return NotFound(new { error = "Workspace not found." });
+
+        return Ok(await _boardQuery.GetBoardNamesAsync(workspaceId, dataKey, ct));
+    }
+
+    /// <summary>
+    /// Get one board's items in order.
+    /// </summary>
+    [HttpGet("{id:guid}/items")]
+    [Produces("application/json")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<List<ItemDto>>> GetBoardItems(
+        Guid id, [FromQuery] Guid workspaceId, CancellationToken ct = default)
+    {
+        var auth = await AuthorizeAsync(workspaceId, WorkspaceCapability.View, ct);
+        if (!auth.Succeeded) return Reject(auth);
+
+        var dataKey = await _workspaceQuery.GetWorkspaceDataKeyAsync(workspaceId, ct);
+        if (dataKey is null)
+            return NotFound(new { error = "Workspace not found." });
+
+        var memberIds = await _workspaceQuery.GetVisibleMemberIdsAsync(auth.Member, ct);
+        var items = await _boardQuery.GetBoardItemsAsync(workspaceId, id, dataKey, memberIds, ct);
+        return items is null ? NotFound(new { error = "Board not found." }) : Ok(items);
+    }
+
+    /// <summary>
+    /// Deprecated: use <see cref="GetAllBoardNames"/> and <see cref="GetBoardItems"/>. Kept so tabs left open during
+    /// an upgrade keep working; remove once those are gone.
+    /// Get all boards in a workspace in order, each with its items in order.
     /// </summary>
     [HttpGet]
     [Produces("application/json")]
@@ -227,76 +273,12 @@ public class BoardEndpoints : WorkspaceScopedController
         var auth = await AuthorizeAsync(workspaceId, WorkspaceCapability.View, ct);
         if (!auth.Succeeded) return Reject(auth);
 
-        // Private workspaces show no assignees; shared ones hide former members' ids.
+        var dataKey = await _workspaceQuery.GetWorkspaceDataKeyAsync(workspaceId, ct);
+        if (dataKey is null)
+            return NotFound(new { error = "Workspace not found." });
+
         var memberIds = await _workspaceQuery.GetVisibleMemberIdsAsync(auth.Member, ct);
-        var safeWorkspaceId = workspaceId;
-
-        var dataKey = await _workspaceQuery.GetWorkspaceDataKeyAsync(safeWorkspaceId, ct);
-        if (dataKey == null)
-            return BadRequest(new { error = "Workspace not found." });
-
-        var boardRows = await _context.Boards
-            .AsNoTracking()
-            .Where(b => b.WorkspaceId == safeWorkspaceId)
-            .Select(b => new
-            {
-                b.Id,
-                b.Name,
-                b.Description,
-                b.PreviousBoard,
-                Color = b.Color != null
-                    ? new ColorDto { Id = b.Color.Id, Name = b.Color.Name, HexCode = b.Color.HexCode }
-                    : null,
-            })
-            .ToListAsync(ct);
-
-        if (boardRows.Count == 0)
-            return Ok(Array.Empty<BoardDto>());
-
-        var itemRows = await _context.Items
-            .AsNoTracking()
-            .Where(i => i.Board.WorkspaceId == safeWorkspaceId)
-            .Select(i => new
-            {
-                i.Id,
-                i.Name,
-                i.Description,
-                i.Priority,
-                i.PreviousItem,
-                i.BoardId,
-                i.CategoryId,
-                i.AssigneeUserId,
-            })
-            .ToListAsync(ct);
-
-        var itemsByBoardId = itemRows
-            .GroupBy(i => i.BoardId)
-            .ToDictionary(
-                g => g.Key,
-                g => LinkedListTraversal.OrderPrivateItems(g.Select(i => new ItemDto
-                {
-                    Id = i.Id,
-                    Name = _crypto.Decrypt(i.Name, dataKey),
-                    Description = _crypto.Decrypt(i.Description, dataKey),
-                    Priority = i.Priority,
-                    PreviousItem = i.PreviousItem,
-                    BoardId = i.BoardId,
-                    CategoryId = i.CategoryId,
-                    AssigneeUserId = memberIds is null ? null : FormerMembers.Visible(i.AssigneeUserId, memberIds),
-                    AssigneeIsFormer = memberIds is not null && FormerMembers.IsFormer(i.AssigneeUserId, memberIds),
-                }).ToList()));
-
-        var boards = boardRows.Select(b => new BoardDto
-        {
-            Id = b.Id,
-            Name = _crypto.Decrypt(b.Name, dataKey),
-            Description = b.Description != null ? _crypto.Decrypt(b.Description, dataKey) : null,
-            PreviousBoard = b.PreviousBoard,
-            BoardColor = b.Color,
-            Items = itemsByBoardId.GetValueOrDefault(b.Id, []),
-        }).ToList();
-
-        return Ok(LinkedListTraversal.OrderPrivateBoards(boards));
+        return Ok(await _boardQuery.GetBoardsWithItemsAsync(workspaceId, dataKey, memberIds, ct));
     }
 
     /// <summary>

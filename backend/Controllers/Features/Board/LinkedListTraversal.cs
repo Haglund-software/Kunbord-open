@@ -3,8 +3,8 @@ namespace backend.Features;
 
 public static class LinkedListTraversal
 {
-    /// <summary>Orders boards using their <see cref="BoardDto.PreviousBoard"/> pointers.</summary>
-    public static List<BoardDto> OrderPrivateBoards(ICollection<BoardDto>? boards) =>
+    /// <summary>Orders boards using their <see cref="BoardHeaderDto.PreviousBoard"/> pointers.</summary>
+    public static List<T> OrderPrivateBoards<T>(ICollection<T>? boards) where T : BoardHeaderDto =>
         Order(boards, b => b.Id, b => b.PreviousBoard);
 
     /// <summary>Orders items using their <see cref="ItemDto.PreviousItem"/> pointers.</summary>

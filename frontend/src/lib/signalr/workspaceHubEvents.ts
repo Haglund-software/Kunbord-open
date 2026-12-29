@@ -3,7 +3,7 @@ import type { createStore } from "jotai";
 import {
 	invalidateUserWorkspaces,
 	invalidateWorkspaceAccess,
-	invalidateWorkspaceBoardData,
+	invalidateWorkspaceBoardDataFromHub,
 	queryKeys,
 } from "@/queries";
 import {
@@ -110,7 +110,7 @@ function readPresenceCount(value: number | string): number {
 
 export const workspaceHubRegistry = defineRegistry({
 	WorkspaceChange: invalidate((queryClient, workspaceId: string) => {
-		invalidateWorkspaceBoardData(queryClient, workspaceId);
+		invalidateWorkspaceBoardDataFromHub(queryClient, workspaceId);
 		invalidateWorkspaceLogs(queryClient, workspaceId);
 	}),
 	WorkspaceUpdated: invalidate((queryClient, workspaceId: string) => {
@@ -169,7 +169,7 @@ export function resyncWorkspaceQueries(
 	queryClient: QueryClient,
 	workspaceId: string,
 ) {
-	invalidateWorkspaceBoardData(queryClient, workspaceId);
+	invalidateWorkspaceBoardDataFromHub(queryClient, workspaceId);
 	invalidateWorkspaceAccess(queryClient, workspaceId);
 	void queryClient.invalidateQueries({
 		queryKey: queryKeys.workspaceInvites(workspaceId),

@@ -20,6 +20,7 @@ import {
 import { SelectedWorkspaceIdAtom } from "@/lib/workspace/selectedWorkspace";
 import {
 	applyBoardsUpdate,
+	boardWriteKey,
 	invalidateArchivedItems,
 	invalidateBoardSummaries,
 	invalidateBoards,
@@ -64,7 +65,7 @@ export function useBoardActions() {
 	const workspaceId = useAtomValue(SelectedWorkspaceIdAtom) ?? "";
 	const t = translations[locale];
 	const boardsKey = queryKeys.boards(workspaceId);
-	const writeKey = ["boardWrite", workspaceId];
+	const writeKey = boardWriteKey(workspaceId);
 
 	const write = useMutation({
 		mutationKey: writeKey,

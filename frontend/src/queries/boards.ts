@@ -68,17 +68,46 @@ export function invalidateBoardSummaries(
 	});
 }
 
+/** What a board change can touch besides the boards themselves. */
+function invalidateBoardRelatedData(
+	queryClient: QueryClient,
+	workspaceId: string,
+) {
+	invalidateBoardSummaries(queryClient, workspaceId);
+	void queryClient.invalidateQueries({
+		queryKey: queryKeys.categories(workspaceId),
+	});
+	invalidateArchivedItems(queryClient, workspaceId);
+}
+
 /** Boards, their summaries, categories and the archive: everything a board change can touch. */
 export function invalidateWorkspaceBoardData(
 	queryClient: QueryClient,
 	workspaceId: string,
 ) {
 	invalidateBoards(queryClient, workspaceId);
-	invalidateBoardSummaries(queryClient, workspaceId);
-	void queryClient.invalidateQueries({
-		queryKey: queryKeys.categories(workspaceId),
-	});
-	invalidateArchivedItems(queryClient, workspaceId);
+	invalidateBoardRelatedData(queryClient, workspaceId);
+}
+
+/** The mutation key of every write to a workspace's board items (useBoardActions). */
+export const boardWriteKey = (workspaceId: string) =>
+	["boardWrite", workspaceId] as const;
+
+/**
+ * `invalidateWorkspaceBoardData` for a change heard over SignalR, which can
+ * arrive while this tab's own writes are pending. The server may not have those
+ * yet, so refetching the boards would undo them on screen until they are saved.
+ * The last write to settle refetches the boards, and that brings in this change
+ * too.
+ */
+export function invalidateWorkspaceBoardDataFromHub(
+	queryClient: QueryClient,
+	workspaceId: string,
+) {
+	const writePending =
+		queryClient.isMutating({ mutationKey: boardWriteKey(workspaceId) }) > 0;
+	if (!writePending) invalidateBoards(queryClient, workspaceId);
+	invalidateBoardRelatedData(queryClient, workspaceId);
 }
 
 /** Drops the cached boards outright, so the next read cannot show stale ones. */

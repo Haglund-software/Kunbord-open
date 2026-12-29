@@ -319,6 +319,8 @@ public class WorkspaceAccessEndpoints : WorkspaceScopedController
         // The invite list names its creators, and the removed member's open links are gone.
         await _workspaceQuery.InvalidateWorkspaceInvitesAsync(workspace.WorkspaceId);
         await _workspaceQuery.InvalidateWorkspacesAsync(userId);
+        // The lists of those who remain have the member count.
+        await _workspaceQuery.InvalidateWorkspaceListsForMembersAsync(workspace.WorkspaceId);
         await _workspaceQuery.InvalidateCanViewUserInfoAsync(userId);
         await _workspaceQuery.InvalidateCanViewUserInfoAsync(workspace.OwnerId);
         await _realtime.NotifyAsync(workspace.WorkspaceId, WorkspaceRealtimeTopic.Access, SignalRConnectionIdToExclude);

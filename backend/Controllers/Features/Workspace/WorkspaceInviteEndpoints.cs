@@ -66,7 +66,8 @@ public class WorkspaceInviteEndpoints : WorkspaceScopedController
     {
         await _workspaceQuery.InvalidateWorkspaceAccessAsync(workspaceId);
         await _workspaceQuery.InvalidateWorkspaceInvitesAsync(workspaceId);
-        await _workspaceQuery.InvalidateWorkspacesAsync(joinerUserId);
+        // Every member's list has the member count, and the joiner is one of them now.
+        await _workspaceQuery.InvalidateWorkspaceListsForMembersAsync(workspaceId);
         await _workspaceQuery.InvalidateCanViewUserInfoAsync(joinerUserId);
         await _workspaceQuery.InvalidateCanViewUserInfoAsync(ownerUserId);
     }

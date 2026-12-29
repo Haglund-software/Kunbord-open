@@ -8,6 +8,7 @@ import {
 	fireEvent,
 	render,
 	screen,
+	waitFor,
 	within,
 } from "@testing-library/react";
 import { createStore, Provider as JotaiProvider } from "jotai";
@@ -77,6 +78,8 @@ beforeAll(() => {
 		removeListener: () => {},
 		dispatchEvent: () => false,
 	});
+	// Nor CSS.escape, which a dragged card is looked up with. Test ids need none.
+	window.CSS ??= { escape: (id: string) => id } as typeof CSS;
 });
 
 beforeEach(() => {
@@ -317,5 +320,29 @@ describe("KanbanBoard", () => {
 		expect(store.get(selectedItemIdsAtom)).toEqual(
 			new Set(["todo-0", "todo-1"]),
 		);
+	});
+
+	// jsdom runs no transitions, like a page where something turned them off.
+	it("puts a dropped card back in the list without a transition to end it", async () => {
+		const { todo } = renderBoard();
+		const card = todo.querySelectorAll("li")[0];
+		const inTheAir = () =>
+			[...document.querySelectorAll("li")].filter(
+				(li) => li.style.position === "fixed",
+			);
+
+		fireEvent.mouseDown(card, { button: 0, clientX: 10, clientY: 10 });
+		fireEvent.mouseMove(window, { clientX: 20, clientY: 20 });
+		fireEvent.mouseMove(window, { clientX: 30, clientY: 30 });
+		await waitFor(() => expect(inTheAir()).toHaveLength(1));
+		// The library moves the card in an animation frame.
+		await waitFor(() =>
+			expect(inTheAir()[0].style.transform).toContain("translate"),
+		);
+		fireEvent.mouseUp(window, { clientX: 30, clientY: 30 });
+		expect(inTheAir()).toHaveLength(1);
+
+		await waitFor(() => expect(inTheAir()).toHaveLength(0));
+		expect(cards(todo)).toEqual(["Apples", "Pears"]);
 	});
 });

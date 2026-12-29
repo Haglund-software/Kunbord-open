@@ -5,6 +5,7 @@ import type {
 	DraggableStateSnapshot,
 } from "@hello-pangea/dnd";
 import type { CSSProperties, PointerEvent, ReactNode, Ref } from "react";
+import { useDropFinish } from "@/lib/hooks/useDropFinish";
 import type { CardDensity } from "@/lib/types/workspaceSettings";
 import { CARD_DENSITY_STYLES, restingCardBg } from "./cardStyles";
 
@@ -46,6 +47,7 @@ export function KanbanCardFrame({
 	onPointerDown,
 	children,
 }: KanbanCardFrameProps) {
+	useDropFinish(provided, snapshot);
 	const density = CARD_DENSITY_STYLES[cardDensity];
 	const { isDragging, isDropAnimating, dropAnimation } = snapshot;
 	// Lifted while dragged, and settling back in the drop's own time.

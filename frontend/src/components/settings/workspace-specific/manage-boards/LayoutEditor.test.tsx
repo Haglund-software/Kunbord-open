@@ -99,7 +99,10 @@ afterEach(() => {
 	localStorage.clear();
 });
 
-function renderEditor(access: Workspace["access"] = "owner") {
+function renderEditor(
+	access: Workspace["access"] = "owner",
+	boards: Array<BoardSummary> = [todo],
+) {
 	const queryClient = new QueryClient({
 		defaultOptions: {
 			queries: { staleTime: Number.POSITIVE_INFINITY, retry: false },
@@ -108,7 +111,7 @@ function renderEditor(access: Workspace["access"] = "owner") {
 	const workspace: Workspace = {
 		id: WORKSPACE,
 		name: "Team",
-		boardCount: 1,
+		boardCount: boards.length,
 		createdAt: "",
 		updatedAt: "",
 		numberOfMembers: 1,
@@ -130,7 +133,7 @@ function renderEditor(access: Workspace["access"] = "owner") {
 			<QueryClientProvider client={queryClient}>
 				<JotaiProvider store={store}>
 					<LayoutEditor
-						boards={[todo]}
+						boards={boards}
 						boardsReadOnly={access !== "owner"}
 						savingBoardId={null}
 						onMove={() => {}}
@@ -223,5 +226,25 @@ describe("the user's own view in Manage boards", () => {
 		await click(controls.itemCount);
 		expect(requests[0].change).toEqual({ showItemCount: false });
 		expect(updateWorkspacePreferences).not.toHaveBeenCalled();
+	});
+});
+
+describe("the preview in Manage boards", () => {
+	// jsdom runs no transitions, like a page where something turned them off.
+	it("puts a dropped board back in its row without a transition to end it", async () => {
+		const done = { ...todo, id: "done", name: "Done", previousBoard: "todo" };
+		renderEditor("owner", [todo, done]);
+		const board = screen.getByRole("button", {
+			name: en.settings.board.layout.reorderBoard("To do"),
+		});
+
+		fireEvent.mouseDown(board, { button: 0, clientX: 10, clientY: 10 });
+		fireEvent.mouseMove(window, { clientX: 20, clientY: 20 });
+		fireEvent.mouseMove(window, { clientX: 30, clientY: 30 });
+		await waitFor(() => expect(board.style.transform).toContain("translate"));
+		fireEvent.mouseUp(window, { clientX: 30, clientY: 30 });
+		expect(board.style.position).toBe("fixed");
+
+		await waitFor(() => expect(board.style.position).not.toBe("fixed"));
 	});
 });

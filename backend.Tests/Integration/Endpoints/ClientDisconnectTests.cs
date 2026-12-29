@@ -16,6 +16,8 @@ namespace backend.Tests.Integration.Endpoints;
 [Trait("Category", "Integration")]
 public class ClientDisconnectTests(PostgresIntegrationFixture fixture)
 {
+    private static readonly Guid GrayColorId = Guid.Parse("019e44cf-98c1-786e-bec3-891b90db4a60");
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -165,6 +167,34 @@ public class ClientDisconnectTests(PostgresIntegrationFixture fixture)
             var now = await BoardsAsync(member, id);
             return (now["A"].ItemCount, now["B"].ItemCount);
         }
+    }
+
+    [Fact]
+    public async Task ChangesToYourOwnProfile_AreSeen_WhenYouLeaveRightAfterThem()
+    {
+        var (ownerId, owner) = NewUser("owner");
+        var (memberId, member) = NewUser("member");
+        using var _ = owner;
+        using var __ = member;
+        var id = await CreateSharedWorkspaceAsync(owner, memberId);
+        var name = $"n{Guid.NewGuid():N}"[..20];
+
+        // With a color, because that is looked up as well when the profile is saved.
+        await ChangeAsync(owner, HttpMethod.Put, "/api/user/info",
+            new PutUserInfoRequest { Username = name, AvatarColorId = GrayColorId },
+            seenAs: (name, name, name), async () => (
+                (await JsonAsync(await member.GetAsync($"/api/user/info?userId={ownerId}", Ct)))
+                    .GetProperty("username").GetString()!,
+                await NameInAsync($"/api/workspaceaccess?workspaceId={id}", "userId"),
+                await NameInAsync("/api/user/all", "id")));
+        await ChangeAsync(owner, HttpMethod.Patch, "/api/userpreferences",
+            new PatchUserPreferencesRequest { AnimationsEnabled = false }, seenAs: false, async () =>
+                (await JsonAsync(await owner.GetAsync("/api/userpreferences", Ct)))
+                .GetProperty("animationsEnabled").GetBoolean());
+
+        async Task<string> NameInAsync(string list, string idProperty) =>
+            (await JsonAsync(await member.GetAsync(list, Ct))).EnumerateArray()
+            .Single(row => row.GetProperty(idProperty).GetGuid() == ownerId).GetProperty("username").GetString()!;
     }
 
     private async Task<Guid> CreateSharedWorkspaceAsync(HttpClient owner, Guid memberId)

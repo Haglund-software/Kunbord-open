@@ -48,11 +48,12 @@ public sealed class UserQuery(
     {
         var dto = await _db.UpdateUserPreferencesAsync(ownerId, locale, theme, animationsEnabled, ct);
 
+        // Not tied to the request: the client going away must not leave the old preferences cached.
         await cache.SetAsync(
             UserPreferencesKey(ownerId),
             dto,
             options => options.SetDuration(UserPreferencesTtl),
-            token: ct);
+            token: CancellationToken.None);
         return dto;
     }
 
@@ -78,8 +79,9 @@ public sealed class UserQuery(
     {
         var dto = await _db.UpdateUserInfoAsync(userId, username, avatarColorId, ct);
 
-        await InvalidateUserInfoAsync(userId, ct);
-        await workspaceQuery.InvalidateWorkspaceAccessForUserAsync(userId, ct);
+        // Not tied to the request: the client going away must not leave the old profile cached.
+        await InvalidateUserInfoAsync(userId, CancellationToken.None);
+        await workspaceQuery.InvalidateWorkspaceAccessForUserAsync(userId, CancellationToken.None);
 
         return dto;
     }
@@ -202,7 +204,7 @@ public sealed class UserQuery(
 
             try
             {
-                await context.SaveChangesAsync(ct);
+                await context.SaveChangesAsync(CancellationToken.None);
             }
             catch (DbUpdateException ex) when (inserted)
             {
@@ -219,7 +221,7 @@ public sealed class UserQuery(
 
                 try
                 {
-                    await context.SaveChangesAsync(ct);
+                    await context.SaveChangesAsync(CancellationToken.None);
                 }
                 catch (DbUpdateException retryEx)
                 {
@@ -299,11 +301,12 @@ public sealed class UserQuery(
             // back. A lost race surfaces as a DbUpdateConcurrencyException (save_failed).
             user.ConcurrencyStamp = Guid.NewGuid().ToString();
 
-            await context.SaveChangesAsync(ct);
-
+            // Read before the save, so nothing can fail between it and evicting the old profile.
             var avatarColor = avatarColorId is Guid colorId
                 ? await context.Colors.AsNoTracking().FirstOrDefaultAsync(c => c.Id == colorId, ct)
                 : null;
+
+            await context.SaveChangesAsync(CancellationToken.None);
             return ToUserInfoDto(user.Id, username, avatarColor);
         }
 

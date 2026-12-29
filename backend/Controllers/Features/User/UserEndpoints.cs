@@ -146,8 +146,9 @@ public class UserEndpoints(
             if (result is null)
                 return NotFound(new { error = "User not found.", code = "not_found" });
 
-            await workspaceQuery.InvalidateCanViewUserInfoAsync(userId, ct);
-            var workspaceIds = await workspaceQuery.GetAccessibleWorkspaceIdsAsync(userId, ct);
+            // Not tied to the request: the profile is saved, so the others are told also when the client is gone.
+            await workspaceQuery.InvalidateCanViewUserInfoAsync(userId, CancellationToken.None);
+            var workspaceIds = await workspaceQuery.GetAccessibleWorkspaceIdsAsync(userId, CancellationToken.None);
             await realtime.NotifyUserProfileChangedAsync(userId, workspaceIds, SignalRConnectionIdToExclude);
 
             return Ok(result);

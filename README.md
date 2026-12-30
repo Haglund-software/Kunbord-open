@@ -21,6 +21,10 @@
 
 </div>
 
+Kunbord is an open-source, self-hosted kanban board for teams and individuals. Keep a workspace private, or share it and
+invite your team. Your content is encrypted before it reaches the database. If you want AI, connect a model through Neon
+AI Gateway and draft several items at once.
+
 ## Features
 
 - **Encrypted at rest:** workspace content, usernames and email addresses are encrypted before they reach the database.
@@ -29,8 +33,9 @@
 - **Live updates:** changes show up for everyone right away, and you're notified when an item is assigned to you.
 - **Organised work:** drag and drop, priorities, categories, assignees and an archive.
 - **Activity log:** admins can see who changed what, for as long as the owner chooses to keep it.
-- **Optional AI suggestions:** for names, descriptions and categories. Off until you
-  [connect a model](https://www.kunbord.com/en/docs/self-hosting/quick-start#connect-an-ai-model).
+- **Optional AI:** suggests names, descriptions and categories, and drafts several items at once. Off until you
+  [connect a model](https://www.kunbord.com/en/docs/self-hosting/quick-start#connect-an-ai-model). Prompts are then sent
+  to Neon and the model's provider, outside Kunbord's encryption.
 - **Made to fit:** light and dark mode, in English and Norwegian.
 
 ## Quick start

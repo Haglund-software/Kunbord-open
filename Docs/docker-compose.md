@@ -38,6 +38,10 @@ Either way, edit `.env` and fill in:
   API.
 - **Environment** — leave `ASPNETCORE_ENVIRONMENT` on `Production`. `Development` is for working on Kunbord itself: it
   writes password reset links and database values to the log.
+- **Sign-up** (optional) — `AUTH_REGISTRATION`, who can create an account: `InviteOnly` (default) needs a workspace
+  invite link, `Open` lets in anyone who can reach Kunbord, and `Closed` lets in no one new, not even with an invite
+  link. People who already have an account can still use invite links to join workspaces. The first account can always
+  be created, and becomes the Owner.
 - **Email** (optional) — `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` and `SMTP_SECURITY`.
   Or `RESEND_API_KEY` and `EMAIL_FROM` to send through [Resend](https://resend.com). Without either, accounts work
   unconfirmed and nobody can reset a forgotten password.

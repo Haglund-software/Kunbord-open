@@ -4,6 +4,8 @@ import type {
 	DroppableStateSnapshot,
 } from "@hello-pangea/dnd";
 import { useBoard } from "@/lib/hooks/boardsStore";
+import { useBoardSettings } from "../BoardSettings";
+import { LIST_DENSITY_OUTSETS } from "../card/cardStyles";
 import { useIsItemDragActive } from "../state/itemDrag";
 import type { BoardFocusControl } from "../useBoardFocus";
 import { ColumnHeader } from "./ColumnHeader";
@@ -27,6 +29,7 @@ export function KanbanColumn({
 }: KanbanColumnProps) {
 	const boardColor = useBoard(boardId)?.boardColor.hexCode ?? "";
 	const isDragActive = useIsItemDragActive();
+	const { cardDensity } = useBoardSettings();
 
 	return (
 		<Box
@@ -41,7 +44,13 @@ export function KanbanColumn({
 		>
 			<ColumnHeader boardId={boardId} boardColor={boardColor} />
 			<ColumnToolbar boardId={boardId} boardColor={boardColor} focus={focus} />
-			<ColumnItems boardId={boardId} provided={provided} snapshot={snapshot} />
+			<Box {...LIST_DENSITY_OUTSETS[cardDensity]}>
+				<ColumnItems
+					boardId={boardId}
+					provided={provided}
+					snapshot={snapshot}
+				/>
+			</Box>
 		</Box>
 	);
 }

@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { useBoardIds, useBoardItemsStatus } from "@/lib/hooks/boardsStore";
 import { useBoardSettings } from "./BoardSettings";
 import { BoardSplitterRow } from "./BoardSplitterRow";
+import { BOARD_DRAG_SENSORS } from "./boardDragSensors";
 import { AUTO_MAX_BOARDS_PER_ROW, arrangeBoards } from "./boardLayout";
 import { KanbanCardPreview } from "./card/KanbanCardPreview";
 import { KanbanColumn } from "./column/KanbanColumn";
@@ -86,7 +87,12 @@ function BoardRowsFrame({
 		// overflow-x also makes this box a vertical scroll container, so a
 		// sticky grip would stick to the box, not the screen: it sits at the
 		// top instead.
-		<Box w="full" overflowX="auto" data-item-drag={itemDragAttr}>
+		<Box
+			w="full"
+			overflowX="auto"
+			data-item-drag={itemDragAttr}
+			data-board-scroller=""
+		>
 			{children}
 		</Box>
 	) : (

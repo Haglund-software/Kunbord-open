@@ -5,16 +5,33 @@ import { CardDensity } from "@/lib/types/workspaceSettings";
 
 /** A card's margins and padding. */
 export const CARD_DENSITY_STYLES = {
-	[CardDensity.Compact]: { mb: "1px", mt: 0, p: 2 },
+	[CardDensity.Compact]: { mb: "1px", mt: 0, p: "0.5rem 0.25rem" },
 	[CardDensity.Default]: { mb: 0.5, mt: 0, p: 3 },
 	[CardDensity.Comfortable]: { mb: 0.5, mt: 0, p: 4 },
 };
 
 /** The list around a board's cards. */
 export const LIST_DENSITY_STYLES = {
-	[CardDensity.Compact]: { p: 0, me: -2, ms: -2 },
-	[CardDensity.Default]: { p: 0.5, me: -1, ms: -1 },
-	[CardDensity.Comfortable]: { p: 2, me: 0, ms: 0 },
+	[CardDensity.Compact]: { p: 0 },
+	[CardDensity.Default]: { p: 0.5 },
+	[CardDensity.Comfortable]: { p: 2 },
+};
+
+/**
+ * How far that list reaches into the column's padding (KanbanColumn).
+ *
+ * For a box around the list, never the list itself: @hello-pangea/dnd takes a
+ * list's margin box as the area its cards are visible in. With a negative margin
+ * the cards stick out of it, and the arrow keys can't move a card to a board that
+ * has any.
+ *
+ * No further than that padding, or the lists of two boards overlap. Where boards
+ * scroll sideways, a card let go near the edge then lands on the board past it.
+ */
+export const LIST_DENSITY_OUTSETS = {
+	[CardDensity.Compact]: { mx: -1 },
+	[CardDensity.Default]: { mx: -1 },
+	[CardDensity.Comfortable]: { mx: 0 },
 };
 
 /** A card's background while it isn't dragged or hovered. */

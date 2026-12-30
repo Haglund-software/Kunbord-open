@@ -1,5 +1,4 @@
 using System.ComponentModel.DataAnnotations;
-using System.Data;
 using System.Text.Json.Serialization;
 using backend.Authorization;
 using backend.Constants;
@@ -32,6 +31,7 @@ public class WorkspaceEndpoints : WorkspaceScopedController
     private readonly IWorkspacePublicityService _publicity;
     private readonly IWorkspaceActivityLog _activityLog;
     private readonly IInstanceAuthorizer _instance;
+    private readonly ILogger<WorkspaceEndpoints> _logger;
 
     public WorkspaceEndpoints(
         DataContext context,
@@ -44,6 +44,7 @@ public class WorkspaceEndpoints : WorkspaceScopedController
         IWorkspacePublicityService publicity,
         IWorkspaceActivityLog activityLog,
         IInstanceAuthorizer instance,
+        ILogger<WorkspaceEndpoints> logger,
         IWorkspaceAuthorizer workspaceAuthorizer)
         : base(workspaceAuthorizer)
     {
@@ -57,6 +58,7 @@ public class WorkspaceEndpoints : WorkspaceScopedController
         _publicity = publicity;
         _activityLog = activityLog;
         _instance = instance;
+        _logger = logger;
     }
 
     /// <summary>
@@ -104,61 +106,56 @@ public class WorkspaceEndpoints : WorkspaceScopedController
             return Forbidden("You do not have permission to create workspaces on this Kunbord.", CreationNotAllowedCode);
 
         var trimmed = request.Name.Trim();
+        var publicity = request.Publicity ?? WorkspacePublicity.Private;
+        if (!Enum.IsDefined(publicity))
+            return BadRequest(new { error = "Workspace publicity is invalid." });
 
-        await using var transaction = await _context.Database.BeginTransactionAsync(
-            IsolationLevel.Serializable, ct);
+        TxOutcome<Workspace>? outcome;
         try
         {
-            // Duplicate name check, in memory because names are encrypted. Inside the transaction, so two
-            // concurrent creates cannot both pass it.
-            var existingWorkspaces = await _context.Workspaces
-                .AsNoTracking()
-                .Where(w => w.OwnerId == userId)
-                .Select(w => new { w.Name, w.DataKey })
-                .ToListAsync(ct);
-
-            var isDuplicate = existingWorkspaces.Any(w => _crypto.Decrypt(w.Name, w.DataKey) == trimmed);
-            if (isDuplicate)
+            // Two creates at once collide on the name check; the helper retries the loser.
+            outcome = await SerializableTransaction.RunAsync(_context, _logger, "Create workspace", async () =>
             {
-                await transaction.RollbackAsync(ct);
-                return Conflict(new { error = "A workspace with this name already exists." });
-            }
+                // Duplicate name check, in memory because names are encrypted. Inside the transaction, so two
+                // concurrent creates cannot both pass it.
+                var existingWorkspaces = await _context.Workspaces
+                    .AsNoTracking()
+                    .Where(w => w.OwnerId == userId)
+                    .Select(w => new { w.Name, w.DataKey })
+                    .ToListAsync(ct);
 
-            var requestedPublicity = request.Publicity ?? WorkspacePublicity.Private;
-            if (!Enum.IsDefined(requestedPublicity))
-            {
-                await transaction.RollbackAsync(ct);
-                return BadRequest(new { error = "Workspace publicity is invalid." });
-            }
+                if (existingWorkspaces.Any(w => _crypto.Decrypt(w.Name, w.DataKey) == trimmed))
+                    return TxOutcome<Workspace>.Fail(
+                        Conflict(new { error = "A workspace with this name already exists." }));
 
-            var workspace = WorkspaceFactory.Create(_crypto, userId, trimmed, requestedPublicity);
-            _context.Workspaces.Add(workspace);
-            await _context.SaveChangesAsync(ct);
-            // Not tied to the request from here on: the client going away must not leave the old list cached.
-            await transaction.CommitAsync(CancellationToken.None);
-            await _workspaceQuery.InvalidateWorkspacesAsync(userId, CancellationToken.None);
-            await _workspaceQuery.InvalidateCanViewUserInfoAsync(userId, CancellationToken.None);
-            return Created((string?)null, new WorkspaceDto
-            {
-                Id = workspace.Id,
-                Name = trimmed,
-                Publicity = workspace.Publicity,
-                Access = WorkspacePermission.Owner,
-                BoardCount = 0,
-                CreatedAt = workspace.CreatedAt,
-                UpdatedAt = workspace.UpdatedAt,
-            });
-        }
-        catch (Exception ex) when (PostgresConcurrency.IsSerializationFailure(ex))
-        {
-            await transaction.RollbackAsync(ct);
-            return Conflict(new { error = "Workspace was modified concurrently. Please retry." });
+                var newWorkspace = WorkspaceFactory.Create(_crypto, userId, trimmed, publicity);
+                _context.Workspaces.Add(newWorkspace);
+                await _context.SaveChangesAsync(ct);
+                return TxOutcome<Workspace>.Ok(newWorkspace);
+            }, ct);
         }
         catch (DbUpdateException ex)
         {
-            await transaction.RollbackAsync(ct);
             return BadRequest(new { error = "Failed to create workspace: " + ex.InnerException?.Message });
         }
+
+        if (outcome is null) return ConcurrentUpdate;
+        if (outcome.Failure is not null) return outcome.Failure;
+        var workspace = outcome.Value!;
+
+        // Not tied to the request: the client going away must not leave the old list cached.
+        await _workspaceQuery.InvalidateWorkspacesAsync(userId, CancellationToken.None);
+        await _workspaceQuery.InvalidateCanViewUserInfoAsync(userId, CancellationToken.None);
+        return Created((string?)null, new WorkspaceDto
+        {
+            Id = workspace.Id,
+            Name = trimmed,
+            Publicity = workspace.Publicity,
+            Access = WorkspacePermission.Owner,
+            BoardCount = 0,
+            CreatedAt = workspace.CreatedAt,
+            UpdatedAt = workspace.UpdatedAt,
+        });
     }
 
     /// <summary>
@@ -268,54 +265,49 @@ public class WorkspaceEndpoints : WorkspaceScopedController
             .FirstOrDefaultAsync(ct);
 
         if (target == null) return NotFound(new { error = "Workspace not found." });
-        var currentName = _crypto.Decrypt(target.Name, target.DataKey);
-        if (currentName == trimmed) return null;
+        if (_crypto.Decrypt(target.Name, target.DataKey) == trimmed) return null;
 
         await _activityLog.PrimeAsync(actor, ct);
 
         // Serializable only on the path that actually writes, so the uniqueness check can't race.
-        await using var transaction = await _context.Database.BeginTransactionAsync(
-            IsolationLevel.Serializable, ct);
-        try
+        var outcome = await SerializableTransaction.RunAsync(_context, _logger, "Rename workspace", async () =>
         {
-            var others = await _context.Workspaces
+            var owned = await _context.Workspaces
                 .AsNoTracking()
-                .Where(w => w.OwnerId == userId && w.Id != id)
-                .Select(w => new { w.Name, w.DataKey })
+                .Where(w => w.OwnerId == userId)
+                .Select(w => new { w.Id, w.Name, w.DataKey })
                 .ToListAsync(ct);
 
-            if (others.Any(o => _crypto.Decrypt(o.Name, o.DataKey) == trimmed))
-            {
-                await transaction.RollbackAsync(ct);
-                return Conflict(new { error = "A workspace with this name already exists." });
-            }
+            // Read again: on a retry, the request it lost to may have renamed or deleted this workspace.
+            var workspace = owned.FirstOrDefault(w => w.Id == id);
+            if (workspace is null)
+                return TxOutcome<bool>.Fail(NotFound(new { error = "Workspace not found." }));
 
-            var encryptedName = _crypto.Encrypt(trimmed, target.DataKey);
+            if (owned.Any(w => w.Id != id && _crypto.Decrypt(w.Name, w.DataKey) == trimmed))
+                return TxOutcome<bool>.Fail(Conflict(new { error = "A workspace with this name already exists." }));
+
+            var previousName = _crypto.Decrypt(workspace.Name, workspace.DataKey);
+            if (previousName == trimmed)
+                return TxOutcome<bool>.Ok(false);
+
+            var encryptedName = _crypto.Encrypt(trimmed, workspace.DataKey);
             var now = DateTime.UtcNow;
-            var affected = await _context.Workspaces
-                .Where(w => w.Id == id && w.OwnerId == userId)
+            await _context.Workspaces
+                .Where(w => w.Id == id)
                 .ExecuteUpdateAsync(s => s
                     .SetProperty(w => w.Name, encryptedName)
                     .SetProperty(w => w.UpdatedAt, now), ct);
 
-            if (affected == 0)
-            {
-                await transaction.RollbackAsync(ct);
-                return NotFound(new { error = "Workspace not found." });
-            }
-
             await _activityLog.RecordAsync(
                 actor, WorkspaceLogAction.WorkspaceUpdated, WorkspaceLogEntityType.Workspace, id,
-                new WorkspaceUpdatedLogPayload(new WorkspaceChangesLogPayload(Name: [currentName, trimmed])), ct);
+                new WorkspaceUpdatedLogPayload(new WorkspaceChangesLogPayload(Name: [previousName, trimmed])), ct);
             await _context.SaveChangesAsync(ct);
+            return TxOutcome<bool>.Ok(true);
+        }, ct);
 
-            await transaction.CommitAsync(CancellationToken.None);
-        }
-        catch (Exception ex) when (PostgresConcurrency.IsSerializationFailure(ex))
-        {
-            await transaction.RollbackAsync(ct);
-            return Conflict(new { error = "Workspace was modified concurrently. Please retry." });
-        }
+        if (outcome is null) return ConcurrentUpdate;
+        if (outcome.Failure is not null) return outcome.Failure;
+        if (!outcome.Value) return null;
 
         // Not tied to the request: the client going away must not leave the old name cached.
         await _workspaceQuery.InvalidateWorkspaceListsForMembersAsync(id, CancellationToken.None);
@@ -471,10 +463,10 @@ public class WorkspaceEndpoints : WorkspaceScopedController
 
             return NoContent();
         }
-        catch (DbUpdateException)
+        catch (Exception ex) when (PostgresConcurrency.IsSerializationFailure(ex))
         {
-            await transaction.RollbackAsync(ct);
-            return StatusCode(500, new { error = "Failed to delete workspace." });
+            // Only a deadlock (40P01) can occur at this isolation level.
+            return ConcurrentUpdate;
         }
     }
 }

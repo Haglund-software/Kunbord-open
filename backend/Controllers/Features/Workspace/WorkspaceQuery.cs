@@ -1,5 +1,4 @@
 using backend.Constants;
-using System.Data;
 using backend.Authorization;
 using backend.Data;
 using backend.Models;
@@ -396,48 +395,26 @@ public sealed class WorkspaceQuery(
 
         public async Task<EnsureDefaultWorkspaceResult> EnsureDefaultUserWorkspaceAsync(Guid userId, CancellationToken ct)
         {
-            await using var transaction = await context.Database.BeginTransactionAsync(
-                IsolationLevel.Serializable, ct);
             try
             {
-                if (await context.Workspaces.AnyAsync(w => w.OwnerId == userId, ct))
+                // Two first loads at once collide; the helper retries the loser, which then finds the other's workspace.
+                var outcome = await SerializableTransaction.RunAsync(context, logger, "Create default workspace", async () =>
                 {
-                    await transaction.CommitAsync(CancellationToken.None);
-                    return EnsureDefaultWorkspaceResult.AlreadyExisted;
-                }
+                    if (await context.Workspaces.AnyAsync(w => w.OwnerId == userId, ct))
+                        return TxOutcome<EnsureDefaultWorkspaceResult>.Ok(EnsureDefaultWorkspaceResult.AlreadyExisted);
 
-                // The name must match boardTemplates.setup.defaultWorkspaceName in the frontend english.ts.
-                context.Workspaces.Add(WorkspaceFactory.Create(crypto, userId, "Standard Workspace"));
-                await context.SaveChangesAsync(ct);
-                await transaction.CommitAsync(CancellationToken.None);
-                return EnsureDefaultWorkspaceResult.Created;
+                    // The name must match boardTemplates.setup.defaultWorkspaceName in the frontend english.ts.
+                    context.Workspaces.Add(WorkspaceFactory.Create(crypto, userId, "Standard Workspace"));
+                    await context.SaveChangesAsync(ct);
+                    return TxOutcome<EnsureDefaultWorkspaceResult>.Ok(EnsureDefaultWorkspaceResult.Created);
+                }, ct);
+                return outcome?.Value ?? EnsureDefaultWorkspaceResult.Failed;
             }
-            catch (Exception ex) when (PostgresConcurrency.IsSerializationFailure(ex) || ex is DbUpdateException)
+            catch (DbUpdateException ex)
             {
-                await transaction.RollbackAsync(ct);
-                if (await UserHasWorkspaceAsync(userId, ct))
-                    return EnsureDefaultWorkspaceResult.AlreadyExisted;
-
-                if (ex is DbUpdateException dbEx)
-                {
-                    logger.LogWarning(dbEx, "EnsureDefaultUserWorkspace failed for {UserId}", userId);
-                }
-                else
-                {
-                    logger.LogWarning(ex, "EnsureDefaultUserWorkspace serialization conflict for {UserId}", userId);
-                }
-
+                logger.LogWarning(ex, "EnsureDefaultUserWorkspace failed for {UserId}", userId);
                 return EnsureDefaultWorkspaceResult.Failed;
             }
-            catch (Exception ex)
-            {
-                await transaction.RollbackAsync(ct);
-                logger.LogError(ex, "EnsureDefaultUserWorkspace unexpected error for {UserId}", userId);
-                throw;
-            }
         }
-
-        private async Task<bool> UserHasWorkspaceAsync(Guid userId, CancellationToken ct) =>
-            await context.Workspaces.AnyAsync(w => w.OwnerId == userId, ct);
     }
 }

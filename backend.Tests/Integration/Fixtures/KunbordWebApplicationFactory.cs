@@ -104,7 +104,8 @@ public class KunbordWebApplicationFactory : WebApplicationFactory<Program>
             services.ConfigureDbContext<DataContext>(options => options.EnableThreadSafetyChecks(false));
             services.AddHttpContextAccessor();
             services.ConfigureDbContext<DataContext>((provider, options) => options.AddInterceptors(
-                new DisconnectAfterCommit(provider.GetRequiredService<IHttpContextAccessor>())));
+                new DisconnectAfterCommit(provider.GetRequiredService<IHttpContextAccessor>()),
+                new CommitTogether(provider.GetRequiredService<IHttpContextAccessor>())));
         });
     }
 

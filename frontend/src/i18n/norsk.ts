@@ -1035,6 +1035,10 @@ export const no: ITranslations = {
 				n === 1 ? "1 element arkivert" : `${n} elementer arkivert`,
 			itemsUpdated: (n: number) =>
 				n === 1 ? "1 element oppdatert" : `${n} elementer oppdatert`,
+			moveFailed: (n: number) =>
+				n === 1
+					? "Kunne ikke flytte elementet"
+					: `Kunne ikke flytte ${n} elementer`,
 			cancel: "Avbryt",
 		},
 		new: {

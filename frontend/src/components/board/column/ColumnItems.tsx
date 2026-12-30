@@ -73,7 +73,6 @@ export function ColumnItems({ boardId, provided, snapshot }: ColumnItemsProps) {
 			{visibleItems.map((item, index) => (
 				<KanbanCard
 					key={item.id}
-					boardId={boardId}
 					item={item}
 					index={index}
 					color={boardColor}

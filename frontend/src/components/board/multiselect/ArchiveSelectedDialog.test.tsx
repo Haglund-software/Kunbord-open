@@ -20,7 +20,7 @@ import {
 	archiveSelectedOpenAtom,
 	multiselectHostReadyAtom,
 	multiselectModeAtom,
-	setBoardSelectionAtom,
+	setItemsSelectedAtom,
 } from "@/utils/jotai/Multiselect";
 import { cacheBoards, makeBoard } from "../state/testBoards";
 import { ArchiveSelectedDialog } from "./ArchiveSelectedDialog";
@@ -52,7 +52,7 @@ beforeEach(() => {
 	store = createStore();
 	store.set(SelectedWorkspaceIdAtom, WORKSPACE);
 	store.set(multiselectModeAtom, true);
-	store.set(setBoardSelectionAtom, "todo", [...selected], true);
+	store.set(setItemsSelectedAtom, [...selected], true);
 	stop = mirrorBoardsCache(queryClient, store, WORKSPACE);
 });
 
@@ -86,7 +86,7 @@ describe("ArchiveSelectedDialog", () => {
 
 	it("stays closed without a selection, and ends with multiselect", async () => {
 		const { view } = await openDialog();
-		act(() => store.set(setBoardSelectionAtom, "todo", [...selected], false));
+		act(() => store.set(setItemsSelectedAtom, [...selected], false));
 		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
 		act(() => store.set(multiselectModeAtom, false));

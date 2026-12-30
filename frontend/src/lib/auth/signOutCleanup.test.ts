@@ -50,7 +50,7 @@ function signedInState() {
 	store.set(appViewSelectorAtom, "archive");
 	store.set(boardViewModeAtom, "table");
 	store.set(multiselectModeAtom, true);
-	store.set(toggleItemSelectionAtom, "board-1", "item-1");
+	store.set(toggleItemSelectionAtom, "item-1");
 	store.set(WorkspaceAccessAtom, [{} as WorkspaceAccess]);
 	localStorage.setItem(LAST_SETTINGS_TAB_KEY, "account");
 

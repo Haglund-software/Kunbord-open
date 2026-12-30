@@ -1037,6 +1037,8 @@ export const en: ITranslations = {
 				n === 1 ? "1 item archived" : `${n} items archived`,
 			itemsUpdated: (n: number) =>
 				n === 1 ? "1 item updated" : `${n} items updated`,
+			moveFailed: (n: number) =>
+				n === 1 ? "Failed to move item" : `Failed to move ${n} items`,
 			cancel: "Cancel",
 		},
 		new: {

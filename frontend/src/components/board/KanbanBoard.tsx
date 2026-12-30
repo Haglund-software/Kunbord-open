@@ -27,7 +27,7 @@ export function KanbanBoard() {
 	// (BoardDroppable).
 	const boardIds = useBoardIds() ?? NO_BOARDS;
 	const { columnLayout, wrapColumns } = useBoardSettings();
-	const { onDragStart, onDragEnd } = useItemDragHandlers();
+	const dragHandlers = useItemDragHandlers();
 
 	// The /_app route is client-only, so read the breakpoint on the first render.
 	const breakpointCap =
@@ -46,7 +46,7 @@ export function KanbanBoard() {
 	});
 
 	return (
-		<DragDropContext onDragStart={onDragStart} onDragEnd={onDragEnd}>
+		<DragDropContext {...dragHandlers}>
 			<BoardRowsFrame scrolls={arrangement.kind === "scroll"}>
 				{arrangement.rows.map((row) => (
 					<BoardSplitterRow
@@ -117,7 +117,7 @@ function BoardDroppable({
 			droppableId={boardId}
 			// Not before its items are here: there is no telling where among them
 			// the card would land.
-			isDropDisabled={interaction !== "drag" || !itemsLoaded}
+			isDropDisabled={interaction === "static" || !itemsLoaded}
 			// The dragged card is a separate preview, so it can take the size of
 			// the board under the pointer (see useDragMorph). Not for touch: see
 			// useIsTouchGrab.

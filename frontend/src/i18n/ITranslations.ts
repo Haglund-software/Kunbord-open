@@ -1068,6 +1068,7 @@ export interface IItem {
 		archiveConfirm: (n: number) => string;
 		archivedCount: (n: number) => string;
 		itemsUpdated: (n: number) => string;
+		moveFailed: (n: number) => string;
 		cancel: string;
 	};
 	new: {

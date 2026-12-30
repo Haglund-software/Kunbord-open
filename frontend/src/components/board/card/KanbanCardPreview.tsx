@@ -6,6 +6,7 @@ import { useBoard } from "@/lib/hooks/boardsStore";
 import { useBoardSettings } from "../BoardSettings";
 import { KanbanCardContent } from "./KanbanCardContent";
 import { KanbanCardFrame } from "./KanbanCardFrame";
+import { useCardSelection } from "./useCardSelection";
 import { useDragMorph } from "./useDragMorph";
 
 interface KanbanCardPreviewProps {
@@ -29,6 +30,7 @@ export function KanbanCardPreview({
 	const board = useBoard(boardId);
 	const item = board?.items.find((i) => i.id === itemId);
 	const { cardDensity } = useBoardSettings();
+	const selection = useCardSelection(itemId);
 	// Resized to the board under the pointer.
 	const style = useDragMorph(provided, snapshot);
 	const color = board?.boardColor.hexCode ?? "";
@@ -44,7 +46,7 @@ export function KanbanCardPreview({
 			cursor="grab"
 		>
 			{item ? (
-				<KanbanCardContent item={item} color={color} selection={undefined} />
+				<KanbanCardContent item={item} color={color} selection={selection} />
 			) : null}
 		</KanbanCardFrame>
 	);

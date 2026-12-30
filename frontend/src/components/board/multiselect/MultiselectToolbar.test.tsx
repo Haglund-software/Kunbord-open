@@ -22,7 +22,7 @@ import { queryKeys } from "@/queries";
 import {
 	archiveSelectedOpenAtom,
 	multiselectModeAtom,
-	setBoardSelectionAtom,
+	setItemsSelectedAtom,
 } from "@/utils/jotai/Multiselect";
 import { cacheBoards, makeBoard } from "../state/testBoards";
 import { MultiselectToolbar } from "./MultiselectToolbar";
@@ -117,7 +117,7 @@ afterEach(() => {
 });
 
 const select = (...itemIds: Array<string>) =>
-	act(() => store.set(setBoardSelectionAtom, "todo", itemIds, true));
+	act(() => store.set(setItemsSelectedAtom, itemIds, true));
 
 const trigger = (name: string) =>
 	screen.getByRole<HTMLButtonElement>("combobox", { name });
@@ -184,9 +184,7 @@ describe("MultiselectToolbar", () => {
 		await pick(t.assignee.heading, t.assignee.unassigned);
 		expect(actions.bulkChangeAssignee).toHaveBeenCalledTimes(1);
 
-		act(() =>
-			store.set(setBoardSelectionAtom, "todo", ["todo-0", "todo-1"], false),
-		);
+		act(() => store.set(setItemsSelectedAtom, ["todo-0", "todo-1"], false));
 		select("todo-3");
 		await pick(t.assignee.heading, t.assignee.unassigned);
 		expect(actions.bulkChangeAssignee).toHaveBeenLastCalledWith(

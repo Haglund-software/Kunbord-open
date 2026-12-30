@@ -12,14 +12,14 @@ import type { ReactNode } from "react";
 import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getBoardItems, getBoardNames } from "@/api/boards";
-import { moveItem as sendMove } from "@/api/items";
+import { moveItems as sendMove } from "@/api/items";
 import { makeBoard, toHeaders } from "@/components/board/state/testBoards";
 import { BoardItemsQueries } from "@/lib/hooks/BoardItemsQueries";
 import { useBoardActions } from "@/lib/hooks/useBoardActions";
 import type { Board } from "@/lib/types/board";
 import type { Item } from "@/lib/types/item";
 import type { ItemMove } from "@/lib/utils/boardItems";
-import { insertItemAtHead, moveItem } from "@/lib/utils/boardItems";
+import { insertItemAtHead, moveItems } from "@/lib/utils/boardItems";
 import { SelectedWorkspaceIdAtom } from "@/lib/workspace/selectedWorkspace";
 import { boardNamesQuery, queryKeys, readBoards } from "@/queries";
 import {
@@ -32,7 +32,7 @@ vi.mock("@/api/boards", () => ({
 	getBoardItems: vi.fn(),
 	getBoardSummaries: vi.fn(async () => []),
 }));
-vi.mock("@/api/items", () => ({ moveItem: vi.fn() }));
+vi.mock("@/api/items", () => ({ moveItems: vi.fn() }));
 vi.mock("@/components/ui/common/toaster", () => ({
 	errorToast: vi.fn(),
 	successToast: vi.fn(),
@@ -40,12 +40,12 @@ vi.mock("@/components/ui/common/toaster", () => ({
 
 const WORKSPACE = "ws-1";
 const FIRST: ItemMove = {
-	itemId: "open-0",
+	itemIds: new Set(["open-0"]),
 	boardId: "done",
 	afterItemId: null,
 };
 const SECOND: ItemMove = {
-	itemId: "open-1",
+	itemIds: new Set(["open-1"]),
 	boardId: "done",
 	afterItemId: "open-0",
 };
@@ -103,7 +103,7 @@ const itemsOnServer = (boardId: string) =>
 	serverBoards.find((board) => board.id === boardId)?.items ?? [];
 
 const saveOnServer = (move: ItemMove) => {
-	serverBoards = moveItem(serverBoards, move);
+	serverBoards = moveItems(serverBoards, move);
 };
 
 const addTeammatesItem = () => {
@@ -147,7 +147,7 @@ async function renderBoards() {
 	vi.mocked(getBoardItems).mockClear();
 
 	const move = async (itemMove: ItemMove) => {
-		act(() => void result.current.moveItem(itemMove));
+		act(() => void result.current.moveItems(itemMove));
 		await settle();
 	};
 	return { move, unmount };
@@ -349,7 +349,11 @@ describe("a board change heard over SignalR", () => {
 describe("the user's own move", () => {
 	it("refetches only the board it was made on", async () => {
 		const { move } = await renderBoards();
-		await move({ itemId: "open-0", boardId: "open", afterItemId: "open-1" });
+		await move({
+			itemIds: new Set(["open-0"]),
+			boardId: "open",
+			afterItemId: "open-1",
+		});
 		requests[0].succeed();
 		await settle();
 

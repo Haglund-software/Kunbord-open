@@ -47,6 +47,28 @@ public class ItemBulkPatchTests(PostgresIntegrationFixture fixture)
             await ItemsAsync(owner, workspaceId, boards[1]));
     }
 
+    /// <summary>How the frontend moves the selected cards: each after the one before it.</summary>
+    [Fact]
+    public async Task MovesItemsFromSeveralBoardsTogether()
+    {
+        using var owner = NewClient("group");
+        var (workspaceId, boards) = await owner.CreateBoardsAsync();
+        var first = await AddItemsAsync(owner, workspaceId, boards[0], "A", "B", "C", "D");
+        var second = await AddItemsAsync(owner, workspaceId, boards[1], "W", "X", "Y", "Z");
+        Guid[] group = [first["B"], first["C"], second["W"], second["Z"]];
+
+        await PatchedAsync(owner, workspaceId, [.. group.Select((id, i) => new BulkItemPatch
+        {
+            Id = id, TargetBoardId = boards[1], AfterItemId = i == 0 ? second["X"] : group[i - 1],
+        })]);
+
+        Assert.Equal(["A", "D"], await NamesAsync(boards[0]));
+        Assert.Equal(["X", "B", "C", "W", "Z", "Y"], await NamesAsync(boards[1]));
+
+        async Task<List<string>> NamesAsync(Guid boardId) =>
+            [.. (await owner.GetBoardItemsAsync(workspaceId, boardId)).Select(i => i.Name)];
+    }
+
     [Fact]
     public async Task LeavesWhatIsNotGivenAsItIs()
     {

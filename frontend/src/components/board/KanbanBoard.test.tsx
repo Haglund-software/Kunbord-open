@@ -29,6 +29,7 @@ import { queryKeys } from "@/queries";
 import {
 	multiselectModeAtom,
 	selectedItemIdsAtom,
+	setItemsSelectedAtom,
 } from "@/utils/jotai/Multiselect";
 import { BoardSettingsProvider } from "./BoardSettings";
 import { BoardToolbar } from "./BoardToolbar";
@@ -53,7 +54,7 @@ vi.mock("@/utils/hooks/useSharedWorkspaceCollaborators", () => ({
 	}),
 }));
 vi.mock("@/lib/hooks/useBoardActions", () => ({
-	useBoardActions: () => ({ moveItem: vi.fn() }),
+	useBoardActions: () => ({ moveItems: vi.fn() }),
 }));
 // The card menu has its own tests and queries; a card only needs its slot.
 vi.mock("@/components/item/ItemMenu", () => ({ ItemMenu: () => null }));
@@ -141,6 +142,17 @@ const searchFor = (value: string) =>
 
 const cards = (board: HTMLElement) =>
 	[...board.querySelectorAll("li")].map((card) => card.textContent);
+
+/** The dragged card, until its drop has ended. */
+const inTheAir = () =>
+	[...document.querySelectorAll("li")].filter(
+		(li) => li.style.position === "fixed",
+	);
+
+function pickUp(card: HTMLElement) {
+	fireEvent.mouseDown(card, { button: 0, clientX: 10, clientY: 10 });
+	fireEvent.mouseMove(window, { clientX: 20, clientY: 20 });
+}
 
 describe("KanbanBoard", () => {
 	it("shows every board with its cards", () => {
@@ -322,17 +334,27 @@ describe("KanbanBoard", () => {
 		);
 	});
 
+	it("shows on a dragged card how many go with it", async () => {
+		const { todo } = renderBoard();
+		act(() => {
+			store.set(multiselectModeAtom, true);
+			store.set(setItemsSelectedAtom, ["todo-0", "todo-1", "done-0"], true);
+		});
+		searchFor("apples");
+
+		pickUp(todo.querySelectorAll("li")[0]);
+		await waitFor(() => expect(inTheAir()[0]?.textContent).toBe("Apples3"));
+
+		fireEvent.keyDown(window, { key: "Escape", keyCode: 27 });
+		await waitFor(() => expect(inTheAir()).toHaveLength(0));
+		expect(cards(todo)).toEqual(["Apples"]);
+	});
+
 	// jsdom runs no transitions, like a page where something turned them off.
 	it("puts a dropped card back in the list without a transition to end it", async () => {
 		const { todo } = renderBoard();
-		const card = todo.querySelectorAll("li")[0];
-		const inTheAir = () =>
-			[...document.querySelectorAll("li")].filter(
-				(li) => li.style.position === "fixed",
-			);
 
-		fireEvent.mouseDown(card, { button: 0, clientX: 10, clientY: 10 });
-		fireEvent.mouseMove(window, { clientX: 20, clientY: 20 });
+		pickUp(todo.querySelectorAll("li")[0]);
 		fireEvent.mouseMove(window, { clientX: 30, clientY: 30 });
 		await waitFor(() => expect(inTheAir()).toHaveLength(1));
 		// The library moves the card in an animation frame.

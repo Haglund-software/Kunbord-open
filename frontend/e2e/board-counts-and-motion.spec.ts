@@ -183,8 +183,8 @@ test.describe("board item counts refresh after the user's own changes", () => {
       .first()
       .click()
     for (const name of names) {
-      // In multiselect mode cards are plain list items with a checkbox.
-      const card = page.getByRole("listitem").filter({ hasText: name })
+      // By tag: a card that can be dragged has the role of a button.
+      const card = page.locator("li").filter({ hasText: name })
       await card.click()
       await expect(card.getByRole("checkbox")).toBeChecked()
     }

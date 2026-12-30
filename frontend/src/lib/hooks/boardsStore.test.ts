@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cacheBoards, makeBoard } from "@/components/board/state/testBoards";
 import type { Board } from "@/lib/types/board";
 import type { Item } from "@/lib/types/item";
-import { moveItem } from "@/lib/utils/boardItems";
+import { moveItems } from "@/lib/utils/boardItems";
 import { SelectedWorkspaceIdAtom } from "@/lib/workspace/selectedWorkspace";
 import { applyBoardsUpdate, queryKeys } from "@/queries";
 import { mirrorBoardsCache, PrivateBoardAtom } from "./boardsStore";
@@ -15,9 +15,17 @@ const WORKSPACE = "ws-1";
 const itemsKey = (boardId: string) => queryKeys.boardItems(WORKSPACE, boardId);
 
 const moveFirstDown = (boards: Array<Board>) =>
-	moveItem(boards, { itemId: "a-0", boardId: "a", afterItemId: "a-1" });
+	moveItems(boards, {
+		itemIds: new Set(["a-0"]),
+		boardId: "a",
+		afterItemId: "a-1",
+	});
 const moveToOther = (boards: Array<Board>) =>
-	moveItem(boards, { itemId: "a-0", boardId: "b", afterItemId: null });
+	moveItems(boards, {
+		itemIds: new Set(["a-0"]),
+		boardId: "b",
+		afterItemId: null,
+	});
 
 let queryClient: QueryClient;
 let store: ReturnType<typeof createStore>;

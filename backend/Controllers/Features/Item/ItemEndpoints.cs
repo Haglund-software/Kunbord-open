@@ -739,7 +739,8 @@ public class ItemEndpoints : WorkspaceScopedController
 
     /// <summary>
     /// Change the name, description and place of several items in one request: all of them, or none when one fails. The
-    /// frontend doesn't use it yet. The moves run in the order of the list, so an item can go after one that moved before it.
+    /// moves run in the order of the list, so an item can go after one that moved before it. The frontend moves the
+    /// selected cards with it.
     /// </summary>
     [HttpPatch("bulk")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

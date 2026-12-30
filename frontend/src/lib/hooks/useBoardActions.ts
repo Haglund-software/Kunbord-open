@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
 import { uuidv7 } from "uuidv7";
-// Namespaced: this hook's own actions are called moveItem, archiveItem and archiveItems.
+// Namespaced: this hook's own actions are called moveItems, archiveItem and archiveItems.
 import * as archiveApi from "@/api/archive";
 import * as itemsApi from "@/api/items";
 import { errorToast, successToast } from "@/components/ui/common/toaster";
@@ -10,9 +10,9 @@ import type { Board } from "@/lib/types/board";
 import type { Item, Priorities } from "@/lib/types/item";
 import type { ItemFields, ItemMove } from "@/lib/utils/boardItems";
 import {
-	findItem,
+	findItems,
 	insertItemAtHead,
-	moveItem as moveBoardItem,
+	moveItems as moveBoardItems,
 	removeItem,
 	removeItems,
 	updateItems,
@@ -164,25 +164,26 @@ export function useBoardActions() {
 		}
 	};
 
-	/** Moves a card to where it was dropped. */
-	const moveItem = async (move: ItemMove) => {
+	/** Moves cards to where they were dropped. */
+	const moveItems = async (move: ItemMove) => {
 		const boards = readBoards(queryClient, workspaceId) ?? [];
 		const targetExists = boards.some((board) => board.id === move.boardId);
-		if (!targetExists || !findItem(boards, move.itemId)) return;
+		const ids = findItems(boards, move.itemIds).map((item) => item.id);
+		if (!targetExists || ids.length === 0) return;
 
 		try {
 			await run(
-				(current) => moveBoardItem(current, move),
+				(current) => moveBoardItems(current, move),
 				() =>
-					itemsApi.moveItem({
-						id: move.itemId,
+					itemsApi.moveItems({
+						ids,
 						workspaceId,
 						targetBoardId: move.boardId,
 						afterItemId: move.afterItemId,
 					}),
 			);
 		} catch (error) {
-			notifyFailure(error, "Failed to move item");
+			notifyFailure(error, t.item.multiselect.moveFailed(ids.length));
 		}
 	};
 
@@ -214,8 +215,8 @@ export function useBoardActions() {
 		const update = (current: Array<Board>) => {
 			const edited = updateItems(current, new Set([itemId]), fields);
 			if (!destination) return edited;
-			return moveBoardItem(edited, {
-				itemId,
+			return moveBoardItems(edited, {
+				itemIds: new Set([itemId]),
 				boardId: destination,
 				afterItemId: null,
 			});
@@ -337,7 +338,7 @@ export function useBoardActions() {
 	return {
 		addToBoard,
 		addToArchive,
-		moveItem,
+		moveItems,
 		saveItemEdits,
 		archiveItem,
 		archiveItems,

@@ -7,7 +7,7 @@ import {
 	LEGACY_MULTISELECT_MODE_KEY,
 	multiselectModeAtom,
 	selectedItemIdsAtom,
-	setBoardSelectionAtom,
+	setItemsSelectedAtom,
 	toggleItemSelectionAtom,
 } from "./Multiselect";
 
@@ -36,33 +36,28 @@ describe("multiselectModeAtom", () => {
 describe("selection", () => {
 	it("toggles one item on and off", () => {
 		const store = createStore();
-		store.set(toggleItemSelectionAtom, "board-1", "item-1");
+		store.set(toggleItemSelectionAtom, "item-1");
 		expect(store.get(selectedItemIdsAtom)).toEqual(new Set(["item-1"]));
 
-		store.set(toggleItemSelectionAtom, "board-1", "item-1");
+		store.set(toggleItemSelectionAtom, "item-1");
 		expect(store.get(selectedItemIdsAtom).size).toBe(0);
 	});
 
-	it("selects and deselects a board's items without touching others", () => {
+	it("selects and deselects several items without touching others", () => {
 		const store = createStore();
-		store.set(toggleItemSelectionAtom, "board-1", "kept");
-		store.set(toggleItemSelectionAtom, "board-2", "other-board");
+		store.set(toggleItemSelectionAtom, "kept");
 
-		store.set(setBoardSelectionAtom, "board-1", ["a", "b"], true);
-		expect(store.get(selectedItemIdsAtom)).toEqual(
-			new Set(["kept", "a", "b", "other-board"]),
-		);
+		store.set(setItemsSelectedAtom, ["a", "b"], true);
+		expect(store.get(selectedItemIdsAtom)).toEqual(new Set(["kept", "a", "b"]));
 
-		store.set(setBoardSelectionAtom, "board-1", ["a", "b"], false);
-		expect(store.get(selectedItemIdsAtom)).toEqual(
-			new Set(["kept", "other-board"]),
-		);
+		store.set(setItemsSelectedAtom, ["a", "b"], false);
+		expect(store.get(selectedItemIdsAtom)).toEqual(new Set(["kept"]));
 	});
 
-	it("clears every board", () => {
+	it("clears every item", () => {
 		const store = createStore();
-		store.set(toggleItemSelectionAtom, "board-1", "item-1");
-		store.set(toggleItemSelectionAtom, "board-2", "item-2");
+		store.set(toggleItemSelectionAtom, "item-1");
+		store.set(toggleItemSelectionAtom, "item-2");
 
 		store.set(clearSelectionAtom);
 		expect(store.get(selectedItemIdsAtom).size).toBe(0);

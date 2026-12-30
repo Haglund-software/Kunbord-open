@@ -5,7 +5,7 @@ import { Priorities } from "@/lib/types/item";
 import {
 	insertItemAt,
 	insertItemAtHead,
-	moveItem,
+	moveItems,
 	removeItem,
 	removeItems,
 	updateItems,
@@ -120,10 +120,10 @@ describe("insertItemAt", () => {
 	});
 });
 
-describe("moveItem", () => {
+describe("moveItems", () => {
 	it("moves an item down within a board", () => {
-		const [board] = moveItem([abc()], {
-			itemId: "a",
+		const [board] = moveItems([abc()], {
+			itemIds: new Set(["a"]),
 			boardId: "board-1",
 			afterItemId: "c",
 		});
@@ -135,8 +135,8 @@ describe("moveItem", () => {
 	});
 
 	it("moves an item up within a board", () => {
-		const [board] = moveItem([abc()], {
-			itemId: "c",
+		const [board] = moveItems([abc()], {
+			itemIds: new Set(["c"]),
 			boardId: "board-1",
 			afterItemId: null,
 		});
@@ -149,8 +149,8 @@ describe("moveItem", () => {
 
 	it("moves an item to another board and sets its board", () => {
 		const target = makeBoard([makeItem("x", null)], "board-2");
-		const [source, moved] = moveItem([abc(), target], {
-			itemId: "b",
+		const [source, moved] = moveItems([abc(), target], {
+			itemIds: new Set(["b"]),
 			boardId: "board-2",
 			afterItemId: "x",
 		});
@@ -166,8 +166,8 @@ describe("moveItem", () => {
 	});
 
 	it("moves an item to an empty board", () => {
-		const [, moved] = moveItem([abc(), makeBoard([], "board-2")], {
-			itemId: "a",
+		const [, moved] = moveItems([abc(), makeBoard([], "board-2")], {
+			itemIds: new Set(["a"]),
 			boardId: "board-2",
 			afterItemId: null,
 		});
@@ -176,8 +176,8 @@ describe("moveItem", () => {
 
 	it("goes on top when the item to follow isn't on the target board", () => {
 		const target = makeBoard([makeItem("x", null)], "board-2");
-		const [, moved] = moveItem([abc(), target], {
-			itemId: "b",
+		const [, moved] = moveItems([abc(), target], {
+			itemIds: new Set(["b"]),
 			boardId: "board-2",
 			afterItemId: "a",
 		});
@@ -187,12 +187,46 @@ describe("moveItem", () => {
 		]);
 	});
 
+	it("moves items from several boards together, in board order", () => {
+		const target = makeBoard(
+			[makeItem("x", null), makeItem("y", "x"), makeItem("z", "y")],
+			"board-2",
+		);
+		const [source, moved] = moveItems([abc(), target], {
+			itemIds: new Set(["z", "c", "a"]),
+			boardId: "board-2",
+			afterItemId: "x",
+		});
+		expect(links(source)).toEqual([["b", null]]);
+		expect(links(moved)).toEqual([
+			["x", null],
+			["a", "x"],
+			["c", "a"],
+			["z", "c"],
+			["y", "z"],
+		]);
+		expect(moved.items.slice(1, 4).map((item) => item.boardId)).toEqual([
+			"board-2",
+			"board-2",
+			"board-2",
+		]);
+	});
+
+	it("moves the items that are left when some are gone", () => {
+		const [board] = moveItems([abc()], {
+			itemIds: new Set(["a", "gone"]),
+			boardId: "board-1",
+			afterItemId: "c",
+		});
+		expect(board.items.map((item) => item.id)).toEqual(["b", "c", "a"]);
+	});
+
 	it.each([
-		{ itemId: "a", boardId: "missing", afterItemId: null },
-		{ itemId: "missing", boardId: "board-1", afterItemId: null },
+		{ itemIds: new Set(["a"]), boardId: "missing", afterItemId: null },
+		{ itemIds: new Set(["missing"]), boardId: "board-1", afterItemId: null },
 	])("changes nothing without the item or its board: %o", (move) => {
 		const boards = [abc()];
-		const [board] = moveItem(boards, move);
+		const [board] = moveItems(boards, move);
 		expect(board).toBe(boards[0]);
 	});
 });

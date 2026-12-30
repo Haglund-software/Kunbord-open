@@ -285,7 +285,7 @@ function BoardTile({
 				</Flex>
 			)}
 			{/* The list's negative margins reach the board's edge, as on the board
-			    page, where the column clips them too. */}
+			    page, where the column's round corners clip the cards too. */}
 			<Box overflow="hidden" mx="-1" px="1" roundedBottom="lg">
 				<ExampleCards
 					color={color}

@@ -5,7 +5,7 @@ import { CardDensity } from "@/lib/types/workspaceSettings";
 
 /** A card's margins and padding. */
 export const CARD_DENSITY_STYLES = {
-	[CardDensity.Compact]: { mb: "1px", mt: 0, p: 2 },
+	[CardDensity.Compact]: { mb: "1px", mt: 0, p: "0.5rem 0.25rem" },
 	[CardDensity.Default]: { mb: 0.5, mt: 0, p: 3 },
 	[CardDensity.Comfortable]: { mb: 0.5, mt: 0, p: 4 },
 };
@@ -18,13 +18,18 @@ export const LIST_DENSITY_STYLES = {
 };
 
 /**
- * How far that list reaches into the padding around it. For a box around the
- * list, never the list itself: @hello-pangea/dnd takes a list's margin box as
- * the area its cards are visible in. With a negative margin the cards stick out
- * of it, and the arrow keys can't move a card to a board that has any.
+ * How far that list reaches into the column's padding (KanbanColumn).
+ *
+ * For a box around the list, never the list itself: @hello-pangea/dnd takes a
+ * list's margin box as the area its cards are visible in. With a negative margin
+ * the cards stick out of it, and the arrow keys can't move a card to a board that
+ * has any.
+ *
+ * No further than that padding, or the lists of two boards overlap. Where boards
+ * scroll sideways, a card let go near the edge then lands on the board past it.
  */
 export const LIST_DENSITY_OUTSETS = {
-	[CardDensity.Compact]: { mx: -2 },
+	[CardDensity.Compact]: { mx: -1 },
 	[CardDensity.Default]: { mx: -1 },
 	[CardDensity.Comfortable]: { mx: 0 },
 };

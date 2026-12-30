@@ -104,113 +104,92 @@ public class BoardEndpoints : WorkspaceScopedController
             ["Completed"] = colors.GetValueOrDefault("Green"),
         };
 
-        var logging = await _activityLog.PrimeAsync(auth.Member, ct);
-        var templateNames = templateRows.Select(r => r.Board.Name).ToList();
+        var dataKey = await _workspaceQuery.GetWorkspaceDataKeyAsync(safeWorkspaceId, ct);
+        if (dataKey == null)
+            return BadRequest(new { error = "Workspace not found." });
 
-        await using var transaction = await _context.Database.BeginTransactionAsync(
-            System.Data.IsolationLevel.Serializable, ct);
+        var logging = await _activityLog.PrimeAsync(auth.Member, ct);
+
+        TxOutcome<bool>? outcome;
         try
         {
-            // Re-count inside the transaction so concurrent template creates can't both succeed
-            var currentBoardCount = await _boardQuery.GetBoardCountAsync(safeWorkspaceId, ct);
-
-            if (currentBoardCount > 0)
+            outcome = await SerializableTransaction.RunAsync(_context, _logger, "Create boards from template", async () =>
             {
-                // Workspace already has boards — just mark onboarding complete.
-                await _context.WorkspaceSettings
-                    .Where(q => q.WorkspaceId == safeWorkspaceId)
-                    .ExecuteUpdateAsync(
-                        s => s.SetProperty(p => p.CompletedOnboarding, true),
-                        cancellationToken: ct);
-
-                // Not tied to the request: the client going away must not leave the old settings cached.
-                await transaction.CommitAsync(CancellationToken.None);
-                await _workspaceQuery.InvalidateWorkspaceSettingsAsync(safeWorkspaceId, CancellationToken.None);
-                await _realtime.NotifyAsync(safeWorkspaceId, WorkspaceRealtimeTopic.BoardData, SignalRConnectionIdToExclude);
-                await _realtime.NotifyAsync(safeWorkspaceId, WorkspaceRealtimeTopic.Settings, SignalRConnectionIdToExclude);
-                return Ok(Array.Empty<BoardDto>());
-            }
-
-            var workspaceSettings = await _context.WorkspaceSettings
-                .FirstOrDefaultAsync(u => u.WorkspaceId == safeWorkspaceId, ct);
-
-            if (workspaceSettings == null)
-            {
-                await transaction.RollbackAsync(ct);
-                return BadRequest(new { error = "Workspace has no settings." });
-            }
-
-            var dataKey = await _workspaceQuery.GetWorkspaceDataKeyAsync(safeWorkspaceId, ct);
-            if (dataKey == null)
-            {
-                await transaction.RollbackAsync(ct);
-                return BadRequest(new { error = "Workspace not found." });
-            }
-
-            // Encrypt board names/descriptions; colors use stable English labels (ColorLabelKey)
-            foreach (var row in templateRows)
-            {
-                var board = row.Board;
-                var colorLabelKey = row.ColorLabelKey;
-                board.WorkspaceId = safeWorkspaceId;
-                board.ColorId = colorMap.TryGetValue(colorLabelKey, out var color) && color != null
-                    ? color.Id
-                    : null;
-                board.Description = board.Description != null ? _crypto.Encrypt(board.Description, dataKey) : null;
-                board.Name = _crypto.Encrypt(board.Name, dataKey);
-            }
-
-            workspaceSettings.CompletedOnboarding = true;
-            workspaceSettings.UpdatedAt = DateTime.UtcNow;
-            _context.Boards.AddRange(templateRows.Select(r => r.Board));
-
-            if (logging)
-                await _activityLog.RecordAsync(
-                    auth.Member, WorkspaceLogAction.BoardsCreatedFromTemplate, WorkspaceLogEntityType.Board, null,
-                    new NamesLogPayload(templateNames), ct);
-
-            await _context.SaveChangesAsync(ct);
-
-            var boardIds = templateRows.Select(r => r.Board.Id).ToList();
-            var persistedById = await _context.Boards
-                .AsNoTracking()
-                .Include(b => b.Color)
-                .Where(b => boardIds.Contains(b.Id))
-                .ToDictionaryAsync(b => b.Id, ct);
-
-            // Not tied to the request: the client going away must not leave the old boards cached.
-            await transaction.CommitAsync(CancellationToken.None);
-            await _workspaceQuery.InvalidateWorkspaceListsForMembersAsync(safeWorkspaceId, CancellationToken.None);
-            await _boardQuery.InvalidateBoardDetailsAsync(safeWorkspaceId, CancellationToken.None);
-            await _workspaceQuery.InvalidateWorkspaceSettingsAsync(safeWorkspaceId, CancellationToken.None);
-            await _realtime.NotifyAsync(safeWorkspaceId, WorkspaceRealtimeTopic.BoardData, SignalRConnectionIdToExclude);
-            await _realtime.NotifyAsync(safeWorkspaceId, WorkspaceRealtimeTopic.Workspace, SignalRConnectionIdToExclude);
-            await _realtime.NotifyAsync(safeWorkspaceId, WorkspaceRealtimeTopic.Settings, SignalRConnectionIdToExclude);
-
-            return Ok(templateRows.Select(r =>
-            {
-                var b = persistedById[r.Board.Id];
-                return new BoardDto
+                // Count inside the transaction so concurrent template creates can't both succeed
+                if (await _boardQuery.GetBoardCountAsync(safeWorkspaceId, ct) > 0)
                 {
-                    Id = b.Id,
-                    Name = _crypto.Decrypt(b.Name, dataKey),
-                    Description = b.Description != null ? _crypto.Decrypt(b.Description, dataKey) : null,
-                    PreviousBoard = b.PreviousBoard,
-                    BoardColor = b.Color != null ? ColorDto.FromEntity(b.Color) : null,
-                    Items = [],
-                };
-            }));
-        }
-        catch (PostgresException ex) when (ex.SqlState is "40001" or "40P01")
-        {
-            await transaction.RollbackAsync(ct);
-            return ConcurrentUpdate;
+                    // Workspace already has boards — just mark onboarding complete.
+                    await _context.WorkspaceSettings
+                        .Where(q => q.WorkspaceId == safeWorkspaceId)
+                        .ExecuteUpdateAsync(
+                            s => s.SetProperty(p => p.CompletedOnboarding, true),
+                            cancellationToken: ct);
+                    return TxOutcome<bool>.Ok(false);
+                }
+
+                var workspaceSettings = await _context.WorkspaceSettings
+                    .FirstOrDefaultAsync(u => u.WorkspaceId == safeWorkspaceId, ct);
+
+                if (workspaceSettings == null)
+                    return TxOutcome<bool>.Fail(BadRequest(new { error = "Workspace has no settings." }));
+
+                workspaceSettings.CompletedOnboarding = true;
+                workspaceSettings.UpdatedAt = DateTime.UtcNow;
+
+                // Copies: the template keeps its plain text for a retry and for the response.
+                _context.Boards.AddRange(templateRows.Select(row => new Board
+                {
+                    Id = row.Board.Id,
+                    WorkspaceId = safeWorkspaceId,
+                    Name = _crypto.Encrypt(row.Board.Name, dataKey),
+                    Description = row.Board.Description != null ? _crypto.Encrypt(row.Board.Description, dataKey) : null,
+                    // Colors use stable English labels (ColorLabelKey)
+                    ColorId = colorMap.GetValueOrDefault(row.ColorLabelKey)?.Id,
+                    PreviousBoard = row.Board.PreviousBoard,
+                }));
+
+                if (logging)
+                    await _activityLog.RecordAsync(
+                        auth.Member, WorkspaceLogAction.BoardsCreatedFromTemplate, WorkspaceLogEntityType.Board, null,
+                        new NamesLogPayload(templateRows.Select(r => r.Board.Name).ToList()), ct);
+
+                await _context.SaveChangesAsync(ct);
+                return TxOutcome<bool>.Ok(true);
+            }, ct);
         }
         catch (DbUpdateException ex)
         {
-            await transaction.RollbackAsync(ct);
             return BadRequest(new { error = "Failed to create boards: " + ex.InnerException?.Message });
         }
+
+        if (outcome is null) return ConcurrentUpdate;
+        if (outcome.Failure is not null) return outcome.Failure;
+        var created = outcome.Value;
+
+        // Not tied to the request: the client going away must not leave the old boards and settings cached.
+        if (created)
+        {
+            await _workspaceQuery.InvalidateWorkspaceListsForMembersAsync(safeWorkspaceId, CancellationToken.None);
+            await _boardQuery.InvalidateBoardDetailsAsync(safeWorkspaceId, CancellationToken.None);
+        }
+        await _workspaceQuery.InvalidateWorkspaceSettingsAsync(safeWorkspaceId, CancellationToken.None);
+        await _realtime.NotifyAsync(safeWorkspaceId, WorkspaceRealtimeTopic.BoardData, SignalRConnectionIdToExclude);
+        if (created)
+            await _realtime.NotifyAsync(safeWorkspaceId, WorkspaceRealtimeTopic.Workspace, SignalRConnectionIdToExclude);
+        await _realtime.NotifyAsync(safeWorkspaceId, WorkspaceRealtimeTopic.Settings, SignalRConnectionIdToExclude);
+
+        if (!created)
+            return Ok(Array.Empty<BoardDto>());
+
+        return Ok(templateRows.Select(row => new BoardDto
+        {
+            Id = row.Board.Id,
+            Name = row.Board.Name,
+            Description = row.Board.Description,
+            PreviousBoard = row.Board.PreviousBoard,
+            BoardColor = colorMap.GetValueOrDefault(row.ColorLabelKey),
+            Items = [],
+        }));
     }
 
     /// <summary>
@@ -339,96 +318,98 @@ public class BoardEndpoints : WorkspaceScopedController
         var color = colors.FirstOrDefault(c => c.Id == request.ColorId)
                     ?? colors.FirstOrDefault(c => c.Name == "Gray");
 
+        var dataKey = await _workspaceQuery.GetWorkspaceDataKeyAsync(safeWorkspaceId, ct);
+        if (dataKey == null)
+            return BadRequest(new { error = "Workspace not found." });
+
         var logging = await _activityLog.PrimeAsync(auth.Member, ct);
 
-        await using var transaction = await _context.Database.BeginTransactionAsync(
-            System.Data.IsolationLevel.Serializable, ct);
+        var trimmedName = request.Name.Trim();
+        var trimmedDescription = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim();
+
+        TxOutcome<Board>? outcome;
         try
         {
-            // Find the tail board in this workspace for linked-list append.
-            var existingBoards = await _context.Boards
-                .AsNoTracking()
-                .Where(b => b.WorkspaceId == safeWorkspaceId)
-                .Select(b => new { b.Id, b.PreviousBoard })
-                .ToListAsync(ct);
-
-            Guid? tailId = null;
-            if (existingBoards.Count > 0)
+            // Two boards added at once collide on the end of the list; the helper retries the loser.
+            outcome = await SerializableTransaction.RunAsync(_context, _logger, "Create board", async () =>
             {
-                var pointedToIds = existingBoards
-                    .Where(b => b.PreviousBoard.HasValue)
-                    .Select(b => b.PreviousBoard!.Value)
-                    .ToHashSet();
+                if (request.Id is Guid id && await _context.Boards.AnyAsync(b => b.Id == id, ct))
+                    return TxOutcome<Board>.Fail(ConcurrentUpdate);
 
-                tailId = existingBoards
-                    .FirstOrDefault(b => !pointedToIds.Contains(b.Id))
-                    ?.Id;
-            }
+                // Find the tail board in this workspace for linked-list append.
+                var existingBoards = await _context.Boards
+                    .AsNoTracking()
+                    .Where(b => b.WorkspaceId == safeWorkspaceId)
+                    .Select(b => new { b.Id, b.PreviousBoard })
+                    .ToListAsync(ct);
 
-            var dataKey = await _workspaceQuery.GetWorkspaceDataKeyAsync(safeWorkspaceId, ct);
-            if (dataKey == null)
-            {
-                await transaction.RollbackAsync(ct);
-                return BadRequest(new { error = "Workspace not found." });
-            }
+                Guid? tailId = null;
+                if (existingBoards.Count > 0)
+                {
+                    var pointedToIds = existingBoards
+                        .Where(b => b.PreviousBoard.HasValue)
+                        .Select(b => b.PreviousBoard!.Value)
+                        .ToHashSet();
 
-            var trimmedName = request.Name.Trim();
-            var trimmedDescription = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim();
+                    tailId = existingBoards
+                        .FirstOrDefault(b => !pointedToIds.Contains(b.Id))
+                        ?.Id;
+                }
 
-            var board = new Board
-            {
-                Id = request.Id ?? Guid.CreateVersion7(),
-                Name = _crypto.Encrypt(trimmedName, dataKey),
-                ColorId = color?.Id,
-                Description = trimmedDescription != null ? _crypto.Encrypt(trimmedDescription, dataKey) : null,
-                WorkspaceId = safeWorkspaceId,
-                PreviousBoard = tailId,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow,
-            };
+                var newBoard = new Board
+                {
+                    Id = request.Id ?? Guid.CreateVersion7(),
+                    Name = _crypto.Encrypt(trimmedName, dataKey),
+                    ColorId = color?.Id,
+                    Description = trimmedDescription != null ? _crypto.Encrypt(trimmedDescription, dataKey) : null,
+                    WorkspaceId = safeWorkspaceId,
+                    PreviousBoard = tailId,
+                    CreatedAt = DateTime.UtcNow,
+                    UpdatedAt = DateTime.UtcNow,
+                };
 
-            await _context.Boards.AddAsync(board, ct);
+                await _context.Boards.AddAsync(newBoard, ct);
 
-            if (logging)
-                await _activityLog.RecordAsync(
-                    auth.Member, WorkspaceLogAction.BoardCreated, WorkspaceLogEntityType.Board, board.Id,
-                    new NameLogPayload(trimmedName), ct);
+                if (logging)
+                    await _activityLog.RecordAsync(
+                        auth.Member, WorkspaceLogAction.BoardCreated, WorkspaceLogEntityType.Board, newBoard.Id,
+                        new NameLogPayload(trimmedName), ct);
 
-            await _context.SaveChangesAsync(ct);
-            // Not tied to the request: the client going away must not leave the old boards cached.
-            await transaction.CommitAsync(CancellationToken.None);
-            await _workspaceQuery.InvalidateWorkspaceListsForMembersAsync(safeWorkspaceId, CancellationToken.None);
-            await _boardQuery.InvalidateBoardDetailsAsync(safeWorkspaceId, CancellationToken.None);
-            await _realtime.NotifyAsync(safeWorkspaceId, WorkspaceRealtimeTopic.BoardData, SignalRConnectionIdToExclude);
-            await _realtime.NotifyAsync(safeWorkspaceId, WorkspaceRealtimeTopic.Workspace, SignalRConnectionIdToExclude);
-
-            return Created((string?)null, new BoardDto
-            {
-                Id = board.Id,
-                Name = trimmedName,
-                Description = trimmedDescription,
-                PreviousBoard = board.PreviousBoard,
-                BoardColor = color,
-                Items = [],
-            });
-        }
-        catch (PostgresException ex) when (ex.SqlState is "40001" or "40P01")
-        {
-            await transaction.RollbackAsync(ct);
-            return ConcurrentUpdate;
+                await _context.SaveChangesAsync(ct);
+                return TxOutcome<Board>.Ok(newBoard);
+            }, ct);
         }
         catch (DbUpdateException ex)
         {
-            await transaction.RollbackAsync(ct);
-            // A unique violation is the same create sent twice at once, or a concurrent append to the list.
-            if (PostgresConcurrency.IsUniqueViolation(ex))
-                return (request.Id is Guid takenId
-                           ? await ExistingBoardResponseAsync(takenId, safeWorkspaceId, CancellationToken.None)
-                           : null)
-                       ?? ConcurrentUpdate;
             _logger.LogWarning(ex, "Failed to create board in workspace {WorkspaceId}", safeWorkspaceId);
             return BadRequest(new { error = "Failed to create board." });
         }
+
+        var board = outcome?.Value;
+        if (board is null)
+        {
+            // Every attempt lost a race, or the id is taken: by this same create, sent twice at once.
+            return (request.Id is Guid takenId
+                       ? await ExistingBoardResponseAsync(takenId, safeWorkspaceId, ct)
+                       : null)
+                   ?? ConcurrentUpdate;
+        }
+
+        // Not tied to the request: the client going away must not leave the old boards cached.
+        await _workspaceQuery.InvalidateWorkspaceListsForMembersAsync(safeWorkspaceId, CancellationToken.None);
+        await _boardQuery.InvalidateBoardDetailsAsync(safeWorkspaceId, CancellationToken.None);
+        await _realtime.NotifyAsync(safeWorkspaceId, WorkspaceRealtimeTopic.BoardData, SignalRConnectionIdToExclude);
+        await _realtime.NotifyAsync(safeWorkspaceId, WorkspaceRealtimeTopic.Workspace, SignalRConnectionIdToExclude);
+
+        return Created((string?)null, new BoardDto
+        {
+            Id = board.Id,
+            Name = trimmedName,
+            Description = trimmedDescription,
+            PreviousBoard = board.PreviousBoard,
+            BoardColor = color,
+            Items = [],
+        });
     }
 
     /// <summary>The board with <paramref name="boardId"/> in the workspace as a create response, or null.</summary>
@@ -719,64 +700,59 @@ public class BoardEndpoints : WorkspaceScopedController
         var logging = await _activityLog.PrimeAsync(auth.Member, ct);
         var dataKey = logging ? await _workspaceQuery.GetWorkspaceDataKeyAsync(safeWorkspaceId, ct) : null;
 
-        await using var transaction = await _context.Database.BeginTransactionAsync(
-            System.Data.IsolationLevel.Serializable, ct);
+        TxOutcome<bool>? outcome;
         try
         {
-            var involvedBoards = await _context.Boards
-                .Where(b => (b.Id == id || b.PreviousBoard == id) && b.WorkspaceId == safeWorkspaceId)
-                .ToListAsync(ct);
-
-            // Identify which is which in memory
-            var board = involvedBoards.FirstOrDefault(b => b.Id == id);
-            if (board == null)
+            outcome = await SerializableTransaction.RunAsync(_context, _logger, "Delete board", async () =>
             {
-                await transaction.RollbackAsync(ct);
-                return NotFound();
-            }
+                var involvedBoards = await _context.Boards
+                    .Where(b => (b.Id == id || b.PreviousBoard == id) && b.WorkspaceId == safeWorkspaceId)
+                    .ToListAsync(ct);
 
-            // The items would be deleted with the board, and only archived items may be deleted for good.
-            if (await _context.Items.AnyAsync(i => i.BoardId == id, ct))
-            {
-                await transaction.RollbackAsync(ct);
-                return Conflict(new { error = "Only empty boards can be deleted. Archive the items first." });
-            }
+                // Identify which is which in memory
+                var board = involvedBoards.FirstOrDefault(b => b.Id == id);
+                if (board == null)
+                    return TxOutcome<bool>.Fail(NotFound());
 
-            // Stitch the linked list back together
-            var successor = involvedBoards.FirstOrDefault(b => b.PreviousBoard == id);
-            if (successor != null)
-            {
-                successor.PreviousBoard = board.PreviousBoard;
-            }
+                // The items would be deleted with the board, and only archived items may be deleted for good.
+                if (await _context.Items.AnyAsync(i => i.BoardId == id, ct))
+                    return TxOutcome<bool>.Fail(
+                        Conflict(new { error = "Only empty boards can be deleted. Archive the items first." }));
 
-            if (dataKey is not null)
-            {
-                await _activityLog.RecordAsync(
-                    auth.Member, WorkspaceLogAction.BoardDeleted, WorkspaceLogEntityType.Board, id,
-                    new NameLogPayload(_crypto.Decrypt(board.Name, dataKey)),
-                    ct);
-            }
+                // Stitch the linked list back together
+                var successor = involvedBoards.FirstOrDefault(b => b.PreviousBoard == id);
+                if (successor != null)
+                {
+                    successor.PreviousBoard = board.PreviousBoard;
+                }
 
-            _context.Boards.Remove(board);
+                if (dataKey is not null)
+                {
+                    await _activityLog.RecordAsync(
+                        auth.Member, WorkspaceLogAction.BoardDeleted, WorkspaceLogEntityType.Board, id,
+                        new NameLogPayload(_crypto.Decrypt(board.Name, dataKey)),
+                        ct);
+                }
 
-            await _context.SaveChangesAsync(ct);
-            // Not tied to the request: the client going away must not leave the old boards cached.
-            await transaction.CommitAsync(CancellationToken.None);
-            await _workspaceQuery.InvalidateWorkspaceListsForMembersAsync(safeWorkspaceId, CancellationToken.None);
-            await _boardQuery.InvalidateBoardDetailsAsync(safeWorkspaceId, CancellationToken.None);
-            await _realtime.NotifyAsync(safeWorkspaceId, WorkspaceRealtimeTopic.BoardData, SignalRConnectionIdToExclude);
-            await _realtime.NotifyAsync(safeWorkspaceId, WorkspaceRealtimeTopic.Workspace, SignalRConnectionIdToExclude);
-        }
-        catch (PostgresException ex) when (ex.SqlState is "40001" or "40P01")
-        {
-            await transaction.RollbackAsync(ct);
-            return ConcurrentUpdate;
+                _context.Boards.Remove(board);
+
+                await _context.SaveChangesAsync(ct);
+                return TxOutcome<bool>.Ok(true);
+            }, ct);
         }
         catch (DbUpdateException)
         {
-            await transaction.RollbackAsync(ct);
             return BadRequest(new { error = "Failed to delete board." });
         }
+
+        if (outcome is null) return ConcurrentUpdate;
+        if (outcome.Failure is not null) return outcome.Failure;
+
+        // Not tied to the request: the client going away must not leave the old boards cached.
+        await _workspaceQuery.InvalidateWorkspaceListsForMembersAsync(safeWorkspaceId, CancellationToken.None);
+        await _boardQuery.InvalidateBoardDetailsAsync(safeWorkspaceId, CancellationToken.None);
+        await _realtime.NotifyAsync(safeWorkspaceId, WorkspaceRealtimeTopic.BoardData, SignalRConnectionIdToExclude);
+        await _realtime.NotifyAsync(safeWorkspaceId, WorkspaceRealtimeTopic.Workspace, SignalRConnectionIdToExclude);
 
         return NoContent();
     }

@@ -57,7 +57,7 @@ public static class TestUsers
             VALUES ({userId}, {profile.UserName}, {profile.UserName!.ToUpperInvariant()}, {profile.Email}, {profile.NormalizedEmail},
                     TRUE, {Guid.NewGuid().ToString()}, {Guid.NewGuid().ToString()}, FALSE, FALSE, FALSE, 0,
                     {profile.DataKey}, {profile.DisplayName}, {profile.DisplayNameHash}, TRUE)
-            ON CONFLICT ("Id") DO NOTHING
+            ON CONFLICT DO NOTHING
             """, ct);
 
         // As sign-up does: a list of all users cached by an earlier test would miss this account.

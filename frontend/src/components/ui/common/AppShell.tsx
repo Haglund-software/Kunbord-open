@@ -1,7 +1,10 @@
 import { Box } from "@chakra-ui/react/box";
 import { Flex } from "@chakra-ui/react/flex";
+import { useAtomValue } from "jotai";
 import type { ReactNode } from "react";
-import { useBoardsMirror } from "@/lib/hooks/boardsStore";
+import { BoardItemsQueries } from "@/lib/hooks/BoardItemsQueries";
+import { useBoardIds, useBoardsMirror } from "@/lib/hooks/boardsStore";
+import { SelectedWorkspaceIdAtom } from "@/lib/workspace/selectedWorkspace";
 import { AppHeader } from "./AppHeader";
 import { MobileAppHeader } from "./MobileAppHeader";
 import { MobileTopBar } from "./MobileTopBar";
@@ -17,6 +20,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
 	return (
 		<Flex direction="column" minH="100dvh">
+			<CachedBoardItems />
 			<AppHeader />
 			<MobileTopBar />
 			{/* The dock is sticky and in the flow, so it needs no padding reserved here. */}
@@ -25,5 +29,18 @@ export function AppShell({ children }: { children: ReactNode }) {
 			</Box>
 			<MobileAppHeader />
 		</Flex>
+	);
+}
+
+/** Keeps the boards' cached items while no board view is open. Apart, so a new board doesn't re-render the shell. */
+function CachedBoardItems() {
+	const workspaceId = useAtomValue(SelectedWorkspaceIdAtom);
+	const boardIds = useBoardIds();
+	return (
+		<BoardItemsQueries
+			workspaceId={workspaceId}
+			boardIds={boardIds}
+			enabled={false}
+		/>
 	);
 }

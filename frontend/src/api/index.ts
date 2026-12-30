@@ -8,6 +8,7 @@ export * from "./auth";
 export * from "./boards";
 export * from "./categories";
 export { TIMEOUT } from "./client";
+export * from "./instance";
 export * from "./invites";
 export * from "./items";
 export * from "./notifications";

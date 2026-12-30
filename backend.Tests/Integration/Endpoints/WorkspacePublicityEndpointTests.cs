@@ -126,6 +126,39 @@ public class WorkspacePublicityEndpointTests(PostgresIntegrationFixture fixture)
         Assert.Equal(0, await CollaboratorBoardCountAsync());
     }
 
+    /// <summary>The app only offers to make a workspace private while this count is 0.</summary>
+    [Fact]
+    public async Task JoiningLeavingAndRemoval_OwnerSeesUpdatedMemberCount()
+    {
+        using var ownerClient = CreateOwnerClient();
+        var workspace = await CreateWorkspaceAsync(ownerClient, "Members");
+        (await SetPublicityAsync(ownerClient, workspace.Id, WorkspacePublicity.Shared))
+            .EnsureSuccessStatusCode();
+        var collaboratorId = TestUsers.Id($"user_integration_collab_{Guid.NewGuid():N}");
+        using var collaboratorClient = fixture.CreateClientForUser(collaboratorId);
+
+        async Task<int> OwnerMemberCountAsync()
+        {
+            var list = await ownerClient.GetFromJsonAsync<List<WorkspaceDto>>("/api/workspace");
+            return list!.Single(w => w.Id == workspace.Id).NumberOfMembers;
+        }
+
+        // Each read also caches the list for the next step.
+        Assert.Equal(0, await OwnerMemberCountAsync());
+        await fixture.AddCollaboratorAsync(ownerClient, workspace.Id, collaboratorId, ct: TestContext.Current.CancellationToken);
+        Assert.Equal(1, await OwnerMemberCountAsync());
+
+        (await collaboratorClient.DeleteAsync($"/api/workspaceaccess/me?workspaceId={workspace.Id}", TestContext.Current.CancellationToken))
+            .EnsureSuccessStatusCode();
+        Assert.Equal(0, await OwnerMemberCountAsync());
+
+        await fixture.AddCollaboratorAsync(ownerClient, workspace.Id, collaboratorId, ct: TestContext.Current.CancellationToken);
+        Assert.Equal(1, await OwnerMemberCountAsync());
+        (await ownerClient.DeleteAsync($"/api/workspaceaccess?workspaceId={workspace.Id}&userId={collaboratorId}", TestContext.Current.CancellationToken))
+            .EnsureSuccessStatusCode();
+        Assert.Equal(0, await OwnerMemberCountAsync());
+    }
+
     [Fact]
     public async Task WorkspaceList_IsOrderedByCreatedAt_AfterUpdates()
     {

@@ -187,8 +187,18 @@ applies the migrations before it accepts requests, and exits if one fails. Only 
 `migrate` and `MIGRATE_ON_START` check the settings first, so an invalid one, such as a `RETENTION_*` value out of range,
 leaves the database unchanged.
 
-Functions and constraints that EF can't express live in `Data/` and are listed in `Data/DatabaseObjects.cs`.
-`InitialCreate` runs them all. After changing one, add a migration that runs its SQL again: EF doesn't notice the change.
+Functions and constraints that EF can't express live in `Data/` and are listed in `Data/DatabaseObjects.cs`. That is how
+they are today, and the integration tests build their database from it. EF doesn't notice a change there, so after adding
+or changing one, add a migration with a copy of its SQL. It has to be a copy, as in `Migrations/InitialCreateSql.cs`, or
+the next change would also change a released migration. A test fails if the migrations and the list end up different.
+
+One of those constraints, between `Workspaces` and `WorkspaceAccesses`, is checked at commit. A migration that has
+inserted into one of them, deleted from it or changed an id there can't alter the two tables afterwards ("pending trigger
+events"). Run `SET CONSTRAINTS ALL IMMEDIATE;` in between.
+
+Enums with a fixed set of values, such as `ItemPriority` and `WorkspacePermission`, have a check constraint
+(`AllowOnlyDefinedValues` in `Data/DataContext.cs`), so adding a value to one needs a migration. A request that sets one
+must refuse other numbers itself, with `[EnumDataType]`, or the constraint makes it a 500.
 
 SQL can't encrypt, so a migration can't fill an encrypted column. Add such a step to `Startup/MigrateCommand.cs`.
 
@@ -220,22 +230,95 @@ image doesn't include it.
 Accounts are ASP.NET Core Identity users in `AspNetUsers`. Every other table and every API response refers to a user by
 `AspNetUsers.Id`, a random uuid.
 
+- Every column with a user id has a foreign key (`Data/DataContext.cs`). Deleting an account also deletes its
+  memberships, invite links, notifications, preferences and sign-in data, and clears its id from other people's items,
+  archives, notifications and activity logs. A workspace stops the deletion, so `UserQuery.DeleteUserAccountAsync`
+  deletes the account's own workspaces first. Only `AiUsageCounters.ActorUserId` has no key: it can also hold a fixed id
+  that stands for all deleted accounts.
+- Items refer to the account, not the membership, so someone who leaves a workspace stays on their items as a former
+  member.
+- If a database already had a workspace whose owner was gone when the keys were added, the workspace is kept,
+  PostgreSQL's log has a warning about it, and `FK_Workspaces_AspNetUsers_OwnerId` and
+  `FK_Workspaces_WorkspaceAccesses_OwnerId_Id` stay `NOT VALID`. New rows are checked either way.
 - Signing in sets the `kunbord_session` cookie (`Startup/AuthSetup.cs`). Every endpoint needs a signed-in user unless it
   is marked `[AllowAnonymous]`. Controllers read the id as `CurrentUserId` (`Guid?`).
 - Every write needs the `X-Kunbord-Request` header (`Startup/CsrfSetup.cs`). The frontend's API client sends it.
 - The first account to sign up becomes the instance's Owner, and everyone after it a Member
-  (`Authorization/InstanceRoles.cs`). What someone may do in a workspace is separate, in `WorkspaceAccesses`.
+  (`Authorization/InstanceRoles.cs`). What someone may do in a workspace is separate, in `WorkspaceAccesses`. See
+  [Roles and permissions](#roles-and-permissions).
 - The client gets its own id from `GET /api/auth/session` (`useCurrentUserId()`).
 - The session shows the account's email masked (`EmailMask`, such as `v****@example.com`). Only
   `POST /api/auth/reveal-email`, behind the "Show full email" button in the Account settings, returns the whole address,
   and only the caller's own. No response holds another user's email, masked or not.
+
+## Roles and permissions
+
+An account has one role on the whole instance: Owner, Admin or Member, which the app shows as "User". A unique index
+allows no more than one. No role opens other people's workspaces.
+
+| | Owner | Admin | Member |
+| --- | --- | --- | --- |
+| Use AI, create workspaces | Always | If allowed | If allowed |
+| Turn AI on or off for everyone | Yes | Yes | No |
+| Change what a Member may do | Yes | Yes | No |
+| Change what an Admin may do | Yes | No, not even their own | No |
+| Make someone Admin, or Member again | Yes | No | No |
+
+- What an account is allowed is in `User.CanUseAi` and `User.CanCreateWorkspaces`. A new account may create workspaces
+  but not use AI. AI for everyone is `InstanceSettings.AiEnabled`, a table with one row.
+- `Authorization/InstanceRules.cs` decides who may change whom, and `IInstanceAuthorizer` looks an account up. It reads
+  the database every time, so a change applies to the account's next request. The endpoints are under `api/instance`.
+- The AI permission is about the person who asks, not the workspace's owner. An AI call needs all three: AI on for the
+  instance, the caller's permission, and suggestions turned on in the workspace.
+- Someone without any workspace still gets a private one on their first visit, also when they may not create workspaces:
+  the app needs one to show.
+- Changing a column of `AspNetUsers` outside Identity must set a new `ConcurrencyStamp`. Identity saves every column, so
+  one that loaded the account earlier would otherwise put the old value back.
+
+## Workspace members
+
+- Everyone in a workspace has one row in `WorkspaceAccesses`, the owner too, also in a private workspace. "Who is in
+  this workspace" is therefore only that table.
+- `Workspaces.OwnerId` is the only record of who owns a workspace. The owner's own row says `Admin`, and a check
+  constraint refuses `Owner` there. `WorkspaceRules.EffectivePermission` compares with `OwnerId` and gives the permission
+  that authorization and the API use, so never return or compare the stored one directly.
+- The owner's row can't be removed while they own the workspace, and only a member can become the owner: `(OwnerId, Id)`
+  refers to that row (`Data/WorkspaceOwnerConstraint.cs`). Create a workspace with `WorkspaceFactory.Create`, which gives
+  it that row and its settings.
+- What someone chose or was given in one workspace belongs to their row and goes with it when they leave: how often they
+  get emails (on the row itself), their board settings (`UserWorkspaceSettings`) and their AI limit
+  (`AiTokenAllocations`).
+- The member list of a private workspace is empty in the API. A private workspace shows no people.
+
+## Live updates
+
+After a write commits, the endpoint tells the other people in the workspace over SignalR, through
+`IWorkspaceRealtimeNotifier`. An event says what changed, never what it changed to: the app refetches it. The browser that
+made the change is left out, because it refreshes itself.
+
+Two events cover the boards:
+
+| Event             | Sent with                                | Means                                                        | The app refetches                                                 |
+| ----------------- | ---------------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------- |
+| `BoardChanges`    | `NotifyBoardChangesAsync`                | The items on the listed boards changed                       | Those boards' items, and the item counts of boards and categories |
+| `WorkspaceChange` | `NotifyAsync` with the topic `BoardData` | The boards themselves, the categories or the archive changed | The board list, the item counts, the categories and the archive   |
+
+- A write that changes only items sends only `BoardChanges`: adding, editing and moving them, one or many at a time.
+- One that changes both sends both: archiving, restoring, clearing a board, and deleting a category or an account.
+- `WorkspaceChange` never refetches items. A write that changes an item and sends only that leaves everyone else with the
+  old one.
+- Name every board with a changed item. For a move that is the board the item left as well as the one it went to. Read them
+  inside the transaction, while the items can't move, because someone else may have moved one since it was loaded.
+
+The app's side is `frontend/src/lib/signalr/workspaceHubEvents.ts`, which has a row for every event. A new event needs a
+method in `IWorkspaceHubClient` and a row there.
 
 ## Code layout
 
 Each feature lives in its own folder under `backend/Controllers/Features/<Feature>/`:
 
 - `<Feature>Endpoints.cs`: the controllers. Routes are pinned with `[Route("api/...")]`, so renaming a class never changes a URL.
-- `<Feature>Query.cs`: reads and cache invalidation for the feature. The public methods are cached (FusionCache) and call a private nested `QueryOnly` class. `QueryOnly` is the only code that touches `DataContext`, so moving a feature's reads to Dapper means replacing that class and leaving the public methods alone.
+- `<Feature>Query.cs`: reads and cache invalidation for the feature. The public methods call a private nested `QueryOnly` class, and most of them cache what it returns (FusionCache). `QueryOnly` is the only code that touches `DataContext`, so moving a feature's reads to Dapper means replacing that class and leaving the public methods alone.
 - `<Feature>Util.cs`: static helpers used by more than one of the feature's endpoint files.
 - `Services/`: services owned by this feature only.
 

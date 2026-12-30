@@ -9,8 +9,8 @@ import { clearLastSettingsTab } from "@/components/settings/lastSettingsTab";
 import { sessionQuery, useAuth } from "@/lib/auth/session";
 import { SelectedWorkspaceIdAtom } from "@/lib/workspace/selectedWorkspace";
 import {
+	archiveSelectedOpenAtom,
 	clearSelectionAtom,
-	multiselectActionRequestAtom,
 	multiselectModeAtom,
 } from "@/utils/jotai/Multiselect";
 import { newItemRequestAtom } from "@/utils/jotai/NewItemRequest";
@@ -44,7 +44,7 @@ export function clearSignedInState(
 	store.set(clearSelectionAtom);
 	store.set(clearSearchAtom);
 	store.set(multiselectModeAtom, false);
-	store.set(multiselectActionRequestAtom, null);
+	store.set(archiveSelectedOpenAtom, false);
 	store.set(newItemRequestAtom, null);
 	store.set(WorkspaceAccessAtom, []);
 	store.set(workspacePresenceByIdAtom, new Map());

@@ -13,6 +13,7 @@ import {
 	resolveWorkspacePermission,
 } from "@/lib/workspaceAccess";
 import { isSharedWorkspace } from "@/lib/workspacePublicity";
+import { useCanUseAi } from "@/utils/hooks/useAiAccess";
 import { LocaleAtom } from "@/utils/jotai/Locale";
 import type { BoardTemplateChoice } from "./boardTemplateChoice";
 import { SelectBoardTemplates } from "./SelectBoardTemplates";
@@ -33,6 +34,7 @@ export function OnboardingPane({
 	const locale = useAtomValue(LocaleAtom);
 	const workspaceId = useAtomValue(SelectedWorkspaceIdAtom);
 	const workspace = useSelectedWorkspace();
+	const canUseAi = useCanUseAi();
 
 	// UI guard only; the backend enforces ManageBoards on POST /api/board/template.
 	const canManageBoards =
@@ -53,6 +55,7 @@ export function OnboardingPane({
 						canSelect={canManageBoards}
 						// Renaming and the AI setting are the owner's.
 						showSetup={canManageBoards && isWorkspaceAccountOwner(workspace)}
+						showAiChoice={canUseAi}
 						workspaceName={workspace?.name ?? ""}
 						aiEnabled={
 							settings?.preferences.isAiTextSuggestionsEnabled ?? false

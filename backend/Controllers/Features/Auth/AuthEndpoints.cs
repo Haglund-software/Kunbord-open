@@ -32,6 +32,7 @@ public class AuthEndpoints(
     IOptions<IdentityOptions> identityOptions,
     ICryptoService crypto,
     UserQuery userQuery,
+    IInstanceAuthorizer instance,
     IConfiguration configuration,
     ILogger<AuthEndpoints> logger) : KunbordController
 {
@@ -65,10 +66,10 @@ public class AuthEndpoints(
 
     [HttpGet("session")]
     [AllowAnonymous]
-    public async Task<ActionResult<SessionDto>> GetSession()
+    public async Task<ActionResult<SessionDto>> GetSession(CancellationToken ct = default)
     {
         var user = await CurrentAccountAsync();
-        return Ok(user is null ? SessionDto.SignedOut : await SessionOfAsync(user));
+        return Ok(user is null ? SessionDto.SignedOut : await SessionOfAsync(user, ct));
     }
 
     /// <summary>
@@ -165,10 +166,11 @@ public class AuthEndpoints(
 
         // Checked only after the right password, so it does not tell strangers which accounts are unconfirmed.
         if (!await signIn.CanSignInAsync(user))
-            return Refused("Confirm your email address first. We sent you a link.", "email_not_confirmed");
+            return Forbidden("Confirm your email address first. We sent you a link.", "email_not_confirmed");
 
         await signIn.SignInAsync(user, isPersistent: true);
-        return Ok(await SessionOfAsync(user));
+        // Not cancellable: the sign-in is done.
+        return Ok(await SessionOfAsync(user, CancellationToken.None));
     }
 
     /// <summary>Signs this browser out. Anonymous, so it also clears a cookie that no longer works.</summary>
@@ -504,18 +506,18 @@ public class AuthEndpoints(
         authOptions.Value.Registration switch
         {
             RegistrationMode.Open => null,
-            RegistrationMode.Closed => Refused("Sign-up is closed on this Kunbord.", "registration_closed"),
+            RegistrationMode.Closed => Forbidden("Sign-up is closed on this Kunbord.", "registration_closed"),
             _ => await RefuseWithoutUsableInviteAsync(request, ct),
         };
 
     private async Task<ActionResult?> RefuseWithoutUsableInviteAsync(RegisterRequest request, CancellationToken ct)
     {
         if (request.InviteId is not Guid inviteId || string.IsNullOrWhiteSpace(request.InviteHash))
-            return Refused("Sign-up needs an invite link.", "invite_required");
+            return Forbidden("Sign-up needs an invite link.", "invite_required");
 
         return await IsUsableInviteAsync(inviteId, request.InviteHash.Trim(), ct)
             ? null
-            : Refused("This invite link cannot be used any more.", "invite_invalid");
+            : Forbidden("This invite link cannot be used any more.", "invite_invalid");
     }
 
     /// <summary>The same rules the join endpoint applies to a link; the link is used when the new account joins.</summary>
@@ -541,13 +543,22 @@ public class AuthEndpoints(
     private async Task<User?> CurrentAccountAsync() =>
         CurrentUserId is Guid userId ? await users.FindByIdAsync(userId.ToString()) : null;
 
-    private async Task<SessionDto> SessionOfAsync(User user) =>
-        new(
+    private async Task<SessionDto> SessionOfAsync(User user, CancellationToken ct)
+    {
+        var member = await instance.FindMemberAsync(user.Id, ct);
+        if (member is null)
+            return SessionDto.SignedOut; // deleted since the account was read
+
+        return new SessionDto(
             SignedIn: true,
             UserId: user.Id,
             MaskedEmail: await users.GetEmailAsync(user) is string email ? EmailMask.Mask(email) : null,
             EmailConfirmed: user.EmailConfirmed,
-            Role: (await users.GetRolesAsync(user)).FirstOrDefault());
+            Role: member.Role,
+            AiEnabled: await instance.IsAiEnabledAsync(ct),
+            CanUseAi: member.CanUseAi,
+            CanCreateWorkspaces: member.CanCreateWorkspaces);
+    }
 
     private static bool HasError(IdentityResult result, string code) => result.Errors.Any(e => e.Code == code);
 
@@ -574,7 +585,4 @@ public class AuthEndpoints(
 
     private ConflictObjectResult EmailTaken() =>
         Conflict(new { error = "Another account uses that email address.", code = "email_taken" });
-
-    private ObjectResult Refused(string error, string code) =>
-        StatusCode(StatusCodes.Status403Forbidden, new { error, code });
 }

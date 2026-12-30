@@ -4,19 +4,18 @@ import { QueryClient } from "@tanstack/react-query";
 import { createStore } from "jotai";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { mirrorBoardsCache } from "@/lib/hooks/boardsStore";
-import type { Board } from "@/lib/types/board";
+import type { BoardHeader } from "@/lib/types/board";
 import { SelectedWorkspaceIdAtom } from "@/lib/workspace/selectedWorkspace";
-import { applyBoardsUpdate, queryKeys } from "@/queries";
+import { queryKeys } from "@/queries";
 import {
 	clearSearchAtom,
 	dropOldSearchAtom,
 	searchQueryAtom,
 } from "./boardSearch";
-import { makeBoard } from "./testBoards";
+import { cacheBoards, makeBoard } from "./testBoards";
 import { visibleItemsAtom } from "./visibleItems";
 
 const WORKSPACE = "ws-1";
-const key = queryKeys.boards(WORKSPACE);
 
 let queryClient: QueryClient;
 let store: ReturnType<typeof createStore>;
@@ -29,7 +28,7 @@ beforeEach(() => {
 	queryClient = new QueryClient();
 	store = createStore();
 	store.set(SelectedWorkspaceIdAtom, WORKSPACE);
-	queryClient.setQueryData(key, [
+	cacheBoards(queryClient, WORKSPACE, [
 		makeBoard("a", ["Apples", "Pears", "Plums"]),
 		makeBoard("b", ["Bread"]),
 	]);
@@ -62,7 +61,7 @@ describe("board search", () => {
 	it("looks in the description too", () => {
 		const [board] = [makeBoard("a", ["Apples", "Pears"])];
 		board.items[0].description = "Green and sour";
-		queryClient.setQueryData(key, [board]);
+		cacheBoards(queryClient, WORKSPACE, [board]);
 
 		store.set(searchQueryAtom, "sour");
 		expect(names("a")).toEqual(["Apples"]);
@@ -75,10 +74,9 @@ describe("board search", () => {
 		store.set(searchQueryAtom, "P ");
 		expect(store.get(visibleItemsAtom("a"))).toBe(before);
 
-		applyBoardsUpdate(queryClient, key, (boards: Array<Board>) =>
-			boards.map((board) =>
-				board.id === "b" ? { ...board, name: "Renamed" } : board,
-			),
+		queryClient.setQueryData<Array<BoardHeader>>(
+			queryKeys.boardNames(WORKSPACE),
+			(boards) => boards?.map((board) => ({ ...board, name: "Renamed" })),
 		);
 		expect(store.get(visibleItemsAtom("a"))).toBe(before);
 	});

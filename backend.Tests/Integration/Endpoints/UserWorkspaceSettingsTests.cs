@@ -35,7 +35,6 @@ public class UserWorkspaceSettingsTests(PostgresIntegrationFixture fixture)
     public async Task AChange_KeepsTheOtherSettings_AndTheUsersOtherWorkspaces()
     {
         using var owner = fixture.CreateClientForUser($"user_view_owner_{Guid.NewGuid():N}");
-        // Private: its owner has no access row there.
         var workspaceId = await CreateWorkspaceAsync(owner, WorkspacePublicity.Private);
         var otherId = await CreateWorkspaceAsync(owner, WorkspacePublicity.Shared);
 
@@ -124,6 +123,25 @@ public class UserWorkspaceSettingsTests(PostgresIntegrationFixture fixture)
         Assert.Equal(1, await CountRowsAsync(workspaceId));
         await fixture.AddCollaboratorAsync(owner, workspaceId, memberId, ct: Ct);
         Assert.Equal(Defaults, await GetAsync(member, workspaceId));
+    }
+
+    [Fact]
+    public async Task AChange_WhileTheMemberIsRemoved_SavesNothing()
+    {
+        using var owner = fixture.CreateClientForUser($"user_view_owner_{Guid.NewGuid():N}");
+        var workspaceId = await CreateWorkspaceAsync(owner, WorkspacePublicity.Shared);
+        var memberId = TestUsers.Id($"user_view_member_{Guid.NewGuid():N}");
+        using var member = fixture.CreateClientForUser(memberId);
+        await fixture.AddCollaboratorAsync(owner, workspaceId, memberId, ct: Ct);
+        await using var removal = await fixture.HoldTransactionAsync(
+            """DELETE FROM "WorkspaceAccesses" WHERE "WorkspaceId" = $1 AND "UserId" = $2""", workspaceId, memberId);
+
+        var change = member.PatchAsJsonAsync(Url(workspaceId), new { stripedBoards = false }, Ct);
+        await removal.WaitUntilItBlocksAsync(change);
+        await removal.CommitAsync();
+
+        Assert.Equal(HttpStatusCode.NotFound, (await change).StatusCode);
+        Assert.Equal(0, await CountRowsAsync(workspaceId));
     }
 
     [Fact]

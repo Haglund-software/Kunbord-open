@@ -8,6 +8,7 @@ import {
 	fireEvent,
 	render,
 	screen,
+	waitFor,
 	within,
 } from "@testing-library/react";
 import { createStore, Provider as JotaiProvider } from "jotai";
@@ -28,11 +29,12 @@ import { queryKeys } from "@/queries";
 import {
 	multiselectModeAtom,
 	selectedItemIdsAtom,
+	setItemsSelectedAtom,
 } from "@/utils/jotai/Multiselect";
 import { BoardSettingsProvider } from "./BoardSettings";
 import { BoardToolbar } from "./BoardToolbar";
 import { KanbanBoard } from "./KanbanBoard";
-import { makeBoard } from "./state/testBoards";
+import { cacheBoards, makeBoard } from "./state/testBoards";
 
 vi.mock("@/lib/auth/session", () => ({
 	useAuth: () => ({
@@ -52,13 +54,14 @@ vi.mock("@/utils/hooks/useSharedWorkspaceCollaborators", () => ({
 	}),
 }));
 vi.mock("@/lib/hooks/useBoardActions", () => ({
-	useBoardActions: () => ({ moveItem: vi.fn() }),
+	useBoardActions: () => ({ moveItems: vi.fn() }),
 }));
 // The card menu has its own tests and queries; a card only needs its slot.
 vi.mock("@/components/item/ItemMenu", () => ({ ItemMenu: () => null }));
 
 const WORKSPACE = "ws-1";
 const t = en.itemContainer;
+const doneItems = queryKeys.boardItems(WORKSPACE, "done");
 
 let queryClient: QueryClient;
 let store: ReturnType<typeof createStore>;
@@ -76,6 +79,8 @@ beforeAll(() => {
 		removeListener: () => {},
 		dispatchEvent: () => false,
 	});
+	// Nor CSS.escape, which a dragged card is looked up with. Test ids need none.
+	window.CSS ??= { escape: (id: string) => id } as typeof CSS;
 });
 
 beforeEach(() => {
@@ -90,7 +95,7 @@ beforeEach(() => {
 		DEFAULT_USER_WORKSPACE_SETTINGS,
 	);
 	queryClient.setQueryData(queryKeys.categories(WORKSPACE), []);
-	queryClient.setQueryData(queryKeys.boards(WORKSPACE), [
+	cacheBoards(queryClient, WORKSPACE, [
 		makeBoard("todo", ["Apples", "Pears"]),
 		makeBoard("done", ["Bread"]),
 	]);
@@ -138,6 +143,17 @@ const searchFor = (value: string) =>
 const cards = (board: HTMLElement) =>
 	[...board.querySelectorAll("li")].map((card) => card.textContent);
 
+/** The dragged card, until its drop has ended. */
+const inTheAir = () =>
+	[...document.querySelectorAll("li")].filter(
+		(li) => li.style.position === "fixed",
+	);
+
+function pickUp(card: HTMLElement) {
+	fireEvent.mouseDown(card, { button: 0, clientX: 10, clientY: 10 });
+	fireEvent.mouseMove(window, { clientX: 20, clientY: 20 });
+}
+
 describe("KanbanBoard", () => {
 	it("shows every board with its cards", () => {
 		const { todo, done } = renderBoard();
@@ -147,7 +163,7 @@ describe("KanbanBoard", () => {
 
 	it("shows what the user chose for this workspace", () => {
 		const nav = en.common.nav;
-		queryClient.setQueryData(queryKeys.boards(WORKSPACE), [
+		cacheBoards(queryClient, WORKSPACE, [
 			makeBoard("todo", ["Apples", "Pears"], { description: "Groceries" }),
 			makeBoard("done", ["Bread"]),
 		]);
@@ -248,7 +264,7 @@ describe("KanbanBoard", () => {
 	});
 
 	it("tells an empty board from one with no matches", () => {
-		queryClient.setQueryData(queryKeys.boards(WORKSPACE), [
+		cacheBoards(queryClient, WORKSPACE, [
 			makeBoard("todo", ["Apples"]),
 			makeBoard("done", []),
 		]);
@@ -259,6 +275,48 @@ describe("KanbanBoard", () => {
 		searchFor("zzz");
 		expect(within(todo).getByText(t.searchNoMatchesHeading)).toBeTruthy();
 		expect(within(done).queryByText(t.searchNoMatchesHeading)).toBeNull();
+	});
+
+	it("shows the boards that are here while another still loads", () => {
+		queryClient.removeQueries({ queryKey: doneItems });
+		const { todo, done } = renderBoard();
+
+		expect(cards(todo)).toEqual(["Apples", "Pears"]);
+		expect(within(done).getByText(t.loadingItems)).toBeTruthy();
+		// Neither empty nor counted: nobody knows yet.
+		const countVisibility = () =>
+			getComputedStyle(within(done).getByTitle(t.itemCountBadgeTitle))
+				.visibility;
+		expect(within(done).queryByText(t.emptyHeading)).toBeNull();
+		expect(countVisibility()).toBe("hidden");
+
+		act(() => {
+			queryClient.setQueryData(doneItems, makeBoard("done", ["Bread"]).items);
+		});
+		expect(cards(done)).toEqual(["Bread"]);
+		expect(countVisibility()).toBe("visible");
+		expect(within(done).queryByText(t.loadingItems)).toBeNull();
+	});
+
+	it("loads one board again when its items failed to load", async () => {
+		queryClient.removeQueries({ queryKey: doneItems });
+		const getItems = vi
+			.fn(async () => makeBoard("done", ["Bread"]).items)
+			.mockRejectedValueOnce(new Error("offline"));
+		await queryClient.prefetchQuery({ queryKey: doneItems, queryFn: getItems });
+
+		const { todo, done } = renderBoard();
+		expect(cards(todo)).toEqual(["Apples", "Pears"]);
+		expect(within(todo).queryByText(t.loadFailedHeading)).toBeNull();
+		expect(within(done).getByText(t.loadFailedHeading)).toBeTruthy();
+
+		await act(async () => {
+			fireEvent.click(
+				within(done).getByRole("button", { name: en.common.error.retry }),
+			);
+		});
+		expect(cards(done)).toEqual(["Bread"]);
+		expect(getItems).toHaveBeenCalledTimes(2);
 	});
 
 	it("selects a card on click, and a board's cards with select all", () => {
@@ -274,5 +332,39 @@ describe("KanbanBoard", () => {
 		expect(store.get(selectedItemIdsAtom)).toEqual(
 			new Set(["todo-0", "todo-1"]),
 		);
+	});
+
+	it("shows on a dragged card how many go with it", async () => {
+		const { todo } = renderBoard();
+		act(() => {
+			store.set(multiselectModeAtom, true);
+			store.set(setItemsSelectedAtom, ["todo-0", "todo-1", "done-0"], true);
+		});
+		searchFor("apples");
+
+		pickUp(todo.querySelectorAll("li")[0]);
+		await waitFor(() => expect(inTheAir()[0]?.textContent).toBe("Apples3"));
+
+		fireEvent.keyDown(window, { key: "Escape", keyCode: 27 });
+		await waitFor(() => expect(inTheAir()).toHaveLength(0));
+		expect(cards(todo)).toEqual(["Apples"]);
+	});
+
+	// jsdom runs no transitions, like a page where something turned them off.
+	it("puts a dropped card back in the list without a transition to end it", async () => {
+		const { todo } = renderBoard();
+
+		pickUp(todo.querySelectorAll("li")[0]);
+		fireEvent.mouseMove(window, { clientX: 30, clientY: 30 });
+		await waitFor(() => expect(inTheAir()).toHaveLength(1));
+		// The library moves the card in an animation frame.
+		await waitFor(() =>
+			expect(inTheAir()[0].style.transform).toContain("translate"),
+		);
+		fireEvent.mouseUp(window, { clientX: 30, clientY: 30 });
+		expect(inTheAir()).toHaveLength(1);
+
+		await waitFor(() => expect(inTheAir()).toHaveLength(0));
+		expect(cards(todo)).toEqual(["Apples", "Pears"]);
 	});
 });

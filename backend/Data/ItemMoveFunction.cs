@@ -2,8 +2,7 @@ namespace backend.Data;
 
 /// <summary>
 /// SQL for <c>public.move_private_item()</c>, which moves an item within or across boards' linked lists; called by
-/// <c>ItemEndpoints</c>. Shared by the migration and by the integration-test bootstrap, which builds its schema
-/// with EnsureCreated and so never runs migrations. Idempotent.
+/// <c>ItemEndpoints</c>. See <see cref="DatabaseObjects"/>.
 /// </summary>
 public static class ItemMoveFunction
 {

@@ -13,7 +13,7 @@ public partial class _20261226201716_DropPurgeFunctions : Migration
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
     {
-        // IF EXISTS: a new database never had them, because InitialCreate runs today's DatabaseObjects.
+        // IF EXISTS: a new database never had them, because InitialCreate no longer creates them.
         migrationBuilder.Sql(
             """
             DROP FUNCTION IF EXISTS public.purge_workspace_logs(int);

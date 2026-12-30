@@ -65,7 +65,7 @@ public sealed class UserAccountDeletion(
             await workspaceQuery.InvalidateWorkspaceAccessAsync(workspaceId, ct);
             await workspaceQuery.InvalidateWorkspaceInvitesAsync(workspaceId, ct);
             // Member counts in the remaining members' workspace lists.
-            await workspaceQuery.InvalidateWorkspaceListsForMembersAsync(workspaceId, userId, ct);
+            await workspaceQuery.InvalidateWorkspaceListsForMembersAsync(workspaceId, ct);
         }
 
         await workspaceQuery.InvalidateWorkspacesAsync(userId, ct);
@@ -96,6 +96,8 @@ public sealed class UserAccountDeletion(
             await realtime.NotifyAsync(workspaceId, WorkspaceRealtimeTopic.Access);
             await realtime.NotifyAsync(workspaceId, WorkspaceRealtimeTopic.Invites);
             await realtime.NotifyAsync(workspaceId, WorkspaceRealtimeTopic.BoardData);
+            await realtime.NotifyBoardChangesAsync(
+                workspaceId, deleted.AssignedBoards.Where(b => b.WorkspaceId == workspaceId).Select(b => b.BoardId));
         }
     }
 }

@@ -1,10 +1,14 @@
 import type { Board } from "@/lib/types/board";
 import type { Item } from "@/lib/types/item";
 
-/** A card's new place: on `boardId`, below `afterItemId` or on top when it is null. */
+/**
+ * The new place of one or more cards: on `boardId`, below `afterItemId` or on
+ * top when it is null. They land together, in the order `findItems` gives.
+ */
 export interface ItemMove {
-	itemId: string;
+	itemIds: ReadonlySet<string>;
 	boardId: string;
+	/** Never one of `itemIds`. */
 	afterItemId: string | null;
 }
 
@@ -106,25 +110,38 @@ export function findItem(
 		.find((item) => item.id === itemId);
 }
 
+/** The items in `itemIds` that exist, in the order of the boards and of the items on them. */
+export function findItems(
+	boards: ReadonlyArray<Board>,
+	itemIds: ReadonlySet<string>,
+): Array<Item> {
+	return boards
+		.flatMap((board) => board.items)
+		.filter((item) => itemIds.has(item.id));
+}
+
 /**
- * Moves an item, from whichever board it is on. Returns `boards` as they were
- * when the item or the target board doesn't exist, and puts the item on top
+ * Moves items, from whichever boards they are on. Returns `boards` as they were
+ * when none of the items or the target board exists, and puts the items on top
  * when `afterItemId` isn't on the target board.
  */
-export function moveItem(
+export function moveItems(
 	boards: ReadonlyArray<Board>,
-	{ itemId, boardId, afterItemId }: ItemMove,
+	{ itemIds, boardId, afterItemId }: ItemMove,
 ): Array<Board> {
-	const item = findItem(boards, itemId);
-	if (!item || !boards.some((board) => board.id === boardId)) {
+	const moved = findItems(boards, itemIds);
+	if (moved.length === 0 || !boards.some((board) => board.id === boardId)) {
 		return [...boards];
 	}
 
-	const others = removeItems(boards, new Set([itemId]));
+	const others = removeItems(boards, itemIds);
 	const target = others.find((board) => board.id === boardId);
 	const above =
 		target?.items.findIndex((other) => other.id === afterItemId) ?? -1;
-	return insertItemAt(others, boardId, above + 1, item);
+	return moved.reduce(
+		(result, item, i) => insertItemAt(result, boardId, above + 1 + i, item),
+		others,
+	);
 }
 
 /** Applies `fields` to every item in `itemIds`. Boards without one of them are returned as they were. */

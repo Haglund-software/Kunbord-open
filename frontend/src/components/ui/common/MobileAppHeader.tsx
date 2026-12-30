@@ -5,6 +5,7 @@ import {
 	Float,
 	Icon,
 	Presence,
+	Select,
 	Text,
 } from "@chakra-ui/react";
 import { useAtomValue, useSetAtom } from "jotai";
@@ -17,8 +18,8 @@ import {
 	SquareKanban,
 	X,
 } from "lucide-react";
-import type { ReactNode } from "react";
-import { useMultiselectActionButtons } from "@/components/board/multiselect/useMultiselectActionButtons";
+import type { ComponentProps, ReactNode } from "react";
+import { BulkPropertySelects } from "@/components/board/multiselect/BulkPropertySelects";
 import { openSettingsMenu } from "@/components/settings/SettingsMenuOverlayViewport";
 import { translations } from "@/i18n/translations";
 import { Show } from "@/lib/auth/session";
@@ -31,7 +32,7 @@ import { useOpenNewItem } from "@/utils/hooks/useOpenNewItem";
 import { useWorkspaceItemAccess } from "@/utils/hooks/useWorkspaceItemAccess";
 import { LocaleAtom } from "@/utils/jotai/Locale";
 import {
-	multiselectActionRequestAtom,
+	archiveSelectedOpenAtom,
 	multiselectHostReadyAtom,
 } from "@/utils/jotai/Multiselect";
 import { MOBILE_APP_DOCK_HEIGHT } from "./mobileAppDock";
@@ -44,14 +45,13 @@ function DockButton({
 	disabled = false,
 	badge,
 	onClick,
+	...button
 }: {
 	icon: LucideIcon;
 	label: string;
 	active?: boolean;
-	disabled?: boolean;
 	badge?: ReactNode;
-	onClick?: () => void;
-}) {
+} & ComponentProps<"button">) {
 	return (
 		<Flex
 			asChild
@@ -66,7 +66,7 @@ function DockButton({
 			cursor={disabled ? "not-allowed" : onClick ? "pointer" : "default"}
 			aria-current={active ? "page" : undefined}
 		>
-			<button type="button" disabled={disabled} onClick={onClick}>
+			<button type="button" disabled={disabled} onClick={onClick} {...button}>
 				<Box position="relative">
 					<Icon size="md">
 						<IconComp strokeWidth={active ? 2.5 : 2} />
@@ -95,8 +95,8 @@ function MultiselectDock() {
 	const t = translations[locale].item.multiselect;
 	const { setActive } = useMultiselectMode();
 	const count = useSelectedItemIds().size;
-	const setAction = useSetAtom(multiselectActionRequestAtom);
-	const buttons = useMultiselectActionButtons();
+	const setArchiveOpen = useSetAtom(archiveSelectedOpenAtom);
+	const { canDeleteItems } = useWorkspaceItemAccess();
 
 	return (
 		<Flex
@@ -134,15 +134,22 @@ function MultiselectDock() {
 					) : null
 				}
 			/>
-			{buttons.map(({ action, icon, label }) => (
+			<BulkPropertySelects
+				css={{ flex: "1", minWidth: "0" }}
+				renderTrigger={({ icon, label }) => (
+					<Select.Trigger asChild unstyled w="full" aria-label={label}>
+						<DockButton icon={icon} label={label} disabled={count === 0} />
+					</Select.Trigger>
+				)}
+			/>
+			{canDeleteItems && (
 				<DockButton
-					key={action}
-					icon={icon}
-					label={label}
+					icon={Archive}
+					label={t.archive}
 					disabled={count === 0}
-					onClick={() => setAction(action)}
+					onClick={() => setArchiveOpen(true)}
 				/>
-			))}
+			)}
 		</Flex>
 	);
 }

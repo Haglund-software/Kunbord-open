@@ -6,7 +6,7 @@ namespace backend.Features;
 
 /// <summary>
 /// What <see cref="IWorkspacePublicityService.ChangeAsync"/> did. Closed, so a <c>switch</c> over it must handle
-/// every case, and only <see cref="Changed"/> carries data.
+/// every case.
 /// </summary>
 public closed record class PublicityChange
 {
@@ -21,13 +21,8 @@ public closed record class PublicityChange
     /// <summary>The workspace already had the requested publicity.</summary>
     public sealed record class Unchanged : PublicityChange;
 
-    /// <param name="Publicity">The new publicity.</param>
-    /// <param name="RemovedCollaboratorIds">Collaborators who lost access; empty unless it became private.</param>
-    public sealed record class Changed(WorkspacePublicity Publicity, IReadOnlyList<Guid> RemovedCollaboratorIds)
-        : PublicityChange
-    {
-        public bool BecamePrivate => Publicity == WorkspacePublicity.Private;
-    }
+    /// <summary>The workspace now has the requested publicity.</summary>
+    public sealed record class Changed : PublicityChange;
 }
 
 public interface IWorkspacePublicityService
@@ -104,11 +99,10 @@ public class WorkspacePublicityService(DataContext context) : IWorkspacePublicit
             return new PublicityChange.Conflict();
         }
 
-        var removed = new List<Guid>();
-
         if (target == WorkspacePublicity.Private)
         {
-            // Checked after the guarded update so the row lock is held while counting.
+            // Checked after the guarded update, which holds the row lock: a join that is still running has committed by
+            // now, and a new one waits for this transaction (WorkspaceInviteEndpoints.JoinWorkspace).
             var hasMembers = await context.WorkspaceAccesses
                 .AnyAsync(wa => wa.WorkspaceId == workspaceId && wa.UserId != ownerId, ct);
             if (hasMembers)
@@ -117,15 +111,12 @@ public class WorkspacePublicityService(DataContext context) : IWorkspacePublicit
                 return new PublicityChange.HasMembers();
             }
 
-            // Safety net for a join that commits between the check above and this commit.
-            removed = await context.WorkspaceAccesses
-                .Where(wa => wa.WorkspaceId == workspaceId && wa.UserId != ownerId)
-                .Select(wa => wa.UserId)
-                .ToListAsync(ct);
-
+            // A private workspace has no notification emails. Sharing it again starts with them off.
             await context.WorkspaceAccesses
-                .Where(wa => wa.WorkspaceId == workspaceId)
-                .ExecuteDeleteAsync(ct);
+                .Where(wa => wa.WorkspaceId == workspaceId && wa.UserId == ownerId)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(wa => wa.EmailInterval, EmailNotificationInterval.Off)
+                    .SetProperty(wa => wa.LastNotificationEmailAt, (DateTime?)null), ct);
 
             await context.WorkspaceInvites
                 .Where(i => i.WorkspaceId == workspaceId)
@@ -142,22 +133,8 @@ public class WorkspacePublicityService(DataContext context) : IWorkspacePublicit
                     .SetProperty(x => x.LogRetentionDays, (short)0)
                     .SetProperty(x => x.UpdatedAt, now), ct);
         }
-        else
-        {
-            var ownerRowExists = await context.WorkspaceAccesses.AnyAsync(
-                wa => wa.WorkspaceId == workspaceId
-                      && wa.UserId == ownerId
-                      && wa.Permission == WorkspacePermission.Owner,
-                ct);
 
-            if (!ownerRowExists)
-            {
-                context.WorkspaceAccesses.Add(WorkspaceOwnerAccess.CreateOwnerRow(ownerId, workspaceId));
-                await context.SaveChangesAsync(ct);
-            }
-        }
-
-        await transaction.CommitAsync(ct);
-        return new PublicityChange.Changed(target, removed);
+        await transaction.CommitAsync(CancellationToken.None);
+        return new PublicityChange.Changed();
     }
 }

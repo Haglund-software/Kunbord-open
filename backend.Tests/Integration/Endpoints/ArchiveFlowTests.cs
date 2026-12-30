@@ -1294,6 +1294,24 @@ public class ArchiveFlowTests(PostgresIntegrationFixture fixture)
     }
 
     [Fact]
+    public async Task DeletingACategory_ClearsItInTheArchive()
+    {
+        using var owner = fixture.CreateClientForUser($"user_archive_cat_{Guid.NewGuid():N}");
+        var (workspaceId, boards) = await owner.CreateBoardsAsync();
+        var category = await owner.AddCategoryAsync(workspaceId);
+        var item = await owner.AddItemAsync(workspaceId, boards[0], categoryId: category);
+        (await owner.PostAsJsonAsync("/api/archive", new ArchiveItemRequest { WorkspaceId = workspaceId, ItemId = item },
+            TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
+        // Reading it caches the archive.
+        Assert.Equal(category, Assert.Single(await GetArchiveList(owner, workspaceId)).CategoryId);
+
+        (await owner.DeleteAsync($"/api/category/{category}?workspaceId={workspaceId}", TestContext.Current.CancellationToken))
+            .EnsureSuccessStatusCode();
+
+        Assert.Null(Assert.Single(await GetArchiveList(owner, workspaceId)).CategoryId);
+    }
+
+    [Fact]
     public async Task RestoreArchivedItems_ClearsAssigneeWhoLeftTheWorkspace()
     {
         using var ownerClient = fixture.CreateClientForUser($"user_restore_asg_{Guid.NewGuid():N}");

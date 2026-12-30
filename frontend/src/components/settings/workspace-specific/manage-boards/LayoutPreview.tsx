@@ -21,6 +21,7 @@ import {
 	arrangeBoards,
 } from "@/components/board/boardLayout";
 import { translations } from "@/i18n/translations";
+import { useDropFinish } from "@/lib/hooks/useDropFinish";
 import type { BoardSummary } from "@/lib/types/board";
 import type { UserWorkspaceSettings } from "@/lib/types/userWorkspaceSettings";
 import type {
@@ -211,6 +212,7 @@ function BoardTile({
 	provided: DraggableProvided;
 	snapshot: DraggableStateSnapshot;
 }) {
+	useDropFinish(provided, snapshot);
 	const locale = useAtomValue(LocaleAtom);
 	const t = translations[locale].settings.board.layout;
 	const { itemCountBadgeTitle } = translations[locale].itemContainer;

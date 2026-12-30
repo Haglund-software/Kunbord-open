@@ -1,6 +1,27 @@
-import type { Board } from "@/lib/types/board";
+import type { QueryClient } from "@tanstack/react-query";
+import type { Board, BoardHeader } from "@/lib/types/board";
 import type { Item } from "@/lib/types/item";
 import { Priorities } from "@/lib/types/item";
+import { queryKeys } from "@/queries";
+
+/** What `GET api/board/names` returns for these boards. */
+export const toHeaders = (boards: Array<Board>): Array<BoardHeader> =>
+	boards.map(({ items: _, ...header }) => header);
+
+/** Caches boards and all their items, as if they had just been fetched. */
+export function cacheBoards(
+	queryClient: QueryClient,
+	workspaceId: string,
+	boards: Array<Board>,
+) {
+	for (const { id, items } of boards) {
+		queryClient.setQueryData(queryKeys.boardItems(workspaceId, id), items);
+	}
+	queryClient.setQueryData(
+		queryKeys.boardNames(workspaceId),
+		toHeaders(boards),
+	);
+}
 
 /** A board with one item per name, for the board state tests. */
 export function makeBoard(

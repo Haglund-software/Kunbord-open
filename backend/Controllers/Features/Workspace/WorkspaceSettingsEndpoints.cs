@@ -111,14 +111,15 @@ public class WorkspaceSettingsEndpoints : WorkspaceScopedController
 
         try
         {
-            await _context.SaveChangesAsync(ct);
+            await _context.SaveChangesAsync(CancellationToken.None);
         }
         catch (DbUpdateException ex)
         {
             return BadRequest(new { error = "Failed to update preferences: " + ex.InnerException?.Message });
         }
 
-        await _workspaceQuery.InvalidateWorkspaceSettingsAsync(workspaceId, ct);
+        // Not tied to the request: the client going away must not leave the old settings cached.
+        await _workspaceQuery.InvalidateWorkspaceSettingsAsync(workspaceId, CancellationToken.None);
         await _realtime.NotifyAsync(workspaceId, WorkspaceRealtimeTopic.Settings, SignalRConnectionIdToExclude);
         return Ok(WorkspaceSettingsDto.FromEntity(settings));
     }
@@ -186,20 +187,21 @@ public class WorkspaceSettingsEndpoints : WorkspaceScopedController
 
         try
         {
-            await _context.SaveChangesAsync(ct);
+            await _context.SaveChangesAsync(CancellationToken.None);
         }
         catch (DbUpdateException)
         {
             return BadRequest(new { error = "Failed to update logging." });
         }
 
-        await _workspaceQuery.InvalidateWorkspaceSettingsAsync(workspaceId, ct);
+        // Not tied to the request: the client going away must not leave the old settings cached.
+        await _workspaceQuery.InvalidateWorkspaceSettingsAsync(workspaceId, CancellationToken.None);
         await _realtime.NotifyAsync(workspaceId, WorkspaceRealtimeTopic.Settings, SignalRConnectionIdToExclude);
         if (auth.Member.IsShared)
         {
             try
             {
-                await NotifyLoggingChangedAsync(auth.Member, fromDays, request.LogRetentionDays, ct);
+                await NotifyLoggingChangedAsync(auth.Member, fromDays, request.LogRetentionDays, CancellationToken.None);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -228,12 +230,7 @@ public class WorkspaceSettingsEndpoints : WorkspaceScopedController
             _ => NotificationKind.WorkspaceLogRetentionChanged,
         };
 
-        var recipients = await _context.WorkspaceAccesses
-            .AsNoTracking()
-            .Where(wa => wa.WorkspaceId == actor.WorkspaceId)
-            .Select(wa => wa.UserId)
-            .ToListAsync(ct);
-        recipients.Add(actor.OwnerId);
+        var recipients = await _workspaceQuery.GetCurrentMemberIdsAsync(actor.WorkspaceId, ct);
 
         var encryptedName = await _context.Workspaces
             .AsNoTracking()

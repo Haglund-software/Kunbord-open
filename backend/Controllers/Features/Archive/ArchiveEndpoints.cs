@@ -77,7 +77,7 @@ public class ArchiveEndpoints : WorkspaceScopedController
 
         // The cached list is shared between requests, so it is copied, never changed, to hide collaborator
         // fields (private) or former members' ids (shared).
-        var memberIds = await MemberIdsAsync(auth.Member, ct);
+        var memberIds = await _workspaceQuery.GetVisibleMemberIdsAsync(auth.Member, ct);
         return Ok(items.Select(item => ForViewer(item, memberIds)).ToList());
     }
 
@@ -108,7 +108,7 @@ public class ArchiveEndpoints : WorkspaceScopedController
 
         var logging = await _activityLog.PrimeAsync(member, ct);
 
-        TxOutcome<ArchivedItem>? outcome;
+        TxOutcome<(ArchivedItem Item, Guid BoardId)>? outcome;
         try
         {
             outcome = await SerializableTransaction.RunAsync(_context, _logger, "Archive item", async () =>
@@ -119,7 +119,7 @@ public class ArchiveEndpoints : WorkspaceScopedController
                     .FirstOrDefaultAsync(ct);
 
                 if (itemRow == null)
-                    return TxOutcome<ArchivedItem>.Fail(
+                    return TxOutcome<(ArchivedItem, Guid)>.Fail(
                         NotFound(new { error = "Item not found or not in this workspace." }));
 
                 var item = itemRow.Item;
@@ -142,7 +142,7 @@ public class ArchiveEndpoints : WorkspaceScopedController
 
                 await _context.SaveChangesAsync(ct);
 
-                return TxOutcome<ArchivedItem>.Ok(archived);
+                return TxOutcome<(ArchivedItem, Guid)>.Ok((archived, item.BoardId));
             }, ct);
         }
         catch (DbUpdateException)
@@ -150,12 +150,13 @@ public class ArchiveEndpoints : WorkspaceScopedController
             return BadRequest(new { error = "Failed to archive item." });
         }
 
-        if (outcome is null) return ConcurrencyConflict();
+        if (outcome is null) return ConcurrentUpdate;
         if (outcome.Failure is not null) return outcome.Failure;
-        var archivedItem = outcome.Value!;
+        var (archivedItem, boardId) = outcome.Value;
 
         await PublishChangeAsync(
             request.WorkspaceId,
+            [boardId],
             _archiveQuery.InvalidateArchivedItemsAsync(request.WorkspaceId, CancellationToken.None),
             _boardQuery.InvalidateBoardDetailsAsync(request.WorkspaceId, CancellationToken.None),
             _categoryQuery.InvalidateCategoriesAsync(request.WorkspaceId, CancellationToken.None),
@@ -166,7 +167,7 @@ public class ArchiveEndpoints : WorkspaceScopedController
             _crypto.Decrypt(archivedItem.Name, dataKey),
             _crypto.Decrypt(archivedItem.Description, dataKey),
             archivedItem.SourceBoardName == null ? null : _crypto.Decrypt(archivedItem.SourceBoardName, dataKey),
-            await MemberIdsAsync(member, ct));
+            await _workspaceQuery.GetVisibleMemberIdsAsync(member, ct));
 
         return CreatedAtAction(nameof(GetArchive), new { workspaceId = request.WorkspaceId }, dto);
     }
@@ -202,7 +203,7 @@ public class ArchiveEndpoints : WorkspaceScopedController
 
         var logging = await _activityLog.PrimeAsync(member, ct);
 
-        TxOutcome<bool>? outcome;
+        TxOutcome<List<Guid>>? outcome;
         try
         {
             outcome = await SerializableTransaction.RunAsync(_context, _logger, "Archive items", async () =>
@@ -213,7 +214,7 @@ public class ArchiveEndpoints : WorkspaceScopedController
                     .ToListAsync(ct);
 
                 if (rows.Count != itemIds.Count)
-                    return TxOutcome<bool>.Fail(
+                    return TxOutcome<List<Guid>>.Fail(
                         NotFound(new { error = "One or more items not found or not in this workspace." }));
 
                 // Relink each remaining item past the removed run in front of it. Adjacent selected
@@ -243,7 +244,7 @@ public class ArchiveEndpoints : WorkspaceScopedController
                         ct);
 
                 await _context.SaveChangesAsync(ct);
-                return TxOutcome<bool>.Ok(true);
+                return TxOutcome<List<Guid>>.Ok([.. rows.Select(r => r.Item.BoardId).Distinct()]);
             }, ct);
         }
         catch (DbUpdateException)
@@ -251,11 +252,12 @@ public class ArchiveEndpoints : WorkspaceScopedController
             return BadRequest(new { error = "Failed to archive items." });
         }
 
-        if (outcome is null) return ConcurrencyConflict();
+        if (outcome is null) return ConcurrentUpdate;
         if (outcome.Failure is not null) return outcome.Failure;
 
         await PublishChangeAsync(
             request.WorkspaceId,
+            outcome.Value!,
             _archiveQuery.InvalidateArchivedItemsAsync(request.WorkspaceId, CancellationToken.None),
             _boardQuery.InvalidateBoardDetailsAsync(request.WorkspaceId, CancellationToken.None),
             _categoryQuery.InvalidateCategoriesAsync(request.WorkspaceId, CancellationToken.None),
@@ -306,7 +308,7 @@ public class ArchiveEndpoints : WorkspaceScopedController
                 _crypto.Decrypt(existing.Name, dataKey),
                 _crypto.Decrypt(existing.Description, dataKey),
                 existing.SourceBoardName == null ? null : _crypto.Decrypt(existing.SourceBoardName, dataKey),
-                await MemberIdsAsync(member, ct)));
+                await _workspaceQuery.GetVisibleMemberIdsAsync(member, ct)));
 
         Guid? assigneeUserId = null;
         if (member.IsShared)
@@ -385,17 +387,18 @@ public class ArchiveEndpoints : WorkspaceScopedController
             return BadRequest(new { error = "Failed to create archived item." });
         }
 
-        if (outcome is null) return ConcurrencyConflict();
+        if (outcome is null) return ConcurrentUpdate;
         if (outcome.Failure is not null) return outcome.Failure;
         var archivedItem = outcome.Value!;
 
         await PublishChangeAsync(
             request.WorkspaceId,
+            boardIds: [],
             _archiveQuery.InvalidateArchivedItemsAsync(request.WorkspaceId, CancellationToken.None),
             _categoryQuery.InvalidateCategoriesAsync(request.WorkspaceId, CancellationToken.None),
             _workspaceQuery.InvalidateWorkspacesAsync(member.UserId, CancellationToken.None));
 
-        var dto = ToDto(archivedItem, trimmedName, description, null, await MemberIdsAsync(member, ct));
+        var dto = ToDto(archivedItem, trimmedName, description, null, await _workspaceQuery.GetVisibleMemberIdsAsync(member, ct));
 
         return CreatedAtAction(nameof(GetArchive), new { workspaceId = request.WorkspaceId }, dto);
     }
@@ -468,11 +471,12 @@ public class ArchiveEndpoints : WorkspaceScopedController
         {
             // Only a deadlock (40P01) can occur at this isolation level.
             _logger.LogWarning(ex, "Delete archived items aborted by PostgreSQL");
-            return ConcurrencyConflict();
+            return ConcurrentUpdate;
         }
 
         await PublishChangeAsync(
             request.WorkspaceId,
+            boardIds: [],
             _archiveQuery.InvalidateArchivedItemsAsync(request.WorkspaceId, CancellationToken.None));
 
         return NoContent();
@@ -601,12 +605,13 @@ public class ArchiveEndpoints : WorkspaceScopedController
             return BadRequest(new { error = "Failed to restore archived items." });
         }
 
-        if (outcome is null) return ConcurrencyConflict();
+        if (outcome is null) return ConcurrentUpdate;
         if (outcome.Failure is not null) return outcome.Failure;
 
         // Restored items count towards their board and their category.
         await PublishChangeAsync(
             request.WorkspaceId,
+            [request.BoardId],
             _archiveQuery.InvalidateArchivedItemsAsync(request.WorkspaceId, CancellationToken.None),
             _boardQuery.InvalidateBoardDetailsAsync(request.WorkspaceId, CancellationToken.None),
             _categoryQuery.InvalidateCategoriesAsync(request.WorkspaceId, CancellationToken.None));
@@ -671,7 +676,9 @@ public class ArchiveEndpoints : WorkspaceScopedController
     /// swallowed, because the change is already committed and a 500 would only make the client retry it.
     /// Callers pass <see cref="CancellationToken.None"/> so a client that disconnects cannot skip this.
     /// </summary>
-    private async Task PublishChangeAsync(Guid workspaceId, params Task[] invalidations)
+    /// <param name="boardIds">The boards whose items changed. None when the change stayed inside the archive.</param>
+    private async Task PublishChangeAsync(
+        Guid workspaceId, IReadOnlyCollection<Guid> boardIds, params Task[] invalidations)
     {
         try
         {
@@ -683,16 +690,8 @@ public class ArchiveEndpoints : WorkspaceScopedController
         }
 
         await _realtime.NotifyAsync(workspaceId, WorkspaceRealtimeTopic.BoardData, SignalRConnectionIdToExclude);
+        await _realtime.NotifyBoardChangesAsync(workspaceId, boardIds, SignalRConnectionIdToExclude);
     }
-
-    private ActionResult ConcurrencyConflict() =>
-        Conflict(new { error = "Concurrent update detected. Please retry." });
-
-    /// <summary>Current members of a shared workspace, or null for a private one, which shows no people.</summary>
-    private async Task<IReadOnlySet<Guid>?> MemberIdsAsync(WorkspaceMember member, CancellationToken ct) =>
-        member.IsShared
-            ? await _workspaceQuery.GetWorkspaceMemberIdsAsync(member.WorkspaceId, member.OwnerId, ct)
-            : null;
 
     private static ArchivedItemDto ToDto(
         ArchivedItem source,
@@ -767,6 +766,7 @@ public class CreateArchivedItemRequest
     [MaxLength(200)]
     public string? Description { get; set; }
 
+    [EnumDataType(typeof(ItemPriority))]
     public ItemPriority Priority { get; set; } = ItemPriority.None;
 
     public Guid? CategoryId { get; set; }

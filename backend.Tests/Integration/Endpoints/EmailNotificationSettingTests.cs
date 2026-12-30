@@ -88,23 +88,6 @@ public class EmailNotificationSettingTests(PostgresIntegrationFixture fixture)
         Assert.Empty(await GetListAsync(stranger));
     }
 
-    [Fact]
-    public async Task AnOwnerWithoutAnAccessRow_IsListedAsOff_AndCanTurnEmailsOn()
-    {
-        using var owner = fixture.CreateClientForUser($"user_email_owner_{Guid.NewGuid():N}");
-        var workspaceId = await CreateWorkspaceAsync(owner, WorkspacePublicity.Shared);
-        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
-        {
-            var context = scope.ServiceProvider.GetRequiredService<DataContext>();
-            await context.WorkspaceAccesses.Where(wa => wa.WorkspaceId == workspaceId).ExecuteDeleteAsync(Ct);
-        }
-
-        Assert.Equal(EmailNotificationInterval.Off, await GetIntervalAsync(owner, workspaceId));
-
-        (await PatchAsync(owner, workspaceId, "daily")).EnsureSuccessStatusCode();
-        Assert.Equal(EmailNotificationInterval.Daily, await GetIntervalAsync(owner, workspaceId));
-    }
-
     private const string Url = "/api/workspaceaccess/me/email-notifications";
 
     private static Task<HttpResponseMessage> PatchAsync(HttpClient client, Guid workspaceId, object? interval) =>

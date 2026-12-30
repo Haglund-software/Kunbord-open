@@ -16,7 +16,15 @@ namespace backend.SignalR;
 public interface IWorkspaceHubClient
 {
     Task UserJoinedWorkspace(Guid workspaceId, string message);
+
+    /// <summary>The boards themselves, the categories or the archive changed. <c>BoardChanges</c> covers the items.</summary>
     Task WorkspaceChange(Guid workspaceId);
+
+    /// <summary>
+    /// The items on these boards changed, and with them the item counts: refetch those, and leave the other boards alone.
+    /// </summary>
+    Task BoardChanges(Guid workspaceId, IReadOnlyList<Guid> boardIds);
+
     Task WorkspaceUpdated(Guid workspaceId);
     Task UserUpdatedWorkspaceAccess(Guid workspaceId);
     Task WorkspaceInviteChanged(Guid workspaceId);

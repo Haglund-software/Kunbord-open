@@ -1,9 +1,24 @@
 import type { Locale } from "@/i18n/translations";
-import type { Board, BoardSummary, BoardTemplateId } from "@/lib/types/board";
+import type {
+	Board,
+	BoardHeader,
+	BoardSummary,
+	BoardTemplateId,
+} from "@/lib/types/board";
+import type { Item } from "@/lib/types/item";
 import { api, ignoringNotFound, TIMEOUT } from "./client";
 
-export const getBoards = (workspaceId: string) =>
-	api.get("api/board", { searchParams: { workspaceId } }).json<Array<Board>>();
+/** Every board in order, without the items. */
+export const getBoardNames = (workspaceId: string) =>
+	api
+		.get("api/board/names", { searchParams: { workspaceId } })
+		.json<Array<BoardHeader>>();
+
+/** One board's items, in order. */
+export const getBoardItems = (workspaceId: string, boardId: string) =>
+	api
+		.get(`api/board/${boardId}/items`, { searchParams: { workspaceId } })
+		.json<Array<Item>>();
 
 /** Every board with its item count, without the items. */
 export const getBoardSummaries = (workspaceId: string) =>

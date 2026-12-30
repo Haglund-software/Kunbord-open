@@ -4,7 +4,7 @@ import { api, publicApi } from "./client";
 /** Who may create an account once the instance has its Owner. */
 export type RegistrationMode = "inviteOnly" | "open" | "closed";
 
-export type InstanceRole = "Owner" | "Member";
+export type InstanceRole = "Owner" | "Admin" | "Member";
 
 /** What the sign-in and sign-up pages need to know before anyone is signed in. */
 export interface AuthConfig {
@@ -27,7 +27,12 @@ export type Session =
 			/** Such as `v****@example.com`. Only `revealEmail` gets the whole address. */
 			maskedEmail: string;
 			emailConfirmed: boolean;
-			role: InstanceRole | null;
+			role: InstanceRole;
+			/** AI is on for the whole Kunbord. */
+			aiEnabled: boolean;
+			/** The account may use AI while it is on, where a workspace has it on. */
+			canUseAi: boolean;
+			canCreateWorkspaces: boolean;
 	  }
 	| {
 			signedIn: false;
@@ -35,6 +40,9 @@ export type Session =
 			maskedEmail: null;
 			emailConfirmed: false;
 			role: null;
+			aiEnabled: false;
+			canUseAi: false;
+			canCreateWorkspaces: false;
 	  };
 
 export const SIGNED_OUT: Session = {
@@ -43,6 +51,9 @@ export const SIGNED_OUT: Session = {
 	maskedEmail: null,
 	emailConfirmed: false,
 	role: null,
+	aiEnabled: false,
+	canUseAi: false,
+	canCreateWorkspaces: false,
 };
 
 export interface RegisterResponse {

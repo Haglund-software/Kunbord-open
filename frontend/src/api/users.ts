@@ -24,7 +24,7 @@ export const getUserInfo = (userId?: string) => {
 		.json<UserInfo>();
 };
 
-/** Every account on this Kunbord, the Owner first and then by username. */
+/** Every account on this Kunbord: the Owner, the Admins and then everyone else, each by username. */
 export const getAllUsers = () =>
 	api.get("api/user/all").json<Array<InstanceUser>>();
 

@@ -5,15 +5,12 @@ import type {
 import { Draggable } from "@hello-pangea/dnd";
 import { useSetAtom } from "jotai";
 import type { Item } from "@/lib/types/item";
-import {
-	toggleItemSelectionAtom,
-	useIsItemSelected,
-} from "@/utils/jotai/Multiselect";
 import { useBoardSettings } from "../BoardSettings";
 import type { CardInteraction } from "../state/cardInteraction";
-import { noteGrabPointerAtom } from "../state/itemDrag";
+import { noteGrabPointerAtom, useIsItemInDrag } from "../state/itemDrag";
 import { KanbanCardContent } from "./KanbanCardContent";
 import { KanbanCardFrame } from "./KanbanCardFrame";
+import { useCardSelection } from "./useCardSelection";
 import { rememberGrabPoint, useLandingSlide } from "./useDragMorph";
 
 const CARD_CURSOR: Record<CardInteraction, string> = {
@@ -23,7 +20,6 @@ const CARD_CURSOR: Record<CardInteraction, string> = {
 };
 
 interface KanbanCardProps {
-	boardId: string;
 	item: Item;
 	index: number;
 	color: string;
@@ -38,7 +34,7 @@ export function KanbanCard(props: KanbanCardProps) {
 		<Draggable
 			draggableId={props.item.id}
 			index={props.index}
-			isDragDisabled={props.interaction !== "drag"}
+			isDragDisabled={props.interaction === "static"}
 		>
 			{(provided, snapshot) => (
 				<KanbanListCard provided={provided} snapshot={snapshot} {...props} />
@@ -60,21 +56,16 @@ interface KanbanListCardProps extends KanbanCardProps {
 function KanbanListCard({
 	provided,
 	snapshot,
-	boardId,
 	item,
 	color,
 	interaction,
 	striped,
 }: KanbanListCardProps) {
 	const { cardDensity } = useBoardSettings();
-	const isChecked = useIsItemSelected(boardId, item.id);
-	const toggleSelection = useSetAtom(toggleItemSelectionAtom);
+	const selection = useCardSelection(item.id);
+	const isInDrag = useIsItemInDrag(item.id);
 	const noteGrabPointer = useSetAtom(noteGrabPointerAtom);
 	const landingRef = useLandingSlide(item.id);
-
-	const toggle = () => toggleSelection(boardId, item.id);
-	const selection =
-		interaction === "select" ? { isChecked, toggle } : undefined;
 
 	return (
 		<KanbanCardFrame
@@ -86,11 +77,16 @@ function KanbanListCard({
 			color={color}
 			striped={striped}
 			cursor={CARD_CURSOR[interaction]}
+			// It goes where the dragged card is dropped.
+			faded={isInDrag && !snapshot.isDragging}
 			onPointerDown={(event) => {
 				rememberGrabPoint(event);
 				noteGrabPointer(event.pointerType);
 			}}
-			onClick={selection?.toggle}
+			onClick={(event) => {
+				// The library cancels the click that ends a drag.
+				if (!event.defaultPrevented) selection?.toggle();
+			}}
 		>
 			<KanbanCardContent item={item} color={color} selection={selection} />
 		</KanbanCardFrame>

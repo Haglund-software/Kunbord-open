@@ -4,14 +4,16 @@ import type {
 	DroppableStateSnapshot,
 } from "@hello-pangea/dnd";
 import { useAtomValue } from "jotai";
+import { SimpleLoader } from "@/components/ui/common/SimpleLoader";
 import { translations } from "@/i18n/translations";
-import { useBoard } from "@/lib/hooks/boardsStore";
+import { useBoard, useBoardItemsStatus } from "@/lib/hooks/boardsStore";
 import { LocaleAtom } from "@/utils/jotai/Locale";
 import { useBoardSettings } from "../BoardSettings";
 import { LIST_DENSITY_STYLES } from "../card/cardStyles";
 import { KanbanCard } from "../card/KanbanCard";
 import { useCardInteraction } from "../state/cardInteraction";
 import { useVisibleItems } from "../state/visibleItems";
+import { ColumnLoadFailed } from "./ColumnLoadFailed";
 import { ColumnMessage } from "./ColumnMessage";
 
 interface ColumnItemsProps {
@@ -27,12 +29,13 @@ export function ColumnItems({ boardId, provided, snapshot }: ColumnItemsProps) {
 
 	const board = useBoard(boardId);
 	const visibleItems = useVisibleItems(boardId);
+	const status = useBoardItemsStatus(boardId);
 	const { cardDensity, stripedBoards } = useBoardSettings();
 	const interaction = useCardInteraction();
 	const boardColor = board?.boardColor.hexCode ?? "";
 
 	const itemCount = board?.items.length ?? 0;
-	const isEmpty = board !== undefined && itemCount === 0;
+	const isEmpty = board !== undefined && status === "ready" && itemCount === 0;
 	// The search hides every card.
 	const isAllHidden = itemCount > 0 && visibleItems.length === 0;
 
@@ -57,6 +60,8 @@ export function ColumnItems({ boardId, provided, snapshot }: ColumnItemsProps) {
 					{t.boardNotFound}
 				</Box>
 			)}
+			{board && status === "loading" && <SimpleLoader text={t.loadingItems} />}
+			{board && status === "failed" && <ColumnLoadFailed boardId={boardId} />}
 			{isEmpty && <ColumnMessage heading={t.emptyHeading} body={t.emptyBody} />}
 			{isAllHidden && (
 				<ColumnMessage
@@ -68,7 +73,6 @@ export function ColumnItems({ boardId, provided, snapshot }: ColumnItemsProps) {
 			{visibleItems.map((item, index) => (
 				<KanbanCard
 					key={item.id}
-					boardId={boardId}
 					item={item}
 					index={index}
 					color={boardColor}

@@ -18,7 +18,7 @@ function isApiCall(request: Request, method: string, path: string) {
 /** Opens the board and returns the workspace id its board request names. */
 async function openBoard(page: Page) {
   const boardsRequest = page.waitForRequest((request) =>
-    isApiCall(request, "GET", "/api/board"),
+    isApiCall(request, "GET", "/api/board/names"),
   )
   await page.goto("/")
   await expect(
@@ -59,11 +59,8 @@ async function openSettingsItemCount(page: Page) {
   const details = page.waitForResponse((response) =>
     isApiCall(response.request(), "GET", "/api/board/details"),
   )
-  await page.getByRole("button", { name: "Open user menu" }).click()
-  await page
-    .getByRole("dialog", { name: "Account panel" })
-    .getByRole("button", { name: "Settings", exact: true })
-    .click()
+  await page.getByRole("button", { name: "Account menu" }).click()
+  await page.getByRole("menuitem", { name: "Settings", exact: true }).click()
   const settings = page.getByRole("dialog", { name: "Settings" })
   await settings.getByRole("tab", { name: "Workspaces" }).click()
   const boards = (await (await details).json()) as Array<{ itemCount: number }>
@@ -111,9 +108,15 @@ async function removeTestItems(page: Page, workspaceId: string) {
   const query = `workspaceId=${encodeURIComponent(workspaceId)}`
 
   const boards = (await (
-    await call("GET", `api/board?${query}`)
-  ).json()) as Array<{ items: Array<{ id: string; name: string }> }>
-  const onBoards = boards.flatMap((board) => board.items).filter(isTestItem)
+    await call("GET", `api/board/names?${query}`)
+  ).json()) as Array<{ id: string }>
+  const items = await Promise.all(
+    boards.map(async ({ id }) => {
+      const response = await call("GET", `api/board/${id}/items?${query}`)
+      return (await response.json()) as Array<{ id: string; name: string }>
+    }),
+  )
+  const onBoards = items.flat().filter(isTestItem)
   if (onBoards.length > 0) {
     await call("POST", "api/archive/bulk", {
       workspaceId,
@@ -180,8 +183,8 @@ test.describe("board item counts refresh after the user's own changes", () => {
       .first()
       .click()
     for (const name of names) {
-      // In multiselect mode cards are plain list items with a checkbox.
-      const card = page.getByRole("listitem").filter({ hasText: name })
+      // By tag: a card that can be dragged has the role of a button.
+      const card = page.locator("li").filter({ hasText: name })
       await card.click()
       await expect(card.getByRole("checkbox")).toBeChecked()
     }

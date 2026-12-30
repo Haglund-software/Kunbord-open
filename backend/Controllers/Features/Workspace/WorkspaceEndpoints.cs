@@ -1,5 +1,4 @@
 using System.ComponentModel.DataAnnotations;
-using System.Data;
 using System.Text.Json.Serialization;
 using backend.Authorization;
 using backend.Constants;
@@ -19,6 +18,9 @@ namespace backend.Features;
 [Produces("application/json")]
 public class WorkspaceEndpoints : WorkspaceScopedController
 {
+    /// <summary>The caller may not create workspaces (<see cref="InstanceMember.CanCreateWorkspaces"/>).</summary>
+    public const string CreationNotAllowedCode = "workspace_creation_not_allowed";
+
     private readonly DataContext _context;
     private readonly WorkspaceQuery _workspaceQuery;
     private readonly BoardQuery _boardQuery;
@@ -28,6 +30,8 @@ public class WorkspaceEndpoints : WorkspaceScopedController
     private readonly IWorkspaceRealtimeNotifier _realtime;
     private readonly IWorkspacePublicityService _publicity;
     private readonly IWorkspaceActivityLog _activityLog;
+    private readonly IInstanceAuthorizer _instance;
+    private readonly ILogger<WorkspaceEndpoints> _logger;
 
     public WorkspaceEndpoints(
         DataContext context,
@@ -39,6 +43,8 @@ public class WorkspaceEndpoints : WorkspaceScopedController
         IWorkspaceRealtimeNotifier realtime,
         IWorkspacePublicityService publicity,
         IWorkspaceActivityLog activityLog,
+        IInstanceAuthorizer instance,
+        ILogger<WorkspaceEndpoints> logger,
         IWorkspaceAuthorizer workspaceAuthorizer)
         : base(workspaceAuthorizer)
     {
@@ -51,6 +57,8 @@ public class WorkspaceEndpoints : WorkspaceScopedController
         _realtime = realtime;
         _publicity = publicity;
         _activityLog = activityLog;
+        _instance = instance;
+        _logger = logger;
     }
 
     /// <summary>
@@ -67,10 +75,10 @@ public class WorkspaceEndpoints : WorkspaceScopedController
         if (workspaces.Count > 0) return Ok(workspaces);
 
         // A new user's first load creates their default workspace. Serializable, so two tabs racing here still
-        // end with one default workspace.
+        // end with one default workspace. Also for someone who may not create workspaces: the app needs one to show.
         await _workspaceQuery.EnsureDefaultUserWorkspaceAsync(userId, ct);
-        await _workspaceQuery.InvalidateWorkspacesAsync(userId, ct);
-        await _workspaceQuery.InvalidateCanViewUserInfoAsync(userId, ct);
+        await _workspaceQuery.InvalidateWorkspacesAsync(userId, CancellationToken.None);
+        await _workspaceQuery.InvalidateCanViewUserInfoAsync(userId, CancellationToken.None);
 
         workspaces = await _workspaceQuery.GetWorkspacesAsync(userId, ct);
         return workspaces.Count > 0
@@ -80,7 +88,7 @@ public class WorkspaceEndpoints : WorkspaceScopedController
 
 
     /// <summary>
-    /// Create a new workspace for the authenticated user.
+    /// Create a new workspace for the authenticated user, if the Owner and Admins of this Kunbord let them.
     /// </summary>
     [HttpPost]
     [ProducesResponseType(StatusCodes.Status201Created)]
@@ -93,87 +101,61 @@ public class WorkspaceEndpoints : WorkspaceScopedController
     {
         if (CurrentUserId is not Guid userId) return Unauthorized();
 
-        var trimmed = request.Name.Trim();
+        var caller = await _instance.FindMemberAsync(userId, ct);
+        if (caller is null || !caller.CanCreateWorkspaces)
+            return Forbidden("You do not have permission to create workspaces on this Kunbord.", CreationNotAllowedCode);
 
-        await using var transaction = await _context.Database.BeginTransactionAsync(
-            IsolationLevel.Serializable, ct);
+        var trimmed = request.Name.Trim();
+        var publicity = request.Publicity ?? WorkspacePublicity.Private;
+        if (!Enum.IsDefined(publicity))
+            return BadRequest(new { error = "Workspace publicity is invalid." });
+
+        TxOutcome<Workspace>? outcome;
         try
         {
-            // Duplicate name check, in memory because names are encrypted. Inside the transaction, so two
-            // concurrent creates cannot both pass it.
-            var existingWorkspaces = await _context.Workspaces
-                .AsNoTracking()
-                .Where(w => w.OwnerId == userId)
-                .Select(w => new { w.Name, w.DataKey })
-                .ToListAsync(ct);
-
-            var isDuplicate = existingWorkspaces.Any(w => _crypto.Decrypt(w.Name, w.DataKey) == trimmed);
-            if (isDuplicate)
+            // Two creates at once collide on the name check; the helper retries the loser.
+            outcome = await SerializableTransaction.RunAsync(_context, _logger, "Create workspace", async () =>
             {
-                await transaction.RollbackAsync(ct);
-                return Conflict(new { error = "A workspace with this name already exists." });
-            }
+                // Duplicate name check, in memory because names are encrypted. Inside the transaction, so two
+                // concurrent creates cannot both pass it.
+                var existingWorkspaces = await _context.Workspaces
+                    .AsNoTracking()
+                    .Where(w => w.OwnerId == userId)
+                    .Select(w => new { w.Name, w.DataKey })
+                    .ToListAsync(ct);
 
-            var requestedPublicity = request.Publicity ?? WorkspacePublicity.Private;
-            if (!Enum.IsDefined(requestedPublicity))
-            {
-                await transaction.RollbackAsync(ct);
-                return BadRequest(new { error = "Workspace publicity is invalid." });
-            }
+                if (existingWorkspaces.Any(w => _crypto.Decrypt(w.Name, w.DataKey) == trimmed))
+                    return TxOutcome<Workspace>.Fail(
+                        Conflict(new { error = "A workspace with this name already exists." }));
 
-            var workspaceId = Guid.CreateVersion7();
-            var dataKey = _crypto.CreateDataKey();
-            var workspace = new Workspace
-            {
-                Id = workspaceId,
-                OwnerId = userId,
-                Name = _crypto.Encrypt(trimmed, dataKey),
-                Publicity = requestedPublicity,
-                DataKey = dataKey,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow,
-                Settings = new WorkspaceSettings
-                {
-                    Id = Guid.CreateVersion7(),
-                    WorkspaceId = workspaceId,
-                    Preferences = new WorkspacePreferences(),
-                    CreatedAt = DateTime.UtcNow,
-                    UpdatedAt = DateTime.UtcNow,
-                }
-            };
-
-            await _context.Workspaces.AddAsync(workspace, ct);
-
-            if (requestedPublicity == WorkspacePublicity.Shared)
-            {
-                _context.WorkspaceAccesses.Add(WorkspaceOwnerAccess.CreateOwnerRow(userId, workspaceId));
-            }
-
-            await _context.SaveChangesAsync(ct);
-            await transaction.CommitAsync(ct);
-            await _workspaceQuery.InvalidateWorkspacesAsync(userId, ct);
-            await _workspaceQuery.InvalidateCanViewUserInfoAsync(userId, ct);
-            return Created((string?)null, new WorkspaceDto
-            {
-                Id = workspace.Id,
-                Name = trimmed,
-                Publicity = workspace.Publicity,
-                Access = WorkspacePermission.Owner,
-                BoardCount = 0,
-                CreatedAt = workspace.CreatedAt,
-                UpdatedAt = workspace.UpdatedAt,
-            });
-        }
-        catch (Exception ex) when (PostgresConcurrency.IsSerializationFailure(ex))
-        {
-            await transaction.RollbackAsync(ct);
-            return Conflict(new { error = "Workspace was modified concurrently. Please retry." });
+                var newWorkspace = WorkspaceFactory.Create(_crypto, userId, trimmed, publicity);
+                _context.Workspaces.Add(newWorkspace);
+                await _context.SaveChangesAsync(ct);
+                return TxOutcome<Workspace>.Ok(newWorkspace);
+            }, ct);
         }
         catch (DbUpdateException ex)
         {
-            await transaction.RollbackAsync(ct);
             return BadRequest(new { error = "Failed to create workspace: " + ex.InnerException?.Message });
         }
+
+        if (outcome is null) return ConcurrentUpdate;
+        if (outcome.Failure is not null) return outcome.Failure;
+        var workspace = outcome.Value!;
+
+        // Not tied to the request: the client going away must not leave the old list cached.
+        await _workspaceQuery.InvalidateWorkspacesAsync(userId, CancellationToken.None);
+        await _workspaceQuery.InvalidateCanViewUserInfoAsync(userId, CancellationToken.None);
+        return Created((string?)null, new WorkspaceDto
+        {
+            Id = workspace.Id,
+            Name = trimmed,
+            Publicity = workspace.Publicity,
+            Access = WorkspacePermission.Owner,
+            BoardCount = 0,
+            CreatedAt = workspace.CreatedAt,
+            UpdatedAt = workspace.UpdatedAt,
+        });
     }
 
     /// <summary>
@@ -239,9 +221,6 @@ public class WorkspaceEndpoints : WorkspaceScopedController
         var error = await RenameCoreAsync(auth.Member, trimmed, ct);
         if (error != null) return error;
 
-
-        // broadcast to all clients 
-
         return await BuildDtoAsync(id, userId, ct);
     }
 
@@ -286,56 +265,52 @@ public class WorkspaceEndpoints : WorkspaceScopedController
             .FirstOrDefaultAsync(ct);
 
         if (target == null) return NotFound(new { error = "Workspace not found." });
-        var currentName = _crypto.Decrypt(target.Name, target.DataKey);
-        if (currentName == trimmed) return null;
+        if (_crypto.Decrypt(target.Name, target.DataKey) == trimmed) return null;
 
         await _activityLog.PrimeAsync(actor, ct);
 
         // Serializable only on the path that actually writes, so the uniqueness check can't race.
-        await using var transaction = await _context.Database.BeginTransactionAsync(
-            IsolationLevel.Serializable, ct);
-        try
+        var outcome = await SerializableTransaction.RunAsync(_context, _logger, "Rename workspace", async () =>
         {
-            var others = await _context.Workspaces
+            var owned = await _context.Workspaces
                 .AsNoTracking()
-                .Where(w => w.OwnerId == userId && w.Id != id)
-                .Select(w => new { w.Name, w.DataKey })
+                .Where(w => w.OwnerId == userId)
+                .Select(w => new { w.Id, w.Name, w.DataKey })
                 .ToListAsync(ct);
 
-            if (others.Any(o => _crypto.Decrypt(o.Name, o.DataKey) == trimmed))
-            {
-                await transaction.RollbackAsync(ct);
-                return Conflict(new { error = "A workspace with this name already exists." });
-            }
+            // Read again: on a retry, the request it lost to may have renamed or deleted this workspace.
+            var workspace = owned.FirstOrDefault(w => w.Id == id);
+            if (workspace is null)
+                return TxOutcome<bool>.Fail(NotFound(new { error = "Workspace not found." }));
 
-            var encryptedName = _crypto.Encrypt(trimmed, target.DataKey);
+            if (owned.Any(w => w.Id != id && _crypto.Decrypt(w.Name, w.DataKey) == trimmed))
+                return TxOutcome<bool>.Fail(Conflict(new { error = "A workspace with this name already exists." }));
+
+            var previousName = _crypto.Decrypt(workspace.Name, workspace.DataKey);
+            if (previousName == trimmed)
+                return TxOutcome<bool>.Ok(false);
+
+            var encryptedName = _crypto.Encrypt(trimmed, workspace.DataKey);
             var now = DateTime.UtcNow;
-            var affected = await _context.Workspaces
-                .Where(w => w.Id == id && w.OwnerId == userId)
+            await _context.Workspaces
+                .Where(w => w.Id == id)
                 .ExecuteUpdateAsync(s => s
                     .SetProperty(w => w.Name, encryptedName)
                     .SetProperty(w => w.UpdatedAt, now), ct);
 
-            if (affected == 0)
-            {
-                await transaction.RollbackAsync(ct);
-                return NotFound(new { error = "Workspace not found." });
-            }
-
             await _activityLog.RecordAsync(
                 actor, WorkspaceLogAction.WorkspaceUpdated, WorkspaceLogEntityType.Workspace, id,
-                new WorkspaceUpdatedLogPayload(new WorkspaceChangesLogPayload(Name: [currentName, trimmed])), ct);
+                new WorkspaceUpdatedLogPayload(new WorkspaceChangesLogPayload(Name: [previousName, trimmed])), ct);
             await _context.SaveChangesAsync(ct);
+            return TxOutcome<bool>.Ok(true);
+        }, ct);
 
-            await transaction.CommitAsync(ct);
-        }
-        catch (Exception ex) when (PostgresConcurrency.IsSerializationFailure(ex))
-        {
-            await transaction.RollbackAsync(ct);
-            return Conflict(new { error = "Workspace was modified concurrently. Please retry." });
-        }
+        if (outcome is null) return ConcurrentUpdate;
+        if (outcome.Failure is not null) return outcome.Failure;
+        if (!outcome.Value) return null;
 
-        await _workspaceQuery.InvalidateWorkspaceListsForMembersAsync(id, userId, ct);
+        // Not tied to the request: the client going away must not leave the old name cached.
+        await _workspaceQuery.InvalidateWorkspaceListsForMembersAsync(id, CancellationToken.None);
         await _realtime.NotifyAsync(id, WorkspaceRealtimeTopic.Workspace, SignalRConnectionIdToExclude);
         return null;
     }
@@ -345,8 +320,8 @@ public class WorkspaceEndpoints : WorkspaceScopedController
         Guid id, Guid userId, WorkspacePublicity target, CancellationToken ct)
     {
         var change = await _publicity.ChangeAsync(id, userId, target, ct);
-        if (change is PublicityChange.Changed changed)
-            await PublishPublicityChangeAsync(id, userId, changed, ct);
+        if (change is PublicityChange.Changed)
+            await PublishPublicityChangeAsync(id, userId, target);
 
         // PublicityChange is closed: a new case is a compile-time warning here until it is handled.
         return change switch
@@ -362,38 +337,34 @@ public class WorkspaceEndpoints : WorkspaceScopedController
         };
     }
 
-    /// <summary>Side effects run after commit so no lock is held while talking to the cache or SignalR.</summary>
-    private async Task PublishPublicityChangeAsync(
-        Guid id, Guid userId, PublicityChange.Changed changed, CancellationToken ct)
+    /// <summary>
+    /// Side effects run after commit so no lock is held while talking to the cache or SignalR. Not tied to the request: the
+    /// client going away must not leave the old publicity cached.
+    /// </summary>
+    private async Task PublishPublicityChangeAsync(Guid id, Guid userId, WorkspacePublicity publicity)
     {
-        var removed = changed.RemovedCollaboratorIds;
+        var becamePrivate = publicity == WorkspacePublicity.Private;
         List<Task> invalidations =
         [
-            _workspaceQuery.InvalidateWorkspacesAsync(userId, ct),
-            _workspaceQuery.InvalidateWorkspaceAccessAsync(id, ct),
+            _workspaceQuery.InvalidateWorkspacesAsync(userId),
+            _workspaceQuery.InvalidateWorkspaceAccessAsync(id),
         ];
 
-        if (changed.BecamePrivate)
+        if (becamePrivate)
         {
-            invalidations.Add(_workspaceQuery.InvalidateWorkspaceInvitesAsync(id, ct));
+            invalidations.Add(_workspaceQuery.InvalidateWorkspaceInvitesAsync(id));
             // Going private reset LogRetentionDays to 0.
-            invalidations.Add(_workspaceQuery.InvalidateWorkspaceSettingsAsync(id, ct));
-            foreach (var collaboratorId in removed)
-            {
-                invalidations.Add(_workspaceQuery.InvalidateWorkspacesAsync(collaboratorId, ct));
-                invalidations.Add(_workspaceQuery.InvalidateCanViewUserInfoAsync(collaboratorId, ct));
-            }
+            invalidations.Add(_workspaceQuery.InvalidateWorkspaceSettingsAsync(id));
         }
 
         await Task.WhenAll(invalidations);
 
         await _realtime.NotifyAsync(id, WorkspaceRealtimeTopic.Workspace, SignalRConnectionIdToExclude);
         await _realtime.NotifyAsync(id, WorkspaceRealtimeTopic.Access, SignalRConnectionIdToExclude);
-        if (changed.BecamePrivate)
+        if (becamePrivate)
         {
             await _realtime.NotifyAsync(id, WorkspaceRealtimeTopic.Invites, SignalRConnectionIdToExclude);
             await _realtime.NotifyAsync(id, WorkspaceRealtimeTopic.Settings, SignalRConnectionIdToExclude);
-            await Task.WhenAll(removed.Select(c => _realtime.RemoveUserFromWorkspaceAsync(c, id)));
         }
     }
 
@@ -463,46 +434,39 @@ public class WorkspaceEndpoints : WorkspaceScopedController
                 return Conflict(new { error = "Cannot delete the last workspace for a user." });
             }
 
-            var collaboratorIds = await _context.WorkspaceAccesses
-                .AsNoTracking()
-                .Where(wa => wa.WorkspaceId == id)
-                .Select(wa => wa.UserId)
-                .ToListAsync(ct);
+            var memberIds = await _workspaceQuery.GetCurrentMemberIdsAsync(id, ct);
 
             await _context.Workspaces
                 .Where(w => w.Id == id && w.OwnerId == userId)
                 .ExecuteDeleteAsync(ct);
 
-            await transaction.CommitAsync(ct);
-
-            // First, and not tied to the request: the client going away must not leave the key cached.
+            // Not tied to the request from here on: the client going away must not leave anything cached. The key goes first.
+            await transaction.CommitAsync(CancellationToken.None);
             await _workspaceQuery.InvalidateWorkspaceDataKeyAsync(id, CancellationToken.None);
-            await _workspaceQuery.InvalidateWorkspacesAsync(userId, ct);
-            await _workspaceQuery.InvalidateCanViewUserInfoAsync(userId, ct);
-            foreach (var collaboratorId in collaboratorIds)
+            foreach (var memberId in memberIds)
             {
-                await _workspaceQuery.InvalidateWorkspacesAsync(collaboratorId, ct);
-                await _workspaceQuery.InvalidateCanViewUserInfoAsync(collaboratorId, ct);
+                await _workspaceQuery.InvalidateWorkspacesAsync(memberId, CancellationToken.None);
+                await _workspaceQuery.InvalidateCanViewUserInfoAsync(memberId, CancellationToken.None);
             }
-            await _categoryQuery.InvalidateCategoriesAsync(id, ct);
-            await _boardQuery.InvalidateBoardDetailsAsync(id, ct);
-            await _archiveQuery.InvalidateArchivedItemsAsync(id, ct);
-            await _workspaceQuery.InvalidateWorkspaceSettingsAsync(id, ct);
-            await _workspaceQuery.InvalidateWorkspaceAccessAsync(id, ct);
+            await _categoryQuery.InvalidateCategoriesAsync(id, CancellationToken.None);
+            await _boardQuery.InvalidateBoardDetailsAsync(id, CancellationToken.None);
+            await _archiveQuery.InvalidateArchivedItemsAsync(id, CancellationToken.None);
+            await _workspaceQuery.InvalidateWorkspaceSettingsAsync(id, CancellationToken.None);
+            await _workspaceQuery.InvalidateWorkspaceAccessAsync(id, CancellationToken.None);
 
             await _realtime.NotifyAsync(id, WorkspaceRealtimeTopic.Workspace, SignalRConnectionIdToExclude);
-            foreach (var collaboratorId in collaboratorIds)
+            foreach (var memberId in memberIds)
             {
-                if (collaboratorId == userId) continue;
-                await _realtime.RemoveUserFromWorkspaceAsync(collaboratorId, id);
+                if (memberId == userId) continue;
+                await _realtime.RemoveUserFromWorkspaceAsync(memberId, id);
             }
 
             return NoContent();
         }
-        catch (DbUpdateException)
+        catch (Exception ex) when (PostgresConcurrency.IsSerializationFailure(ex))
         {
-            await transaction.RollbackAsync(ct);
-            return StatusCode(500, new { error = "Failed to delete workspace." });
+            // Only a deadlock (40P01) can occur at this isolation level.
+            return ConcurrentUpdate;
         }
     }
 }

@@ -3,8 +3,9 @@ using backend.Models;
 namespace backend.Authorization;
 
 /// <summary>
-/// The caller's standing in one workspace. Only the account owner or a user with an access row is a member.
+/// The caller's standing in one workspace. Everyone with an access row is a member, the account owner included.
 /// </summary>
+/// <param name="Permission">Owner for the account owner (<see cref="WorkspaceRules.EffectivePermission"/>).</param>
 public sealed record WorkspaceMember(
     Guid UserId,
     Guid WorkspaceId,
@@ -17,13 +18,13 @@ public sealed record WorkspaceMember(
     public bool IsShared => Publicity == WorkspacePublicity.Shared;
 
     /// <summary>
-    /// The account owner may do anything. Other members need a shared workspace, a capability that is not
-    /// owner-only, and a permission that includes the capability's minimum.
+    /// The account owner may do anything. Other members need a shared workspace, a capability that is not owner-only,
+    /// whatever their permission says, and a permission that includes the capability's minimum.
     /// </summary>
     public bool Can(WorkspaceCapability capability)
     {
         if (IsAccountOwner) return true;
-        if (capability.RequiresAccountOwner || !IsShared) return false;
+        if (capability.MinimumPermission == WorkspacePermission.Owner || !IsShared) return false;
         return Permission.Includes(capability.MinimumPermission);
     }
 }

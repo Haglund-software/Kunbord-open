@@ -535,6 +535,8 @@ export interface ISettingsWorkspace {
 		nameLabel: string;
 		namePlaceholder: string;
 		createTooltip: string;
+		/** Under a disabled New workspace button, and when the server refuses. */
+		createNotAllowed: string;
 		renameTooltip: string;
 		deleteTooltip: string;
 		cannotDeleteOnlyTooltip: string;
@@ -648,10 +650,24 @@ export interface ISettingsUsers {
 	rolesTitle: string;
 	/** Card with the table of accounts. */
 	listTitle: string;
+	/** Above the table, for the Owner and Admins: what the switches do. */
+	permissionsExplainer: string;
+	/** While AI is off for everyone. */
+	permissionsAiOff: string;
+	permissionsLoadFailed: string;
 	table: {
 		name: string;
 		role: string;
+		ai: string;
+		createWorkspaces: string;
 	};
+	/** Every row has the same controls, so their labels name the person. */
+	aiAriaLabel: (name: string) => string;
+	createWorkspacesAriaLabel: (name: string) => string;
+	roleSelectAriaLabel: (name: string) => string;
+	saveRoleAriaLabel: (name: string) => string;
+	saveFailed: string;
+	saveFailedDescription: string;
 	/** By the role names the API uses. */
 	roles: Record<InstanceRole, string>;
 	roleDescriptions: Record<InstanceRole, string>;
@@ -663,6 +679,16 @@ export interface ISettingsAiUsage {
 	loading: string;
 	loadFailed: string;
 	tryAgain: string;
+	/** Card with the switch for everyone, for the Owner and Admins. */
+	instanceTitle: string;
+	instanceToggle: string;
+	instanceToggleDescription: string;
+	instanceSaveFailed: string;
+	/** Why the signed-in user sees no AI suggestions. */
+	instanceOff: string;
+	notPermitted: string;
+	/** Beside the workspaces' own switches while AI is off for everyone. */
+	workspacesInstanceOff: string;
 	/** Card with the monthly token meter. */
 	tokensTitle: string;
 	/** Inline label of the meter. */
@@ -760,6 +786,9 @@ export interface ISettingsAiUsage {
 		rateLimited: string;
 		disabledTitle: string;
 		disabled: string;
+		instanceDisabled: string;
+		notPermittedTitle: string;
+		notPermitted: string;
 	};
 }
 
@@ -951,6 +980,13 @@ export interface IItem {
 		cancelBtn: string;
 		saveBtn: string;
 		pendingChanges: (n: number) => string;
+		/** Shown when the item left the boards while its dialog was open. */
+		gone: {
+			title: string;
+			body: string;
+			/** Follows `body` when the user has changes. */
+			unsaved: string;
+		};
 		/** Shown when someone else changed a field the user is also editing. */
 		conflict: {
 			title: string;
@@ -999,11 +1035,7 @@ export interface IItem {
 	};
 	category: {
 		heading: string;
-		subheading: string;
 		none: string;
-		clearCategory: string;
-		searchCategory: string;
-		noMatchingCategories: string;
 		signedOutPrompt: string;
 		signUpLink: string;
 		signedOutSuffix: string;
@@ -1016,11 +1048,9 @@ export interface IItem {
 		heading: string;
 		subheading: string;
 		unassigned: string;
-		unassign: string;
 		formerCollaborator: string;
 		empty: string;
 		loading: string;
-		listAria: string;
 		updated: string;
 		updateFailed: string;
 	};
@@ -1032,18 +1062,13 @@ export interface IItem {
 		enterAria: string;
 		done: string;
 		toolbarAria: string;
-		category: string;
-		priority: string;
-		assignee: string;
 		archive: string;
-		setCategory: string;
-		setPriority: string;
-		setAssignee: string;
 		archiveTitle: string;
 		archiveBody: (n: number) => string;
 		archiveConfirm: (n: number) => string;
 		archivedCount: (n: number) => string;
 		itemsUpdated: (n: number) => string;
+		moveFailed: (n: number) => string;
 		cancel: string;
 	};
 	new: {
@@ -1117,6 +1142,9 @@ export interface IItemContainer {
 	exitFocusBoardAria: string;
 	itemCountBadgeTitle: string;
 	addNewItemButtonAria: string;
+	loadingItems: string;
+	loadFailedHeading: string;
+	loadFailedBody: string;
 }
 
 /** Empty-board template picker — column titles must match backend DatabaseDefaults for each locale. */
@@ -1207,6 +1235,8 @@ export interface IPublicity {
 
 export interface IBoardTable {
 	itemCount: (count: number) => string;
+	/** Above the other boards' items. `boards` is one or more board names, e.g. "To do and Done". */
+	loadFailed: (boards: string) => string;
 	searchPlaceholder: string;
 	clearSearch: string;
 	noResults: string;

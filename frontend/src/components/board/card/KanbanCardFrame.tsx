@@ -1,11 +1,21 @@
 import { mergeRefs } from "@chakra-ui/react";
+import { Badge } from "@chakra-ui/react/badge";
 import { Box } from "@chakra-ui/react/box";
+import { Float } from "@chakra-ui/react/float";
 import type {
 	DraggableProvided,
 	DraggableStateSnapshot,
 } from "@hello-pangea/dnd";
-import type { CSSProperties, PointerEvent, ReactNode, Ref } from "react";
+import type {
+	CSSProperties,
+	MouseEvent,
+	PointerEvent,
+	ReactNode,
+	Ref,
+} from "react";
+import { useDropFinish } from "@/lib/hooks/useDropFinish";
 import type { CardDensity } from "@/lib/types/workspaceSettings";
+import { useItemDragCount } from "../state/itemDrag";
 import { CARD_DENSITY_STYLES, restingCardBg } from "./cardStyles";
 
 /**
@@ -27,7 +37,9 @@ interface KanbanCardFrameProps {
 	/** Every other card in the list. */
 	striped: boolean;
 	cursor: string;
-	onClick?: () => void;
+	/** In the list still, while a drag of another card moves it too. */
+	faded?: boolean;
+	onClick?: (event: MouseEvent<HTMLElement>) => void;
 	onPointerDown?: (event: PointerEvent<HTMLElement>) => void;
 	children: ReactNode;
 }
@@ -42,10 +54,12 @@ export function KanbanCardFrame({
 	color,
 	striped,
 	cursor,
+	faded = false,
 	onClick,
 	onPointerDown,
 	children,
 }: KanbanCardFrameProps) {
+	useDropFinish(provided, snapshot);
 	const density = CARD_DENSITY_STYLES[cardDensity];
 	const { isDragging, isDropAnimating, dropAnimation } = snapshot;
 	// Lifted while dragged, and settling back in the drop's own time.
@@ -56,6 +70,7 @@ export function KanbanCardFrame({
 			: undefined;
 	const restingBg = restingCardBg(color, striped);
 	const liftedBg = striped ? `${color}10` : `${color}25`;
+	const restingOpacity = faded ? 0.5 : 1;
 
 	return (
 		<Box
@@ -83,7 +98,7 @@ export function KanbanCardFrame({
 				bg={isLifted ? liftedBg : restingBg}
 				// Where card-lift starts from.
 				css={{ "--card-rest-bg": restingBg }}
-				opacity={isLifted ? 0.85 : 1}
+				opacity={isLifted ? 0.85 : restingOpacity}
 				boxShadow={isLifted ? `0 6px 20px ${color}30` : "none"}
 				// On this inner box, never the li: the library owns the li's transform.
 				transform={isLifted ? LIFT_TRANSFORM : undefined}
@@ -107,6 +122,29 @@ export function KanbanCardFrame({
 			>
 				{children}
 			</Box>
+			{isDragging && <DragCountBadge />}
 		</Box>
+	);
+}
+
+/** On the dragged card: how many cards it moves, when others go with it. */
+function DragCountBadge() {
+	const count = useItemDragCount();
+	if (count < 2) return null;
+
+	return (
+		// In the corner of the li, which is `position: fixed` during a drag.
+		<Float placement="top-start" offset="0.5">
+			<Badge
+				variant="solid"
+				rounded="full"
+				minW="6"
+				minH="6"
+				justifyContent="center"
+				boxShadow="sm"
+			>
+				{count}
+			</Badge>
+		</Float>
 	);
 }

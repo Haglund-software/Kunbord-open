@@ -26,6 +26,12 @@ public class AiEndpoints : WorkspaceScopedController
     /// <summary>The workspace has <see cref="WorkspacePreferences.IsAiTextSuggestionsEnabled"/> off.</summary>
     public const string AiDisabledCode = "ai_text_suggestions_disabled";
 
+    /// <summary>AI is off for the whole instance (<see cref="InstanceSettings.AiEnabled"/>).</summary>
+    public const string AiInstanceDisabledCode = "ai_instance_disabled";
+
+    /// <summary>The caller may not use AI (<see cref="InstanceMember.CanUseAi"/>), in any workspace.</summary>
+    public const string AiNotPermittedCode = "ai_not_permitted";
+
     /// <summary>Most earlier suggestions a request may ask the model to avoid; bounds the prompt's size.</summary>
     public const int MaxExcludedSuggestions = 9;
 
@@ -34,6 +40,7 @@ public class AiEndpoints : WorkspaceScopedController
 
     private readonly WorkspaceQuery _workspaceQuery;
     private readonly IAiQuota _quota;
+    private readonly IInstanceAuthorizer _instance;
     private readonly UserQuery _userQuery;
     private readonly CategoryQuery _categoryQuery;
     private readonly ColorQuery _colorQuery;
@@ -50,6 +57,7 @@ public class AiEndpoints : WorkspaceScopedController
         ColorQuery colorQuery,
         BoardQuery boardQuery,
         IAiQuota quota,
+        IInstanceAuthorizer instance,
         IWorkspaceAuthorizer workspaceAuthorizer,
         IWorkspaceRealtimeNotifier realtime,
         ILogger<AiEndpoints> logger)
@@ -62,6 +70,7 @@ public class AiEndpoints : WorkspaceScopedController
         _colorQuery = colorQuery;
         _boardQuery = boardQuery;
         _quota = quota;
+        _instance = instance;
         _realtime = realtime;
     }
 
@@ -254,7 +263,7 @@ public class AiEndpoints : WorkspaceScopedController
             return BadRequest(new { error = "Prompt cannot be empty." });
 
         // The board, and so its name, comes from the workspace, never from the client.
-        var boards = (await _boardQuery.GetBoardDetailsAsync(workspaceId, ct)).ToList();
+        var boards = await _boardQuery.GetBoardDetailsAsync(workspaceId, ct);
         var board = boards.FirstOrDefault(b => b.Id == request.BoardId);
         if (board is null)
             return NotFound(new { error = "Board not found." });
@@ -462,7 +471,8 @@ public class AiEndpoints : WorkspaceScopedController
             });
 
     /// <summary>
-    /// Returns an error result when the caller may not use AI here, or the caller's membership when they may.
+    /// Returns an error result when the caller may not use AI here, or the caller's membership when they may. AI must be
+    /// on for the instance, allowed for the caller, whoever owns the workspace, and on in the workspace.
     /// Runs before the quota check, so a refused call is never charged.
     /// </summary>
     private async Task<(ActionResult? Error, WorkspaceMember? Member)> VerifyAiFeatureAccess(
@@ -474,15 +484,16 @@ public class AiEndpoints : WorkspaceScopedController
         if (!auth.Succeeded)
             return (Reject(auth), null);
 
+        if (!await _instance.IsAiEnabledAsync(ct))
+            return (Forbidden("AI is turned off on this Kunbord.", AiInstanceDisabledCode), null);
+
+        var caller = await _instance.FindMemberAsync(auth.Member.UserId, ct);
+        if (caller is null || !caller.CanUseAi)
+            return (Forbidden("You do not have permission to use AI on this Kunbord.", AiNotPermittedCode), null);
+
         var settings = await _workspaceQuery.GetWorkspaceSettingsAsync(workspaceId, ct);
         if (!settings.Preferences.IsAiTextSuggestionsEnabled)
-        {
-            return (StatusCode(StatusCodes.Status403Forbidden, new
-            {
-                error = "AI text suggestions are turned off for this workspace.",
-                code = AiDisabledCode,
-            }), null);
-        }
+            return (Forbidden("AI text suggestions are turned off for this workspace.", AiDisabledCode), null);
 
         return (null, auth.Member);
     }

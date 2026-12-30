@@ -19,8 +19,8 @@ public class NotificationsFlowTests(PostgresIntegrationFixture fixture)
     [Fact]
     public async Task Create_ListsForRecipientOnly_SkipsActor_AndReadHideWork()
     {
-        var recipient = TestUsers.Id($"user_notif_recipient_{Guid.NewGuid():N}");
-        var actor = TestUsers.Id($"user_notif_actor_{Guid.NewGuid():N}");
+        var recipient = await fixture.CreateAccountAsync("user_notif_recipient");
+        var actor = await fixture.CreateAccountAsync("user_notif_actor");
         var stranger = TestUsers.Id($"user_notif_stranger_{Guid.NewGuid():N}");
         using var recipientClient = fixture.CreateClientForUser(recipient);
         using var actorClient = fixture.CreateClientForUser(actor);
@@ -70,8 +70,8 @@ public class NotificationsFlowTests(PostgresIntegrationFixture fixture)
     [Fact]
     public async Task ReadAll_MarksOnlyTheCallersNotifications()
     {
-        var me = TestUsers.Id($"user_notif_me_{Guid.NewGuid():N}");
-        var other = TestUsers.Id($"user_notif_other_{Guid.NewGuid():N}");
+        var me = await fixture.CreateAccountAsync("user_notif_me");
+        var other = await fixture.CreateAccountAsync("user_notif_other");
         using var meClient = fixture.CreateClientForUser(me);
         using var otherClient = fixture.CreateClientForUser(other);
 

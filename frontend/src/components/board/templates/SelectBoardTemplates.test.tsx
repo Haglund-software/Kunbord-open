@@ -31,6 +31,7 @@ function renderScreen(
 				locale="en"
 				canSelect
 				showSetup
+				showAiChoice
 				workspaceName="Mine"
 				aiEnabled={false}
 				completedOnboarding={false}
@@ -62,6 +63,17 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("SelectBoardTemplates", () => {
+	it("leaves out the AI choice for someone who can't use AI, and keeps the setting", async () => {
+		renderScreen({ showAiChoice: false, aiEnabled: true });
+
+		expect(screen.queryByRole("radio", { name: t.setup.aiOn })).toBeNull();
+		const [use] = useButtons();
+		if (!use) throw new Error("There are no templates");
+		await apply(use);
+
+		expect(onSelect.mock.calls[0]?.[0].setup.aiEnabled).toBe(true);
+	});
+
 	it("shows each template's columns in order, in their board colours", () => {
 		renderScreen({ showSetup: false });
 

@@ -1,6 +1,7 @@
 using backend.Data;
 using backend.Models;
 using backend.SignalR;
+using backend.Util;
 using Microsoft.EntityFrameworkCore;
 using backend.Services;
 
@@ -42,12 +43,22 @@ public sealed class NotificationService(
         try
         {
             var stored = data is null ? null : await EncryptAsync(data, ct);
+
+            await using var transaction = await context.Database.BeginTransactionAsync(ct);
+            // Any of these accounts may just have been deleted. That must not cost the others their notification.
+            List<Guid> people = [.. recipients];
+            if (actorUserId is Guid actorId) people.Add(actorId);
+            var accounts = await context.LockAccountsAsync([.. people], ct);
+            recipients.RemoveAll(id => !accounts.Contains(id));
+            if (recipients.Count == 0) return;
+            Guid? actor = actorUserId is Guid id && accounts.Contains(id) ? id : null;
+
             foreach (var recipient in recipients)
             {
                 var notification = new Notification
                 {
                     OwnerId = recipient,
-                    ActorUserId = actorUserId,
+                    ActorUserId = actor,
                     Kind = kind,
                     Category = category,
                     EntityId = entityId,
@@ -59,6 +70,7 @@ public sealed class NotificationService(
             }
 
             await context.SaveChangesAsync(ct);
+            await transaction.CommitAsync(CancellationToken.None);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

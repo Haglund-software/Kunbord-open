@@ -16,7 +16,7 @@ partial class DataContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227102901_DropGlobalBoardChoices";
+    public override string LastMigrationId => "20261227172214_AddOwnerMemberships";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -86,6 +86,13 @@ partial class DataContextModelSnapshot : ModelSnapshot
                         ConcurrencyStamp = "36f0ce92-f601-469c-a25b-aeacb9fb3412",
                         Name = "Member",
                         NormalizedName = "MEMBER"
+                    },
+                    new
+                    {
+                        Id = new Guid("c6f1b8e2-5d0a-4e57-9b7c-2f4a83d1e960"),
+                        ConcurrencyStamp = "8d2b7f4e-1c93-4a6b-8e05-7b9f3c61da28",
+                        Name = "Admin",
+                        NormalizedName = "ADMIN"
                     });
             });
 
@@ -167,6 +174,9 @@ partial class DataContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid");
 
                 b.HasKey("UserId", "RoleId");
+
+                b.HasIndex("UserId")
+                    .IsUnique();
 
                 b.HasIndex(new[] { "RoleId" }, "IX_AspNetUserRoles_SingleOwner")
                     .IsUnique()
@@ -298,11 +308,20 @@ partial class DataContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
+                b.HasIndex("ArchivedByUserId")
+                    .HasFilter("\"ArchivedByUserId\" IS NOT NULL");
+
+                b.HasIndex("AssigneeUserId")
+                    .HasFilter("\"AssigneeUserId\" IS NOT NULL");
+
                 b.HasIndex("CategoryId");
 
                 b.HasIndex("ArchiveId", "ArchivedAt");
 
-                b.ToTable("ArchivedItems");
+                b.ToTable("ArchivedItems", t =>
+                    {
+                        t.HasCheckConstraint("CK_ArchivedItems_Priority", "\"Priority\" IN (0, 1, 2, 3, 4, 5)");
+                    });
             });
 
         modelBuilder.Entity("backend.Models.Board", b =>
@@ -456,6 +475,29 @@ partial class DataContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("backend.Models.InstanceSettings", b =>
+            {
+                b.Property<short>("Id")
+                    .HasColumnType("smallint");
+
+                b.Property<bool>("AiEnabled")
+                    .HasColumnType("boolean");
+
+                b.HasKey("Id");
+
+                b.ToTable("InstanceSettings", t =>
+                    {
+                        t.HasCheckConstraint("CK_InstanceSettings_SingleRow", "\"Id\" = 1");
+                    });
+
+                b.HasData(
+                    new
+                    {
+                        Id = (short)1,
+                        AiEnabled = true
+                    });
+            });
+
         modelBuilder.Entity("backend.Models.Item", b =>
             {
                 b.Property<Guid>("Id")
@@ -499,6 +541,9 @@ partial class DataContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
+                b.HasIndex("AssigneeUserId")
+                    .HasFilter("\"AssigneeUserId\" IS NOT NULL");
+
                 b.HasIndex("CategoryId");
 
                 var index = b.HasIndex("BoardId", "PreviousItem")
@@ -507,7 +552,10 @@ partial class DataContextModelSnapshot : ModelSnapshot
 
                 NpgsqlIndexBuilderExtensions.AreNullsDistinct(index, false);
 
-                b.ToTable("Items");
+                b.ToTable("Items", t =>
+                    {
+                        t.HasCheckConstraint("CK_Items_Priority", "\"Priority\" IN (0, 1, 2, 3, 4, 5)");
+                    });
             });
 
         modelBuilder.Entity("backend.Models.JobRun", b =>
@@ -557,6 +605,9 @@ partial class DataContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
+                b.HasIndex("ActorUserId")
+                    .HasFilter("\"ActorUserId\" IS NOT NULL");
+
                 b.HasIndex("CreatedAt");
 
                 b.HasIndex("HiddenAt")
@@ -580,6 +631,16 @@ partial class DataContextModelSnapshot : ModelSnapshot
 
                 b.Property<Guid?>("AvatarColorId")
                     .HasColumnType("uuid");
+
+                b.Property<bool>("CanCreateWorkspaces")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(true);
+
+                b.Property<bool>("CanUseAi")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false);
 
                 b.Property<string>("ConcurrencyStamp")
                     .IsConcurrencyToken()
@@ -698,7 +759,12 @@ partial class DataContextModelSnapshot : ModelSnapshot
                 b.HasIndex("OwnerId")
                     .IsUnique();
 
-                b.ToTable("UserPreferences");
+                b.ToTable("UserPreferences", t =>
+                    {
+                        t.HasCheckConstraint("CK_UserPreferences_Locale", "\"Locale\" IN (0, 1)");
+
+                        t.HasCheckConstraint("CK_UserPreferences_Theme", "\"Theme\" IN (0, 1, 2)");
+                    });
             });
 
         modelBuilder.Entity("backend.Models.UserWorkspaceSettings", b =>
@@ -722,8 +788,6 @@ partial class DataContextModelSnapshot : ModelSnapshot
                     .HasColumnType("boolean");
 
                 b.HasKey("UserId", "WorkspaceId");
-
-                b.HasIndex("WorkspaceId");
 
                 b.ToTable("UserWorkspaceSettings");
             });
@@ -767,6 +831,8 @@ partial class DataContextModelSnapshot : ModelSnapshot
                 b.ToTable("Workspaces", t =>
                     {
                         t.HasCheckConstraint("CK_Workspaces_DataKey_WrappedLength", "octet_length(\"DataKey\") = 61");
+
+                        t.HasCheckConstraint("CK_Workspaces_Publicity", "\"Publicity\" IN (0, 1)");
                     });
             });
 
@@ -794,13 +860,14 @@ partial class DataContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("UserId", "WorkspaceId");
 
-                b.HasIndex("WorkspaceId")
-                    .IsUnique()
-                    .HasFilter("\"Permission\" = 4");
-
                 b.HasIndex("WorkspaceId", "UserId");
 
-                b.ToTable("WorkspaceAccesses");
+                b.ToTable("WorkspaceAccesses", t =>
+                    {
+                        t.HasCheckConstraint("CK_WorkspaceAccesses_EmailInterval", "\"EmailInterval\" IN (0, 1, 6, 24, 72, 168, 720)");
+
+                        t.HasCheckConstraint("CK_WorkspaceAccesses_Permission", "\"Permission\" IN (0, 1, 2, 3)");
+                    });
             });
 
         modelBuilder.Entity("backend.Models.WorkspaceArchive", b =>
@@ -850,9 +917,14 @@ partial class DataContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("Expiration");
 
+                b.HasIndex("OwnerId");
+
                 b.HasIndex("WorkspaceId");
 
-                b.ToTable("WorkspaceInvites");
+                b.ToTable("WorkspaceInvites", t =>
+                    {
+                        t.HasCheckConstraint("CK_WorkspaceInvites_DefaultPermission", "\"DefaultPermission\" IN (0, 1, 2, 3)");
+                    });
             });
 
         modelBuilder.Entity("backend.Models.WorkspaceLog", b =>
@@ -889,6 +961,12 @@ partial class DataContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid");
 
                 b.HasKey("Id");
+
+                b.HasIndex("ActorUserId")
+                    .HasFilter("\"ActorUserId\" IS NOT NULL");
+
+                b.HasIndex("SubjectUserId")
+                    .HasFilter("\"SubjectUserId\" IS NOT NULL");
 
                 b.HasIndex("WorkspaceId", "CreatedAt", "Id")
                     .IsDescending(false, true, true)
@@ -1012,6 +1090,16 @@ partial class DataContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
 
+                b.HasOne("backend.Models.User", null)
+                    .WithMany()
+                    .HasForeignKey("ArchivedByUserId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.HasOne("backend.Models.User", null)
+                    .WithMany()
+                    .HasForeignKey("AssigneeUserId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
                 b.HasOne("backend.Models.Category", "Category")
                     .WithMany()
                     .HasForeignKey("CategoryId")
@@ -1079,6 +1167,11 @@ partial class DataContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("backend.Models.Item", b =>
             {
+                b.HasOne("backend.Models.User", null)
+                    .WithMany()
+                    .HasForeignKey("AssigneeUserId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
                 b.HasOne("backend.Models.Board", "Board")
                     .WithMany("Items")
                     .HasForeignKey("BoardId")
@@ -1116,6 +1209,17 @@ partial class DataContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("backend.Models.Notification", b =>
             {
+                b.HasOne("backend.Models.User", null)
+                    .WithMany()
+                    .HasForeignKey("ActorUserId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.HasOne("backend.Models.User", null)
+                    .WithMany()
+                    .HasForeignKey("OwnerId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
                 b.OwnsOne("backend.Models.NotificationData", "Data", b1 =>
                     {
                         b1.Property<Guid>("NotificationId");
@@ -1170,21 +1274,30 @@ partial class DataContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("backend.Models.UserWorkspaceSettings", b =>
             {
+                b.HasOne("backend.Models.WorkspaceAccess", null)
+                    .WithOne()
+                    .HasForeignKey("backend.Models.UserWorkspaceSettings", "UserId", "WorkspaceId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("backend.Models.Workspace", b =>
+            {
+                b.HasOne("backend.Models.User", null)
+                    .WithMany()
+                    .HasForeignKey("OwnerId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("backend.Models.WorkspaceAccess", b =>
+            {
                 b.HasOne("backend.Models.User", null)
                     .WithMany()
                     .HasForeignKey("UserId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
 
-                b.HasOne("backend.Models.Workspace", null)
-                    .WithMany()
-                    .HasForeignKey("WorkspaceId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-            });
-
-        modelBuilder.Entity("backend.Models.WorkspaceAccess", b =>
-            {
                 b.HasOne("backend.Models.Workspace", "Workspace")
                     .WithMany("WorkspaceAccess")
                     .HasForeignKey("WorkspaceId")
@@ -1207,6 +1320,12 @@ partial class DataContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("backend.Models.WorkspaceInvite", b =>
             {
+                b.HasOne("backend.Models.User", null)
+                    .WithMany()
+                    .HasForeignKey("OwnerId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
                 b.HasOne("backend.Models.Workspace", "Workspace")
                     .WithMany()
                     .HasForeignKey("WorkspaceId")
@@ -1218,6 +1337,16 @@ partial class DataContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("backend.Models.WorkspaceLog", b =>
             {
+                b.HasOne("backend.Models.User", null)
+                    .WithMany()
+                    .HasForeignKey("ActorUserId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.HasOne("backend.Models.User", null)
+                    .WithMany()
+                    .HasForeignKey("SubjectUserId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
                 b.HasOne("backend.Models.Workspace", "Workspace")
                     .WithMany("Logs")
                     .HasForeignKey("WorkspaceId")

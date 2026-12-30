@@ -4,6 +4,10 @@ namespace backend.SignalR;
 
 public enum WorkspaceRealtimeTopic
 {
+    /// <summary>
+    /// The boards themselves, the categories or the archive changed. Not for items: see
+    /// <see cref="IWorkspaceRealtimeNotifier.NotifyBoardChangesAsync"/>.
+    /// </summary>
     BoardData,
     Workspace,
     Access,
@@ -22,6 +26,16 @@ public interface IWorkspaceRealtimeNotifier
     Task NotifyAsync(
         Guid workspaceId,
         WorkspaceRealtimeTopic topic,
+        string? excludeConnectionId = null);
+
+    /// <summary>
+    /// Sends <c>BoardChanges</c> with every board whose items changed: for a move both the board the item left and the one
+    /// it went to. Sends nothing when there are none. A change that touches more than items, such as archiving, also sends
+    /// <see cref="WorkspaceRealtimeTopic.BoardData"/>.
+    /// </summary>
+    Task NotifyBoardChangesAsync(
+        Guid workspaceId,
+        IEnumerable<Guid> boardIds,
         string? excludeConnectionId = null);
 
     Task NotifyUserProfileChangedAsync(
@@ -65,6 +79,24 @@ public class WorkspaceRealtimeNotifier(
                 "Failed to broadcast {Topic} for workspace {WorkspaceId}",
                 topic,
                 workspaceId);
+        }
+    }
+
+    public async Task NotifyBoardChangesAsync(
+        Guid workspaceId,
+        IEnumerable<Guid> boardIds,
+        string? excludeConnectionId = null)
+    {
+        Guid[] changed = [.. boardIds.Distinct()];
+        if (changed.Length == 0) return;
+
+        try
+        {
+            await Recipients(workspaceId, excludeConnectionId).BoardChanges(workspaceId, changed);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to broadcast BoardChanges for workspace {WorkspaceId}", workspaceId);
         }
     }
 

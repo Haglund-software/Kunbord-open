@@ -1,8 +1,7 @@
 namespace backend.Data;
 
 /// <summary>
-/// SQL for the uniqueness rule on a board's (WorkspaceId, PreviousBoard). Shared by the migration and by the
-/// integration-test bootstrap, which builds its schema with EnsureCreated and so never runs migrations.
+/// SQL for the uniqueness rule on a board's (WorkspaceId, PreviousBoard). See <see cref="DatabaseObjects"/>.
 /// </summary>
 public static class BoardChainConstraint
 {

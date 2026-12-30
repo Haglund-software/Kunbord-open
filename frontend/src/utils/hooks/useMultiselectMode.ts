@@ -1,5 +1,7 @@
-import { useAtom, useAtomValue, useSetAtom } from "jotai";
-import { useBoards } from "@/lib/hooks/boardsStore";
+import { atom, useAtom, useAtomValue, useSetAtom } from "jotai";
+import { PrivateBoardAtom } from "@/lib/hooks/boardsStore";
+import type { Item } from "@/lib/types/item";
+import { findItems } from "@/lib/utils/boardItems";
 import { useWorkspaceItemAccess } from "@/utils/hooks/useWorkspaceItemAccess";
 import {
 	clearSelectionAtom,
@@ -21,14 +23,20 @@ export function useMultiselectMode() {
 	return { isActive: mode && canEditItems, setActive };
 }
 
-/** Selected item ids that still exist on a board (drops items removed elsewhere). */
+/**
+ * Selected items that still exist on a board (drops items removed elsewhere),
+ * in the order they are on the boards.
+ */
+export const selectedItemsAtom = atom((get) =>
+	findItems(get(PrivateBoardAtom) ?? [], get(selectedItemIdsAtom)),
+);
+
+/** See {@link selectedItemsAtom}. */
+export function useSelectedItems(): Array<Item> {
+	return useAtomValue(selectedItemsAtom);
+}
+
+/** Ids of {@link useSelectedItems}. */
 export function useSelectedItemIds(): ReadonlySet<string> {
-	const picked = useAtomValue(selectedItemIdsAtom);
-	const boards = useBoards() ?? [];
-	return new Set(
-		boards
-			.flatMap((board) => board.items)
-			.filter((item) => picked.has(item.id))
-			.map((item) => item.id),
-	);
+	return new Set(useSelectedItems().map((item) => item.id));
 }

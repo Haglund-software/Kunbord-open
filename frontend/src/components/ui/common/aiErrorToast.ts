@@ -3,7 +3,9 @@ import type { Locale } from "@/i18n/translations";
 import { translations } from "@/i18n/translations";
 import {
 	AI_DISABLED_CODE,
+	AI_INSTANCE_DISABLED_CODE,
 	AI_MEMBER_CAP_REACHED_CODE,
+	AI_NOT_PERMITTED_CODE,
 	AI_QUOTA_EXCEEDED_CODE,
 	AI_RATE_LIMITED_CODE,
 	aiUsageResetDate,
@@ -12,10 +14,10 @@ import {
 } from "@/lib/aiUsage";
 
 /**
- * Toast for a failed AI suggestion request. A used-up pool, a reached cap, the rate limit and
- * suggestions turned off each say what happened and when it clears; anything else shows the
- * fallback. Returns the error code ("" when there was none) so the caller can react, e.g. refetch
- * the workspace settings when suggestions were turned off.
+ * Toast for a failed AI suggestion request. A used-up pool, a reached cap, the rate limit and AI
+ * turned off (in the workspace, for the user or for everyone) each say what happened and when it
+ * clears; anything else shows the fallback. Returns the error code ("" when there was none) so the
+ * caller can react, e.g. with `refetchIfAiTurnedOff`.
  */
 export async function aiErrorToast(
 	error: unknown,
@@ -75,6 +77,12 @@ export async function aiErrorToast(
 			break;
 		case AI_DISABLED_CODE:
 			show(t.disabledTitle, t.disabled, "warning");
+			break;
+		case AI_INSTANCE_DISABLED_CODE:
+			show(t.disabledTitle, t.instanceDisabled, "warning");
+			break;
+		case AI_NOT_PERMITTED_CODE:
+			show(t.notPermittedTitle, t.notPermitted, "warning");
 			break;
 		default:
 			show(fallbackTitle, fallbackDescription, "error");

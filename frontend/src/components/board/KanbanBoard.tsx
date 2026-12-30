@@ -1,7 +1,7 @@
 import { Box, Stack, useBreakpointValue } from "@chakra-ui/react";
 import { DragDropContext, Droppable } from "@hello-pangea/dnd";
 import type { ReactNode } from "react";
-import { useBoardIds } from "@/lib/hooks/boardsStore";
+import { useBoardIds, useBoardItemsStatus } from "@/lib/hooks/boardsStore";
 import { useBoardSettings } from "./BoardSettings";
 import { BoardSplitterRow } from "./BoardSplitterRow";
 import { BOARD_DRAG_SENSORS } from "./boardDragSensors";
@@ -28,7 +28,7 @@ export function KanbanBoard() {
 	// (BoardDroppable).
 	const boardIds = useBoardIds() ?? NO_BOARDS;
 	const { columnLayout, wrapColumns } = useBoardSettings();
-	const { onDragStart, onDragEnd } = useItemDragHandlers();
+	const dragHandlers = useItemDragHandlers();
 
 	// The /_app route is client-only, so read the breakpoint on the first render.
 	const breakpointCap =
@@ -47,12 +47,7 @@ export function KanbanBoard() {
 	});
 
 	return (
-		<DragDropContext
-			onDragStart={onDragStart}
-			onDragEnd={onDragEnd}
-			enableDefaultSensors={false}
-			sensors={BOARD_DRAG_SENSORS}
-		>
+		<DragDropContext {...dragHandlers}>
 			<BoardRowsFrame scrolls={arrangement.kind === "scroll"}>
 				{arrangement.rows.map((row) => (
 					<BoardSplitterRow
@@ -121,11 +116,14 @@ function BoardDroppable({
 }) {
 	const interaction = useCardInteraction();
 	const touchGrab = useIsTouchGrab();
+	const itemsLoaded = useBoardItemsStatus(boardId) === "ready";
 
 	return (
 		<Droppable
 			droppableId={boardId}
-			isDropDisabled={interaction !== "drag"}
+			// Not before its items are here: there is no telling where among them
+			// the card would land.
+			isDropDisabled={interaction === "static" || !itemsLoaded}
 			// The dragged card is a separate preview, so it can take the size of
 			// the board under the pointer (see useDragMorph). Not for touch: see
 			// useIsTouchGrab.

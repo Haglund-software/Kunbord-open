@@ -32,8 +32,9 @@ public class UserEndpoints(
     }
 
     /// <summary>
-    /// Every account on this Kunbord, the Owner first and then by name: username, avatar colour and instance role
-    /// only. Any signed-in user may list them, also those they share no workspace with.
+    /// Every account on this Kunbord, the Owner first, then the Admins, then by name: username, avatar colour and
+    /// instance role only. Any signed-in user may list them, also those they share no workspace with. What each may do
+    /// is in <see cref="InstanceEndpoints.GetPermissions"/>, for the Owner and Admins.
     /// </summary>
     [HttpGet("all")]
     [ProducesResponseType(StatusCodes.Status200OK)]
@@ -145,8 +146,9 @@ public class UserEndpoints(
             if (result is null)
                 return NotFound(new { error = "User not found.", code = "not_found" });
 
-            await workspaceQuery.InvalidateCanViewUserInfoAsync(userId, ct);
-            var workspaceIds = await workspaceQuery.GetAccessibleWorkspaceIdsAsync(userId, ct);
+            // Not tied to the request: the profile is saved, so the others are told also when the client is gone.
+            await workspaceQuery.InvalidateCanViewUserInfoAsync(userId, CancellationToken.None);
+            var workspaceIds = await workspaceQuery.GetAccessibleWorkspaceIdsAsync(userId, CancellationToken.None);
             await realtime.NotifyUserProfileChangedAsync(userId, workspaceIds, SignalRConnectionIdToExclude);
 
             return Ok(result);

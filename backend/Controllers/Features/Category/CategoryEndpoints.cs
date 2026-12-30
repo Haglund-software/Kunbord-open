@@ -19,6 +19,7 @@ public class CategoryEndpoints : WorkspaceScopedController
     private readonly DataContext _context;
     private readonly WorkspaceQuery _workspaceQuery;
     private readonly CategoryQuery _categoryQuery;
+    private readonly ArchiveQuery _archiveQuery;
     private readonly ColorQuery _colorQuery;
     private readonly ICryptoService _crypto;
     private readonly IWorkspaceRealtimeNotifier _realtime;
@@ -29,6 +30,7 @@ public class CategoryEndpoints : WorkspaceScopedController
         DataContext context,
         WorkspaceQuery workspaceQuery,
         CategoryQuery categoryQuery,
+        ArchiveQuery archiveQuery,
         ColorQuery colorQuery,
         ICryptoService crypto,
         IWorkspaceRealtimeNotifier realtime,
@@ -41,6 +43,7 @@ public class CategoryEndpoints : WorkspaceScopedController
         _context = context;
         _workspaceQuery = workspaceQuery;
         _categoryQuery = categoryQuery;
+        _archiveQuery = archiveQuery;
         _colorQuery = colorQuery;
         _crypto = crypto;
         _realtime = realtime;
@@ -148,11 +151,12 @@ public class CategoryEndpoints : WorkspaceScopedController
         }
 
         if (outcome is null)
-            return Conflict(new { error = "Concurrent update detected. Please retry." });
+            return ConcurrentUpdate;
         if (outcome.Failure is not null) return outcome.Failure;
         var category = outcome.Value!;
 
-        await _categoryQuery.InvalidateCategoriesAsync(workspaceId, ct);
+        // Not tied to the request: the client going away must not leave the old categories cached.
+        await _categoryQuery.InvalidateCategoriesAsync(workspaceId, CancellationToken.None);
         await _realtime.NotifyAsync(workspaceId, WorkspaceRealtimeTopic.BoardData, SignalRConnectionIdToExclude);
 
         return Created((string?)null, new CategoryDto
@@ -241,11 +245,12 @@ public class CategoryEndpoints : WorkspaceScopedController
         }
 
         if (outcome is null)
-            return Conflict(new { error = "Concurrent update detected. Please retry." });
+            return ConcurrentUpdate;
         if (outcome.Failure is not null) return outcome.Failure;
         var category = outcome.Value!;
 
-        await _categoryQuery.InvalidateCategoriesAsync(workspaceId, ct);
+        // Not tied to the request: the client going away must not leave the old categories cached.
+        await _categoryQuery.InvalidateCategoriesAsync(workspaceId, CancellationToken.None);
         await _realtime.NotifyAsync(workspaceId, WorkspaceRealtimeTopic.BoardData, SignalRConnectionIdToExclude);
 
         return Ok(new CategoryDto
@@ -266,49 +271,61 @@ public class CategoryEndpoints : WorkspaceScopedController
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult> DeleteCategory(
         Guid id, [FromQuery] Guid workspaceId, CancellationToken ct = default)
     {
         var auth = await AuthorizeAsync(workspaceId, WorkspaceCapability.ManageCategories, ct);
         if (!auth.Succeeded) return Reject(auth);
 
-
-        var category = await _context.Categories
-            .FirstOrDefaultAsync(c => c.WorkspaceId == workspaceId && c.Id == id, ct);
-
-        if (category == null) return NotFound();
-
         var logging = await _activityLog.PrimeAsync(auth.Member, ct);
         var dataKey = logging ? await _workspaceQuery.GetWorkspaceDataKeyAsync(workspaceId, ct) : null;
 
+        TxOutcome<List<Guid>>? outcome;
         try
         {
-            await using (var transaction = await _context.Database.BeginTransactionAsync(ct))
+            // Serializable, so the list names every board the delete changes: when an item gets the category or moves at the
+            // same time, the delete starts over.
+            outcome = await SerializableTransaction.RunAsync(_context, _logger, "Delete category", async () =>
             {
-                await _context.Categories
-                    .Where(c => c.WorkspaceId == workspaceId && c.Id == id)
-                    .ExecuteDeleteAsync(ct);
+                var category = await _context.Categories
+                    .FirstOrDefaultAsync(c => c.WorkspaceId == workspaceId && c.Id == id, ct);
+
+                if (category == null)
+                    return TxOutcome<List<Guid>>.Fail(NotFound());
+
+                var changedBoardIds = await _context.Items
+                    .Where(i => i.CategoryId == id)
+                    .Select(i => i.BoardId)
+                    .Distinct()
+                    .ToListAsync(ct);
+
+                // The foreign keys clear it from the items, archived ones too.
+                _context.Categories.Remove(category);
 
                 if (dataKey is not null)
-                {
-                    // The row is gone; stop tracking it so SaveChanges only writes the log row.
-                    _context.Entry(category).State = EntityState.Detached;
                     await _activityLog.RecordAsync(
                         auth.Member, WorkspaceLogAction.CategoryDeleted, WorkspaceLogEntityType.Category, id,
                         new NameLogPayload(_crypto.Decrypt(category.Name, dataKey)), ct);
-                    await _context.SaveChangesAsync(ct);
-                }
 
-                await transaction.CommitAsync(CancellationToken.None);
-            }
-
-            await _categoryQuery.InvalidateCategoriesAsync(workspaceId, ct);
-            await _realtime.NotifyAsync(workspaceId, WorkspaceRealtimeTopic.BoardData, SignalRConnectionIdToExclude);
+                await _context.SaveChangesAsync(ct);
+                return TxOutcome<List<Guid>>.Ok(changedBoardIds);
+            }, ct);
         }
-        catch (Exception)
+        catch (DbUpdateException)
         {
-            return BadRequest(new { error = "Failed to delete category." });
+            return Conflict(new { error = "Failed to delete category." });
         }
+
+        if (outcome is null)
+            return ConcurrentUpdate;
+        if (outcome.Failure is not null) return outcome.Failure;
+
+        // Not tied to the request: the client going away must not leave the old categories cached.
+        await _categoryQuery.InvalidateCategoriesAsync(workspaceId, CancellationToken.None);
+        await _archiveQuery.InvalidateArchivedItemsAsync(workspaceId, CancellationToken.None);
+        await _realtime.NotifyAsync(workspaceId, WorkspaceRealtimeTopic.BoardData, SignalRConnectionIdToExclude);
+        await _realtime.NotifyBoardChangesAsync(workspaceId, outcome.Value!, SignalRConnectionIdToExclude);
 
         return NoContent();
     }

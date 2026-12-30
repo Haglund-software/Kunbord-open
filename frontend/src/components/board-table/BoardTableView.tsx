@@ -3,18 +3,21 @@ import { useAtomValue } from "jotai";
 import { Archive } from "lucide-react";
 import { useState } from "react";
 import { useBoardSettings } from "@/components/board/BoardSettings";
+import { SimpleLoader } from "@/components/ui/common/SimpleLoader";
 import { ListEmptyState } from "@/components/ui/list/ListEmptyState";
 import { ListPagination } from "@/components/ui/list/ListPagination";
 import { SelectionBar } from "@/components/ui/list/SelectionBar";
 import { translations } from "@/i18n/translations";
-import { useBoards } from "@/lib/hooks/boardsStore";
+import { useAllBoardItemsStatus, useBoards } from "@/lib/hooks/boardsStore";
 import { useBoardActions } from "@/lib/hooks/useBoardActions";
+import { useRetryBoardItems } from "@/lib/hooks/useRetryBoardItems";
 import { paginate } from "@/lib/utils/paginate";
 import { useListSelection } from "@/utils/hooks/useListSelection";
 import { useOpenNewItem } from "@/utils/hooks/useOpenNewItem";
 import { useWorkspaceItemAccess } from "@/utils/hooks/useWorkspaceItemAccess";
 import { LocaleAtom } from "@/utils/jotai/Locale";
 import { BoardTableHeader } from "./components/BoardTableHeader";
+import { BoardTableLoadFailed } from "./components/BoardTableLoadFailed";
 import { BoardTableRow } from "./components/BoardTableRow";
 import { BoardTableToolbar } from "./components/BoardTableToolbar";
 import type { BoardTableSort } from "./lib/boardTableList";
@@ -32,6 +35,8 @@ import {
  */
 export function BoardTableView() {
 	const boards = useBoards() ?? [];
+	const itemsStatus = useAllBoardItemsStatus();
+	const retryItems = useRetryBoardItems();
 	const { archiveItems } = useBoardActions();
 	const locale = useAtomValue(LocaleAtom);
 	const t = translations[locale].boardTable;
@@ -56,6 +61,10 @@ export function BoardTableView() {
 	const activeBoardId = boards.some((board) => board.id === boardId)
 		? boardId
 		: ALL_BOARDS;
+	const shownBoards =
+		activeBoardId === ALL_BOARDS
+			? boards
+			: boards.filter((board) => board.id === activeBoardId);
 	const filtered = filterBoardTableRows(
 		rows,
 		{ query: search, boardId: activeBoardId },
@@ -100,8 +109,32 @@ export function BoardTableView() {
 			setPageIndex(0);
 		};
 
+	// The first load shows every board's items or none: rows would jump around as
+	// the rest came in. After that a board that is loading, such as one a teammate
+	// just added, must not take the other boards' rows away.
+	const [firstLoadDone, setFirstLoadDone] = useState(false);
+	const isLoaded = boards.every(({ id }) => itemsStatus[id] !== "loading");
+	if (!firstLoadDone && isLoaded && boards.length > 0) setFirstLoadDone(true);
+
+	const hasRows = shownBoards.some((board) => board.items.length > 0);
+	const keepsRows = firstLoadDone && hasRows;
+	const isLoading = shownBoards.some(({ id }) => itemsStatus[id] === "loading");
+	const hasFailed = shownBoards.some(({ id }) => itemsStatus[id] === "failed");
+
 	const list =
-		rows.length === 0 ? (
+		isLoading && !keepsRows ? (
+			<SimpleLoader text={translations[locale].itemContainer.loadingItems} />
+		) : hasFailed && !hasRows ? (
+			<ListEmptyState
+				variant="error"
+				title={translations[locale].itemContainer.loadFailedHeading}
+				description={translations[locale].itemContainer.loadFailedBody}
+				action={{
+					label: translations[locale].common.error.retry,
+					onClick: () => retryItems(shownBoards.map((board) => board.id)),
+				}}
+			/>
+		) : rows.length === 0 ? (
 			<ListEmptyState
 				variant="empty"
 				title={t.emptyTitle}
@@ -126,7 +159,6 @@ export function BoardTableView() {
 							key={row.item.id}
 							row={row}
 							locale={locale}
-							categories={categories}
 							isShared={isSharedWorkspace}
 							collaborators={collaborators}
 							collaboratorsPending={collaboratorsPending}
@@ -178,6 +210,13 @@ export function BoardTableView() {
 						rounded="lg"
 						overflow="hidden"
 					>
+						{keepsRows && (
+							<BoardTableLoadFailed
+								locale={locale}
+								boards={shownBoards}
+								itemsStatus={itemsStatus}
+							/>
+						)}
 						{list}
 					</Box>
 

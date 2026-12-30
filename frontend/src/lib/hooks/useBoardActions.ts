@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
 import { uuidv7 } from "uuidv7";
-// Namespaced: this hook's own actions are called moveItem, archiveItem and archiveItems.
+// Namespaced: this hook's own actions are called moveItems, archiveItem and archiveItems.
 import * as archiveApi from "@/api/archive";
 import * as itemsApi from "@/api/items";
 import { errorToast, successToast } from "@/components/ui/common/toaster";
@@ -10,9 +10,9 @@ import type { Board } from "@/lib/types/board";
 import type { Item, Priorities } from "@/lib/types/item";
 import type { ItemFields, ItemMove } from "@/lib/utils/boardItems";
 import {
-	findItem,
+	findItems,
 	insertItemAtHead,
-	moveItem as moveBoardItem,
+	moveItems as moveBoardItems,
 	removeItem,
 	removeItems,
 	updateItems,
@@ -20,10 +20,12 @@ import {
 import { SelectedWorkspaceIdAtom } from "@/lib/workspace/selectedWorkspace";
 import {
 	applyBoardsUpdate,
+	boardWriteKey,
 	invalidateArchivedItems,
 	invalidateBoardSummaries,
-	invalidateBoards,
-	queryKeys,
+	markBoardItemsStale,
+	readBoards,
+	refetchStaleBoardItems,
 } from "@/queries";
 import { LocaleAtom } from "@/utils/jotai/Locale";
 
@@ -37,7 +39,6 @@ interface NewItemFields {
 
 /** One edit-dialog save: changed fields, plus an optional move to the top of another board. */
 interface SaveItemEdits {
-	boardId: string;
 	itemId: string;
 	name?: string;
 	description?: string;
@@ -47,7 +48,14 @@ interface SaveItemEdits {
 	categoryIdSpecified?: boolean;
 	assigneeUserId?: string | null;
 	assigneeUserIdSpecified?: boolean;
+	/** Another board than the one it is on. */
 	moveToBoardId?: string | null;
+}
+
+interface BoardWrite {
+	/** The boards whose items it changes. */
+	boardIds: Array<string>;
+	request: () => Promise<unknown>;
 }
 
 /** The backend reads a null category as "unchanged" and the empty GUID as "clear". */
@@ -55,23 +63,25 @@ const CLEAR_CATEGORY = "00000000-0000-0000-0000-000000000000";
 
 /**
  * Every write to board items, from anywhere in the app shell. Each one updates
- * the cached boards first, then refetches them once the last pending write has
- * settled, so a failed write rolls back to what the server has.
+ * the cached boards first. Once the last pending write has settled, the boards
+ * they changed are refetched, so a failed write rolls back to what the server
+ * has.
  */
 export function useBoardActions() {
 	const queryClient = useQueryClient();
 	const locale = useAtomValue(LocaleAtom);
 	const workspaceId = useAtomValue(SelectedWorkspaceIdAtom) ?? "";
 	const t = translations[locale];
-	const boardsKey = queryKeys.boards(workspaceId);
-	const writeKey = ["boardWrite", workspaceId];
+	const writeKey = boardWriteKey(workspaceId);
 
 	const write = useMutation({
 		mutationKey: writeKey,
-		mutationFn: (request: () => Promise<unknown>) => request(),
-		onSettled: () => {
+		mutationFn: ({ request }: BoardWrite) => request(),
+		onSettled: (_data, _error, { boardIds }) => {
+			markBoardItemsStale(queryClient, workspaceId, boardIds);
 			if (queryClient.isMutating({ mutationKey: writeKey }) > 1) return;
-			invalidateBoards(queryClient, workspaceId);
+			// Also the boards that changed for others in the meantime.
+			refetchStaleBoardItems(queryClient, workspaceId);
 			invalidateBoardSummaries(queryClient, workspaceId);
 		},
 	});
@@ -84,8 +94,8 @@ export function useBoardActions() {
 		update: (boards: Array<Board>) => Array<Board>,
 		request: () => Promise<unknown>,
 	) => {
-		applyBoardsUpdate(queryClient, boardsKey, update);
-		return write.mutateAsync(request);
+		const boardIds = applyBoardsUpdate(queryClient, workspaceId, update);
+		return write.mutateAsync({ boardIds, request });
 	};
 
 	const notifyFailure = (error: unknown, fallback: string) => {
@@ -154,31 +164,36 @@ export function useBoardActions() {
 		}
 	};
 
-	/** Moves a card to where it was dropped. */
-	const moveItem = async (move: ItemMove) => {
-		const boards = queryClient.getQueryData<Array<Board>>(boardsKey) ?? [];
+	/** Moves cards to where they were dropped. */
+	const moveItems = async (move: ItemMove) => {
+		const boards = readBoards(queryClient, workspaceId) ?? [];
 		const targetExists = boards.some((board) => board.id === move.boardId);
-		if (!targetExists || !findItem(boards, move.itemId)) return;
+		const ids = findItems(boards, move.itemIds).map((item) => item.id);
+		if (!targetExists || ids.length === 0) return;
 
 		try {
 			await run(
-				(current) => moveBoardItem(current, move),
+				(current) => moveBoardItems(current, move),
 				() =>
-					itemsApi.moveItem({
-						id: move.itemId,
+					itemsApi.moveItems({
+						ids,
 						workspaceId,
 						targetBoardId: move.boardId,
 						afterItemId: move.afterItemId,
 					}),
 			);
 		} catch (error) {
-			notifyFailure(error, "Failed to move item");
+			notifyFailure(error, t.item.multiselect.moveFailed(ids.length));
 		}
 	};
 
-	/** Saves the edit dialog in one request. Resolves to whether it was saved. */
+	/**
+	 * Saves the edit dialog in one request. Resolves to whether it was saved. The
+	 * item needn't be among the cached boards: while they are refetched it can be
+	 * on none of them, and the server knows whether it still exists.
+	 */
 	const saveItemEdits = async (edits: SaveItemEdits): Promise<boolean> => {
-		const { boardId, itemId } = edits;
+		const { itemId } = edits;
 		const fields: ItemFields = {};
 		if (edits.name !== undefined) fields.name = edits.name;
 		if (edits.description !== undefined) fields.description = edits.description;
@@ -188,17 +203,10 @@ export function useBoardActions() {
 			fields.assigneeUserId = edits.assigneeUserId ?? null;
 			fields.assigneeIsFormer = false;
 		}
-		const destination =
-			edits.moveToBoardId && edits.moveToBoardId !== boardId
-				? edits.moveToBoardId
-				: null;
+		const destination = edits.moveToBoardId ?? null;
 		if (Object.keys(fields).length === 0 && !destination) return true;
 
-		const boards = queryClient.getQueryData<Array<Board>>(boardsKey) ?? [];
-		const exists = boards
-			.find((board) => board.id === boardId)
-			?.items.some((item) => item.id === itemId);
-		if (!exists) return false;
+		const boards = readBoards(queryClient, workspaceId) ?? [];
 		if (destination && !boards.some((board) => board.id === destination)) {
 			errorToast("Failed to move item", undefined, locale);
 			return false;
@@ -207,8 +215,8 @@ export function useBoardActions() {
 		const update = (current: Array<Board>) => {
 			const edited = updateItems(current, new Set([itemId]), fields);
 			if (!destination) return edited;
-			return moveBoardItem(edited, {
-				itemId,
+			return moveBoardItems(edited, {
+				itemIds: new Set([itemId]),
 				boardId: destination,
 				afterItemId: null,
 			});
@@ -330,7 +338,7 @@ export function useBoardActions() {
 	return {
 		addToBoard,
 		addToArchive,
-		moveItem,
+		moveItems,
 		saveItemEdits,
 		archiveItem,
 		archiveItems,

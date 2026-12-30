@@ -1,11 +1,16 @@
+import type { DragStart, DropResult } from "@hello-pangea/dnd";
 import { atom, useAtomValue, useStore } from "jotai";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { boardAtom, PrivateBoardAtom } from "@/lib/hooks/boardsStore";
 import { useBoardActions } from "@/lib/hooks/useBoardActions";
+import { atomPerKey } from "@/lib/jotai/atomPerKey";
 import type { Item } from "@/lib/types/item";
-import type { ItemDrop } from "@/lib/utils/boardDrop";
 import { toItemMove } from "@/lib/utils/boardDrop";
-import { multiselectModeAtom } from "@/utils/jotai/Multiselect";
+import { selectedItemsAtom } from "@/utils/hooks/useMultiselectMode";
+import {
+	multiselectModeAtom,
+	toggleItemSelectionAtom,
+} from "@/utils/jotai/Multiselect";
 import { useBoardSettings } from "../BoardSettings";
 import { visibleItemsAtom } from "./visibleItems";
 
@@ -13,28 +18,57 @@ import { visibleItemsAtom } from "./visibleItems";
 // subscribing the board grid, so starting or ending a drag re-renders the
 // boards that show it, not the rows and splitters around them.
 
-type CardsByBoard = ReadonlyMap<string, ReadonlyArray<Item>>;
+interface ItemDrag {
+	/**
+	 * The cards each board showed when the drag started. The library counts a
+	 * drop's position among these, also when someone else changes the boards
+	 * during the drag.
+	 */
+	shownAtStart: ReadonlyMap<string, ReadonlyArray<Item>>;
+	/**
+	 * The cards it moves: the dragged one, or every selected one when that is
+	 * selected, with those the search hides.
+	 */
+	itemIds: ReadonlySet<string>;
+}
 
-/**
- * The cards each board showed when the drag started, or null while no card is
- * dragged. The library counts a drop's position among these, also when someone
- * else changes the boards during the drag.
- */
-const shownAtStartAtom = atom<CardsByBoard | null>(null);
+/** Null while no card is dragged. */
+const dragAtom = atom<ItemDrag | null>(null);
 
-const dragActiveAtom = atom((get) => get(shownAtStartAtom) !== null);
+const dragActiveAtom = atom((get) => get(dragAtom) !== null);
 
-const startDragAtom = atom(null, (get, set) => {
+const startDragAtom = atom(null, (get, set, draggedId: string) => {
 	const boards = get(PrivateBoardAtom) ?? [];
-	set(
-		shownAtStartAtom,
-		new Map(boards.map(({ id }) => [id, get(visibleItemsAtom(id))])),
-	);
+	const selectedIds = get(selectedItemsAtom).map((item) => item.id);
+	set(dragAtom, {
+		shownAtStart: new Map(
+			boards.map(({ id }) => [id, get(visibleItemsAtom(id))]),
+		),
+		itemIds: new Set(
+			selectedIds.includes(draggedId) ? selectedIds : [draggedId],
+		),
+	});
 });
 
 /** Whether a card is being dragged. */
 export function useIsItemDragActive(): boolean {
 	return useAtomValue(dragActiveAtom);
+}
+
+const dragCountAtom = atom((get) => get(dragAtom)?.itemIds.size ?? 0);
+
+/** How many cards the drag moves. 0 while no card is dragged. */
+export function useItemDragCount(): number {
+	return useAtomValue(dragCountAtom);
+}
+
+const inDragAtom = atomPerKey((itemId) =>
+	atom((get) => get(dragAtom)?.itemIds.has(itemId) === true),
+);
+
+/** Whether the drag moves this card, as the dragged one or along with it. */
+export function useIsItemInDrag(itemId: string): boolean {
+	return useAtomValue(inDragAtom(itemId));
 }
 
 // A touch drag moves the card itself, not a drag preview. With a preview the
@@ -64,28 +98,50 @@ export function useIsTouchGrab(): boolean {
 /** Handlers for the board's `DragDropContext`. */
 export function useItemDragHandlers() {
 	const store = useStore();
-	const { moveItem } = useBoardActions();
+	const { moveItems } = useBoardActions();
 	const { canEditItems } = useBoardSettings();
+	// Whether the card has been over another spot than its own.
+	const hasLeftSpot = useRef(false);
 
 	// A board that goes away mid-drag (a workspace switch, lost access) gets
 	// no onDragEnd; don't leave the next board thinking a card is dragged.
-	useEffect(() => () => store.set(shownAtStartAtom, null), [store]);
+	useEffect(() => () => store.set(dragAtom, null), [store]);
+
+	// The library takes a finger that rests on a card for more than a moment for
+	// a drag, and then there is no click. In multiselect that was a slow tap.
+	const isTap = ({ mode, reason }: DropResult) =>
+		reason === "DROP" &&
+		mode === "FLUID" &&
+		!hasLeftSpot.current &&
+		store.get(touchGrabAtom) &&
+		store.get(multiselectModeAtom);
 
 	return {
-		onDragStart: () => store.set(startDragAtom),
-		onDragEnd: (drop: ItemDrop) => {
+		onDragStart: ({ draggableId }: DragStart) => {
+			hasLeftSpot.current = false;
+			store.set(startDragAtom, draggableId);
+		},
+		// Only called when the spot under the card changes.
+		onDragUpdate: () => {
+			hasLeftSpot.current = true;
+		},
+		onDragEnd: (drop: DropResult) => {
 			// Read at drop time, without subscribing to every change.
-			const shownAtStart = store.get(shownAtStartAtom);
-			store.set(shownAtStartAtom, null);
-			if (!canEditItems || store.get(multiselectModeAtom)) return;
+			const drag = store.get(dragAtom);
+			store.set(dragAtom, null);
+			if (drag === null || !canEditItems) return;
 
-			const move = toItemMove(drop, (boardId) => ({
-				shownAtStart: shownAtStart?.get(boardId) ?? [],
+			if (isTap(drop)) {
+				store.set(toggleItemSelectionAtom, drop.draggableId);
+				return;
+			}
+			const move = toItemMove(drop, drag.itemIds, (boardId) => ({
+				shownAtStart: drag.shownAtStart.get(boardId) ?? [],
 				current: store.get(boardAtom(boardId))?.items ?? [],
 			}));
-			// moveItem updates the cached boards before it returns, as
+			// moveItems updates the cached boards before it returns, as
 			// @hello-pangea/dnd needs, and reports its own failures.
-			if (move !== null) void moveItem(move);
+			if (move !== null) void moveItems(move);
 		},
 	};
 }

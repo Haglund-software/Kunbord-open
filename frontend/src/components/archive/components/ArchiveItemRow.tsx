@@ -1,6 +1,9 @@
 import { Box, Checkbox, Flex, Grid, Text } from "@chakra-ui/react";
-import { ColorDotChip, ItemPriorityChip } from "@/components/item/ItemChips";
-import { ItemAssigneeChip } from "@/components/ui/board/AssigneePicker";
+import {
+	ColorDotChip,
+	ItemAssigneeChip,
+	ItemPriorityChip,
+} from "@/components/item/ItemChips";
 import { STATIC_BOARD_COLORS } from "@/data/staticColors";
 import type { Locale } from "@/i18n/ITranslations";
 import { translations } from "@/i18n/translations";

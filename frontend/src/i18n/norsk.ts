@@ -149,7 +149,7 @@ export const no: ITranslations = {
 	},
 	settings: {
 		layout: {
-			users: "Brukere",
+			users: "Brukere og tilganger",
 			global: "Global",
 			workspaceSpecific: "Arbeidsområdespesifikt",
 			allSettings: "Alle innstillinger",
@@ -459,6 +459,8 @@ export const no: ITranslations = {
 				nameLabel: "Navn",
 				namePlaceholder: "f.eks. Personlig, Jobb, Sideprosjekt",
 				createTooltip: "Opprett et nytt arbeidsområde",
+				createNotAllowed:
+					"Du kan ikke opprette arbeidsområder. Be eieren eller en administrator av denne Kunbord-en om tilgang.",
 				renameTooltip: "Gi nytt navn til arbeidsområde",
 				deleteTooltip: "Slett arbeidsområde og alle tavlene",
 				cannotDeleteOnlyTooltip: "Du kan ikke slette ditt eneste arbeidsområde",
@@ -578,7 +580,7 @@ export const no: ITranslations = {
 			},
 		},
 		users: {
-			title: "Brukere",
+			title: "Brukere og tilganger",
 			description:
 				"Alle som har en konto på denne Kunbord-en. Tilgang til et arbeidsområde styres på medlemssiden til arbeidsområdet.",
 			loading: "Laster brukere…",
@@ -586,18 +588,36 @@ export const no: ITranslations = {
 			tryAgain: "Prøv igjen",
 			rolesTitle: "Hva hver rolle betyr",
 			listTitle: "Alle brukere",
+			permissionsExplainer:
+				"«KI» lar en bruker få KI-forslag i alle arbeidsområder der de er slått på. «Opprette arbeidsområder» lar dem lage nye; alle beholder dem de har. Endringer lagres med en gang. Nye brukere starter uten KI.",
+			permissionsAiOff:
+				"KI er slått av for alle, så KI-bryterne har ingen virkning før den slås på igjen på KI-siden.",
+			permissionsLoadFailed: "Kunne ikke laste hva hver bruker kan gjøre.",
 			table: {
 				name: "Navn",
 				role: "Rolle",
+				ai: "KI",
+				createWorkspaces: "Opprette arbeidsområder",
 			},
+			aiAriaLabel: (name: string) => `KI for ${name}`,
+			createWorkspacesAriaLabel: (name: string) =>
+				`Opprette arbeidsområder for ${name}`,
+			roleSelectAriaLabel: (name: string) => `Rolle for ${name}`,
+			saveRoleAriaLabel: (name: string) => `Lagre rollen for ${name}`,
+			saveFailed: "Kunne ikke lagre endringen.",
+			saveFailedDescription: "Listen viser nå det som er lagret. Prøv igjen.",
 			roles: {
 				Owner: "Eier",
+				Admin: "Administrator",
 				Member: "Bruker",
 			},
 			roleDescriptions: {
-				Owner: "Satte opp denne Kunbord-en. Det finnes bare én.",
+				Owner:
+					"Satte opp denne Kunbord-en. Kan det en administrator kan, også for administratorer, og velger administratorene. Det finnes bare én.",
+				Admin:
+					"Bestemmer hvilke brukere som kan bruke KI og opprette arbeidsområder, og kan slå av KI for alle. Kan ikke åpne andres arbeidsområder.",
 				Member:
-					"Kan opprette arbeidsområder og bli med i dem de inviteres til.",
+					"Kan bli med i arbeidsområder de inviteres til. Eieren og administratorene bestemmer om de kan bruke KI og opprette arbeidsområder.",
 			},
 		},
 		aiUsage: {
@@ -607,6 +627,17 @@ export const no: ITranslations = {
 			loading: "Laster KI-bruk…",
 			loadFailed: "Kunne ikke laste KI-bruk.",
 			tryAgain: "Prøv igjen",
+			instanceTitle: "KI for denne Kunbord-en",
+			instanceToggle: "Tillat KI",
+			instanceToggleDescription:
+				"Når dette er av, kan ingen bruke KI. Når det er på, kan brukere som har tilgang bruke KI i arbeidsområder der den er slått på. De innstillingene beholdes uansett.",
+			instanceSaveFailed: "Kunne ikke slå KI av eller på.",
+			instanceOff:
+				"KI er slått av for alle på denne Kunbord-en. Eieren eller en administrator kan slå den på.",
+			notPermitted:
+				"Du kan ikke bruke KI-forslag. Be eieren eller en administrator av denne Kunbord-en om tilgang. Du bestemmer fortsatt om andre kan bruke dem i arbeidsområdene dine.",
+			workspacesInstanceOff:
+				"KI er slått av for alle på denne Kunbord-en. Valgene dine beholdes til den slås på igjen.",
 			tokensTitle: "KI-tokens denne måneden",
 			meterLabel: "Tokens brukt",
 			meterInfo:
@@ -700,6 +731,10 @@ export const no: ITranslations = {
 				rateLimited: "Vent et minutt og prøv igjen.",
 				disabledTitle: "KI-forslag er slått av",
 				disabled: "Eieren av arbeidsområdet har slått av KI-forslag her.",
+				instanceDisabled: "KI er slått av for alle på denne Kunbord-en.",
+				notPermittedTitle: "Du kan ikke bruke KI-forslag",
+				notPermitted:
+					"Be eieren eller en administrator av denne Kunbord-en om tilgang.",
 			},
 		},
 		workspaceInvites: {
@@ -910,6 +945,12 @@ export const no: ITranslations = {
 			cancelBtn: "Avbryt",
 			saveBtn: "Lagre",
 			pendingChanges: (n: number) => (n === 1 ? "1 endring" : `${n} endringer`),
+			gone: {
+				title: "Dette elementet er ikke lenger på en tavle",
+				body: "Noen kan ha arkivert det.",
+				unsaved:
+					"Endringene dine kan ikke lagres. Kopier det du vil beholde før du lukker.",
+			},
 			conflict: {
 				title: "Noen andre har endret dette elementet",
 				body: "Velg hvilken versjon du vil beholde før du lagrer.",
@@ -957,11 +998,7 @@ export const no: ITranslations = {
 		},
 		category: {
 			heading: "Kategori",
-			subheading: "Velg kategori for det valgte elementet.",
 			none: "Ingen kategori",
-			clearCategory: "Fjern kategori",
-			searchCategory: "Søk i kategorier",
-			noMatchingCategories: "Ingen kategorier funnet.",
 			signedOutPrompt: "Kategorier er tilgjengelige for innloggede brukere.",
 			signUpLink: "Registrer deg",
 			signedOutSuffix: "for å opprette dine egne.",
@@ -974,11 +1011,9 @@ export const no: ITranslations = {
 			heading: "Tildelt",
 			subheading: "Tildel elementet til noen i arbeidsområdet.",
 			unassigned: "Ikke tildelt",
-			unassign: "Fjern tildeling",
 			formerCollaborator: "Tidligere samarbeidspartner",
 			empty: "Ingen samarbeidspartnere ennå.",
 			loading: "Laster samarbeidspartnere.",
-			listAria: "Samarbeidspartnere i arbeidsområdet",
 			updated: "Tildeling oppdatert",
 			updateFailed: "Kunne ikke oppdatere tildeling.",
 		},
@@ -990,13 +1025,7 @@ export const no: ITranslations = {
 			enterAria: "Velg flere elementer",
 			done: "Ferdig",
 			toolbarAria: "Handlinger for multivalg",
-			category: "Kategori",
-			priority: "Prioritet",
-			assignee: "Tildelt",
 			archive: "Arkiver",
-			setCategory: "Sett kategori",
-			setPriority: "Sett prioritet",
-			setAssignee: "Sett tildelt",
 			archiveTitle: "Arkiver valgte elementer",
 			archiveBody: (n: number) =>
 				`Fjern ${n === 1 ? "1 element" : `${n} elementer`} fra tavlen og lagre ${n === 1 ? "det" : "dem"} i arbeidsområdets arkiv.`,
@@ -1006,6 +1035,10 @@ export const no: ITranslations = {
 				n === 1 ? "1 element arkivert" : `${n} elementer arkivert`,
 			itemsUpdated: (n: number) =>
 				n === 1 ? "1 element oppdatert" : `${n} elementer oppdatert`,
+			moveFailed: (n: number) =>
+				n === 1
+					? "Kunne ikke flytte elementet"
+					: `Kunne ikke flytte ${n} elementer`,
 			cancel: "Avbryt",
 		},
 		new: {
@@ -1110,6 +1143,9 @@ export const no: ITranslations = {
 		exitFocusBoardAria: "Vis alle tavler",
 		itemCountBadgeTitle: "Antall elementer",
 		addNewItemButtonAria: "Legg til nytt element",
+		loadingItems: "Laster elementer…",
+		loadFailedHeading: "Kunne ikke laste elementene",
+		loadFailedBody: "Sjekk tilkoblingen og prøv igjen",
 	},
 	notifications: {
 		title: "Varsler",
@@ -1213,6 +1249,7 @@ export const no: ITranslations = {
 	boardTable: {
 		itemCount: (count: number) =>
 			count === 1 ? "1 element" : `${count} elementer`,
+		loadFailed: (boards: string) => `Kunne ikke laste ${boards}`,
 		searchPlaceholder: "Søk i elementer…",
 		clearSearch: "Tøm søk",
 		noResults: "Ingen elementer matcher søket.",

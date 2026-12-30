@@ -6,6 +6,7 @@ import { LocaleAtom } from "@/utils/jotai/Locale";
 
 const roleColor: Record<InstanceRole, string> = {
 	Owner: "red",
+	Admin: "pink",
 	Member: "gray",
 };
 

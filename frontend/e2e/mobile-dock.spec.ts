@@ -319,8 +319,8 @@ test("select mode swaps the dock for bulk actions and locks the boards", async (
   await dock.getByRole("button", { name: "Select" }).click()
   const toolbar = page.getByRole("toolbar", { name: "Multiselect actions" })
   await expect(toolbar).toBeVisible()
-  await expect(toolbar.getByRole("button", { name: "Category" })).toBeDisabled()
-  await expect(toolbar.getByRole("button", { name: "Priority" })).toBeDisabled()
+  await expect(toolbar.getByRole("combobox", { name: "Category" })).toBeDisabled()
+  await expect(toolbar.getByRole("combobox", { name: "Priority" })).toBeDisabled()
   // Columns offer select all instead of adding items while selecting.
   await expect(page.getByRole("button", { name: "Add new item" })).toHaveCount(
     0,

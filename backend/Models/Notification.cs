@@ -61,11 +61,11 @@ public class Notification
 {
     public Guid Id { get; set; }
 
-    /// <summary>User id of the recipient. No FK; rows are deleted with the account.</summary>
+    /// <summary>User id of the recipient. The row is deleted with the account.</summary>
     public Guid OwnerId { get; set; }
 
     /// <summary>
-    /// User id of whoever caused it. No FK, so the row survives when they leave.
+    /// User id of whoever caused it. Stays when they leave the workspace.
     /// Null for system notifications and once that account is deleted.
     /// </summary>
     public Guid? ActorUserId { get; set; }

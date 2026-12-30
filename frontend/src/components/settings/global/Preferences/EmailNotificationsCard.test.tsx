@@ -73,6 +73,9 @@ function renderCard({ emailEnabled = true, emailConfirmed = true } = {}) {
 		maskedEmail: "a****@example.com",
 		emailConfirmed,
 		role: "Member",
+		aiEnabled: true,
+		canUseAi: false,
+		canCreateWorkspaces: true,
 	});
 	return render(
 		<QueryClientProvider client={queryClient}>

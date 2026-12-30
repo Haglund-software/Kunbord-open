@@ -2,8 +2,7 @@ namespace backend.Data;
 
 /// <summary>
 /// SQL for <c>public.move_private_board()</c>, which moves a board within its workspace's linked list; called by
-/// <c>BoardEndpoints</c>. Shared by the migration and by the integration-test bootstrap, which builds its schema
-/// with EnsureCreated and so never runs migrations. Idempotent.
+/// <c>BoardEndpoints</c>. See <see cref="DatabaseObjects"/>.
 /// </summary>
 public static class BoardMoveFunction
 {

@@ -2,9 +2,12 @@ import { Flex } from "@chakra-ui/react";
 import { Box } from "@chakra-ui/react/box";
 import { Checkbox } from "@chakra-ui/react/checkbox";
 import { Text } from "@chakra-ui/react/text";
-import { ColorDotChip, ItemPriorityChip } from "@/components/item/ItemChips";
+import {
+	ColorDotChip,
+	ItemAssigneeChip,
+	ItemPriorityChip,
+} from "@/components/item/ItemChips";
 import { ItemMenu } from "@/components/item/ItemMenu";
-import { ItemAssigneeChip } from "@/components/ui/board/AssigneePicker";
 import { STATIC_BOARD_COLORS } from "@/data/staticColors";
 import type { Item } from "@/lib/types/item";
 import { Priorities } from "@/lib/types/item";
@@ -59,11 +62,7 @@ export function KanbanCardContent({
 					</Checkbox.Root>
 				</Box>
 			) : (
-				<ItemMenu
-					boardId={item.boardId}
-					itemId={item.id}
-					categories={categories}
-				/>
+				<ItemMenu item={item} />
 			)}
 			<Text
 				textWrap="stable"

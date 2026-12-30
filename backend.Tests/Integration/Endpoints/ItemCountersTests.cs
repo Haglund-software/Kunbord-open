@@ -83,6 +83,25 @@ public class ItemCountersTests(PostgresIntegrationFixture fixture)
         await AssertCountsAsync(neighbor, edits: 0, moves: 0, boardChanges: 0);
     }
 
+    [Fact]
+    public async Task ABulkPatch_CountsEditsAndMoves_LikeOneItemAtATime()
+    {
+        var board = await CreateBoardAsync();
+        var moved = await board.AddItemAsync("Moved");
+        var edited = await board.AddItemAsync("Edited");
+
+        await board.BulkPatchAsync(
+            // The same name is no edit.
+            new BulkItemPatch { Id = moved, Name = "Moved", TargetBoardId = board.Second },
+            new BulkItemPatch { Id = edited, Name = "New", Description = "Text" });
+        await AssertCountsAsync(moved, edits: 0, moves: 1, boardChanges: 1);
+        await AssertCountsAsync(edited, edits: 1, moves: 0, boardChanges: 0);
+
+        await board.BulkPatchAsync(new BulkItemPatch { Id = moved, Name = "Both", TargetBoardId = board.First, AfterItemId = edited });
+        await AssertCountsAsync(moved, edits: 1, moves: 2, boardChanges: 2);
+        await AssertCountsAsync(edited, edits: 1, moves: 0, boardChanges: 0);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -157,6 +176,9 @@ public class ItemCountersTests(PostgresIntegrationFixture fixture)
             request.WorkspaceId = WorkspaceId;
             (await Client.PatchAsJsonAsync($"/api/item/{itemId}", request, Ct)).EnsureSuccessStatusCode();
         }
+
+        public async Task BulkPatchAsync(params BulkItemPatch[] items) =>
+            (await Client.BulkPatchItemsAsync(WorkspaceId, items)).EnsureSuccessStatusCode();
 
         public Task MoveAsync(Guid itemId, Guid boardId, Guid? after = null) =>
             PutAsync($"/api/item/{itemId}/move", new MoveUserItemRequest

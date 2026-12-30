@@ -38,22 +38,49 @@ export const createItem = ({
 		})
 		.json<Item>();
 
-interface MoveItemRequest {
-	id: string;
+interface MoveItemsRequest {
+	/** In the order they get on the target board. */
+	ids: Array<string>;
 	workspaceId: string;
 	targetBoardId: string;
+	/** Not one of `ids`. */
 	afterItemId: string | null;
 }
 
-export const moveItem = ({
-	id,
+/** The most items the server takes in one bulk request. */
+const BULK_MAX = 100;
+
+/**
+ * Moves items to below `afterItemId`, one after the other, or to the top when
+ * it is null. The server moves all the items in a request or none of them. More
+ * than it takes at once go in several, so if one fails, the ones before it have
+ * moved.
+ */
+export const moveItems = async ({
+	ids,
 	workspaceId,
 	targetBoardId,
 	afterItemId,
-}: MoveItemRequest) =>
-	api.put(`api/item/${id}/move`, {
-		json: { afterItemId, targetBoardId, workspaceId },
-	});
+}: MoveItemsRequest) => {
+	if (ids.length === 1) {
+		// The activity log tells more about an item that moves alone.
+		await api.put(`api/item/${ids[0]}/move`, {
+			json: { afterItemId, targetBoardId, workspaceId },
+		});
+		return;
+	}
+
+	const items = ids.map((id, i) => ({
+		id,
+		targetBoardId,
+		afterItemId: i === 0 ? afterItemId : ids[i - 1],
+	}));
+	for (let start = 0; start < items.length; start += BULK_MAX) {
+		await api.patch("api/item/bulk", {
+			json: { workspaceId, items: items.slice(start, start + BULK_MAX) },
+		});
+	}
+};
 
 interface UpdateItemRequest {
 	id: string;

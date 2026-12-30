@@ -12,7 +12,14 @@ export const queryKeys = {
 	/** The signed-in user's own settings for the workspace. */
 	userWorkspaceSettings: (workspaceId: Id) =>
 		["userWorkspaceSettings", workspaceId] as const,
-	boards: (workspaceId: Id) => ["boards", workspaceId] as const,
+	/** Prefix of the two below: everything the board view shows. */
+	boardsAll: (workspaceId: Id) => ["boards", workspaceId] as const,
+	/** The boards in order, without the items. */
+	boardNames: (workspaceId: Id) => ["boards", workspaceId, "names"] as const,
+	/** Prefix of every board's items. */
+	boardItemsAll: (workspaceId: Id) => ["boards", workspaceId, "items"] as const,
+	boardItems: (workspaceId: Id, boardId: string) =>
+		["boards", workspaceId, "items", boardId] as const,
 	/** Boards with item counts, without the items. */
 	boardSummaries: (workspaceId: Id) => ["boardSummaries", workspaceId] as const,
 	categories: (workspaceId: Id) => ["categories", workspaceId] as const,
@@ -37,6 +44,8 @@ export const queryKeys = {
 	userInfo: (userId?: string) => ["userInfo", userId ?? "self"] as const,
 	/** Under `userInfoAll`, so a profile change refreshes the list too. */
 	allUsers: ["userInfo", "all"] as const,
+	/** What every account may do on the whole Kunbord. */
+	instancePermissions: ["instancePermissions"] as const,
 	userPreferences: (userId: Id) => ["userPreferences", userId] as const,
 	notificationsAll: ["notifications"] as const,
 	/** Scoped by user so a sign-in as someone else starts empty. */

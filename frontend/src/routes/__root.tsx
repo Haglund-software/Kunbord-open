@@ -104,7 +104,9 @@ function RootDocument({ children }: { children: ReactNode }) {
 				/>
 			</head>
 			<body>
-				{children}
+				{/* Around the root route, not in RootComponent: the router renders the root's loading and error screens outside
+				    RootComponent, and they use Chakra. */}
+				<Provider>{children}</Provider>
 				<Scripts />
 			</body>
 		</html>
@@ -137,22 +139,20 @@ function RootComponent() {
 	const { store } = Route.useRouteContext();
 
 	return (
-		<Provider>
-			<JotaiProvider store={store}>
-				<ThemeColorMetaSync />
-				<SignOutCleanup />
-				<AuthConfigSync />
-				<Outlet />
+		<JotaiProvider store={store}>
+			<ThemeColorMetaSync />
+			<SignOutCleanup />
+			<AuthConfigSync />
+			<Outlet />
 
-				{/* Here, not in _app, so the public pages get it too. */}
-				<Toaster />
-				<AppUpdateNotice />
-				{import.meta.env.DEV && (
-					<Suspense fallback={null}>
-						<DevTools />
-					</Suspense>
-				)}
-			</JotaiProvider>
-		</Provider>
+			{/* Here, not in _app, so the public pages get it too. */}
+			<Toaster />
+			<AppUpdateNotice />
+			{import.meta.env.DEV && (
+				<Suspense fallback={null}>
+					<DevTools />
+				</Suspense>
+			)}
+		</JotaiProvider>
 	);
 }

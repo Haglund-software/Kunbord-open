@@ -25,7 +25,7 @@ public class RetentionPurgeTests(PostgresIntegrationFixture fixture)
     [InlineData(20, 0)]
     public async Task NotificationPurge_DeletesLongDismissedAndOldRows_KeepsTheRest(int days, int dismissedDays)
     {
-        var ownerId = TestUsers.Id($"user_notif_purge_{Guid.NewGuid():N}");
+        var ownerId = await fixture.CreateAccountAsync("user_notif_purge");
         var now = DateTime.UtcNow;
         var hiddenCutoff = now.AddDays(-dismissedDays);
         var ageCutoff = now.AddDays(-days);

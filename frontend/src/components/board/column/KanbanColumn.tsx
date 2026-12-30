@@ -41,6 +41,8 @@ export function KanbanColumn({
 			p={1}
 			// Instant border avoids board flash on drag start/end (esp. mobile).
 			_hover={isDragActive ? undefined : { borderColor: boardColor }}
+			// Tells boardDragSensors which board the dragged card is over.
+			data-drag-over={snapshot.isDraggingOver ? "" : undefined}
 		>
 			<ColumnHeader boardId={boardId} boardColor={boardColor} />
 			<ColumnToolbar boardId={boardId} boardColor={boardColor} focus={focus} />

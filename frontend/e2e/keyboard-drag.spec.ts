@@ -5,6 +5,12 @@ import { API_URL, CSRF_HEADERS } from "./api"
 /** The values of CardDensity in src/lib/types/workspaceSettings.ts. */
 const DENSITIES = { compact: 0, default: 1, comfortable: 2 }
 
+/** Three boards on one row that fits, or two to a screen (BoardColumnLayout). */
+const LAYOUTS = {
+  "side by side": { columnLayout: 2, wrapColumns: true },
+  "scrolling sideways": { columnLayout: 1, wrapColumns: false },
+}
+
 interface Board {
   id: string
   items: Array<{ id: string; name: string }>
@@ -27,12 +33,12 @@ async function getBoards(page: Page, workspaceId: string) {
   return (await response.json()) as Array<Board>
 }
 
-/** Shows the boards at this card density, without changing the workspace's. */
-async function showDensity(page: Page, cardDensity: number) {
+/** Shows the boards with these preferences, without changing the workspace's. */
+async function showWith(page: Page, preferences: Record<string, unknown>) {
   await page.route(/\/api\/workspacesettings\?/i, async (route) => {
     const response = await route.fetch()
     const settings = await response.json()
-    settings.preferences = { ...settings.preferences, cardDensity }
+    settings.preferences = { ...settings.preferences, ...preferences }
     await route.fulfill({ response, json: settings })
   })
 }
@@ -52,9 +58,9 @@ async function openBoard(page: Page) {
 }
 
 // In a real browser, because the drag library decides from the size and margins
-// of the boards and cards, which jsdom doesn't lay out. The card density sets
-// those, so every density is its own case.
-test.describe("a card lifted with the keyboard moves to the next board", () => {
+// of the boards and cards, which jsdom doesn't lay out. The card density and the
+// column layout set those, so every combination is its own case.
+test.describe("a card lifted with the keyboard moves between boards", () => {
   let workspaceId: string | undefined
   let itemIds: Array<string> = []
 
@@ -70,24 +76,32 @@ test.describe("a card lifted with the keyboard moves to the next board", () => {
     await call(page, "DELETE", "api/archive/bulk", items)
   })
 
-  for (const [density, value] of Object.entries(DENSITIES)) {
-    test(`with ${density} cards`, async ({ page }) => {
-      await showDensity(page, value)
+  const cases = Object.entries(LAYOUTS).flatMap(([layout, preferences]) =>
+    Object.entries(DENSITIES).map(([density, cardDensity]) => ({
+      title: `${layout}, ${density} cards`,
+      preferences: { ...preferences, cardDensity },
+    })),
+  )
+  for (const { title, preferences } of cases) {
+    test(title, async ({ page }) => {
+      await showWith(page, preferences)
       const workspace = await openBoard(page)
       workspaceId = workspace
-      const [first, second] = await getBoards(page, workspace)
-      if (!first || !second) throw new Error("The workspace needs two boards")
+      const boards = (await getBoards(page, workspace)).slice(0, 3)
+      const [first, second, third] = boards
+      if (!first || !second || !third) {
+        throw new Error("The workspace needs three boards")
+      }
 
       // One on each board: a board with cards takes another path in the library
-      // than an empty one. New cards land on top, so both are on screen.
-      const name = `e2e-keys-${density}-${Date.now()}`
-      for (const board of [first, second]) {
+      // than an empty one. New cards land on top, so all are on screen.
+      for (const board of boards) {
         const id = crypto.randomUUID()
         await call(page, "POST", "api/item", {
           id,
           workspaceId: workspace,
           boardId: board.id,
-          name: board === first ? name : `${name}-2`,
+          name: `e2e-keys-${Date.now()}`,
         })
         itemIds.push(id)
       }
@@ -97,24 +111,25 @@ test.describe("a card lifted with the keyboard moves to the next board", () => {
       const card = page.locator(`[data-rfd-draggable-id="${movedId}"]`)
       const list = (board: Board) =>
         page.locator(`[data-rfd-droppable-id="${board.id}"]`)
-      const moveWith = async (key: string, to: Board) => {
+      const moveWith = async (keys: Array<string>, to: Board) => {
         await card.focus()
         await page.keyboard.press("Space")
         await expect(page.locator("[data-item-drag]")).toBeVisible()
-        await page.keyboard.press(key)
+        for (const key of keys) await page.keyboard.press(key)
         await page.keyboard.press("Space")
-        await expect(list(to).locator(card)).toBeVisible()
+        await expect(list(to).locator(card)).toBeInViewport({ ratio: 0.9 })
         await expect
           .poll(async () => {
-            const boards = await getBoards(page, workspace)
-            return boards.find((b) => b.items.some((i) => i.id === movedId))?.id
+            const now = await getBoards(page, workspace)
+            return now.find((b) => b.items.some((i) => i.id === movedId))?.id
           })
           .toBe(to.id)
       }
 
       await expect(list(first).locator(card)).toBeVisible()
-      await moveWith("ArrowRight", second)
-      await moveWith("ArrowLeft", first)
+      await moveWith(["ArrowRight"], second)
+      await moveWith(["ArrowRight"], third)
+      await moveWith(["ArrowLeft", "ArrowLeft"], first)
     })
   }
 })

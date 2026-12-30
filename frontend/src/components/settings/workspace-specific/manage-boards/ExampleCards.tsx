@@ -4,6 +4,7 @@ import { useAtomValue } from "jotai";
 import type { ReactNode } from "react";
 import {
 	CARD_DENSITY_STYLES,
+	LIST_DENSITY_OUTSETS,
 	LIST_DENSITY_STYLES,
 	restingCardBg,
 } from "@/components/board/card/cardStyles";
@@ -31,7 +32,11 @@ export function ExampleCards({
 	const t = translations[locale].settings.board.layout.example;
 
 	return (
-		<Box aria-hidden {...LIST_DENSITY_STYLES[density]}>
+		<Box
+			aria-hidden
+			{...LIST_DENSITY_STYLES[density]}
+			{...LIST_DENSITY_OUTSETS[density]}
+		>
 			<ExampleCard
 				bg={restingCardBg(color, false)}
 				density={density}

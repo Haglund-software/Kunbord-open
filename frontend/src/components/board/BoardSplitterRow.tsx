@@ -35,7 +35,7 @@ export function BoardSplitterRow({
 		return (
 			<Flex w={width}>
 				{boardIds.map((boardId) => (
-					<Box key={boardId} flex="1 1 0" minW="0" px="0.5">
+					<Box key={boardId} flex="1 1 0" minW="0" px="0.5" data-board-panel="">
 						{renderBoard(boardId)}
 					</Box>
 				))}
@@ -58,7 +58,7 @@ export function BoardSplitterRow({
 				const next = boardIds[i + 1];
 				return (
 					<Fragment key={boardId}>
-						<Splitter.Panel id={boardId} px="0.5">
+						<Splitter.Panel id={boardId} px="0.5" data-board-panel="">
 							{renderBoard(boardId)}
 						</Splitter.Panel>
 						{next !== undefined ? (

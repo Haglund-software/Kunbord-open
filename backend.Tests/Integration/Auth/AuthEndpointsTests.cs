@@ -14,6 +14,8 @@ using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Xunit;
 
 namespace backend.Tests.Integration.Auth;
@@ -30,6 +32,7 @@ public class AuthEndpointsTests(PostgresIntegrationFixture fixture)
     private const string NewPassword = "another long passphrase";
     private const string WrongPassword = "not the password at all";
     private const string EmailChanged = "The email address of your Kunbord account was changed";
+    private const string PasswordChanged = "Your Kunbord password was changed";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -365,6 +368,57 @@ public class AuthEndpointsTests(PostgresIntegrationFixture fixture)
         Assert.DoesNotContain(Emails(fixture.Factory).SentTo(newEmail), e => e.Subject == EmailChanged);
     }
 
+    /// <summary>Unlike a link, nobody can ask for this email again.</summary>
+    [Fact]
+    public async Task ThePasswordNotice_IsStillSent_WhenTheBackendRestarts()
+    {
+        var email = NewEmail();
+        var sender = new FakeEmailSender { OnSend = (_, ct) => Task.Delay(TimeSpan.FromSeconds(1), ct) };
+        await using (var stopped = FactoryWith(sender))
+        {
+            using var client = stopped.CreateClient();
+            await RegisterAsync(client, email);
+            Assert.Equal(HttpStatusCode.NoContent, (await PostChangePasswordAsync(client, Password)).StatusCode);
+        }
+
+        await using var restarted = FactoryWith(sender);
+        restarted.StartServer();
+
+        Assert.Single(await sender.WaitForSubjectAsync(email, PasswordChanged));
+    }
+
+    /// <summary>As above, with a mail server that is down until after the restart.</summary>
+    [Fact]
+    public async Task ThePasswordNotice_IsStillSent_WhenTheMailServerWasDown()
+    {
+        var email = NewEmail();
+        var attempts = 0;
+        var sender = new FakeEmailSender
+        {
+            OnSend = (message, _) =>
+            {
+                if (message.Subject == PasswordChanged)
+                    Interlocked.Increment(ref attempts);
+                return Task.FromException(new IOException("No connection"));
+            },
+        };
+        await using (var stopped = FactoryWith(sender))
+        {
+            using var client = stopped.CreateClient();
+            await RegisterAsync(client, email);
+            Assert.Equal(HttpStatusCode.NoContent, (await PostChangePasswordAsync(client, Password)).StatusCode);
+            for (var i = 0; i < 100 && Volatile.Read(ref attempts) == 0; i++)
+                await Task.Delay(50, Ct);
+            Assert.Equal(1, Volatile.Read(ref attempts));
+        }
+
+        sender.OnSend = null;
+        await using var restarted = FactoryWith(sender);
+        restarted.StartServer();
+
+        Assert.Single(await sender.WaitForSubjectAsync(email, PasswordChanged));
+    }
+
     [Fact]
     public async Task ANewPassword_IsReportedToTheAccountsAddress_EveryTime_InItsOwnLanguage()
     {
@@ -409,10 +463,30 @@ public class AuthEndpointsTests(PostgresIntegrationFixture fixture)
                 .ExecuteUpdateAsync(s => s.SetProperty(u => u.EmailConfirmed, false), Ct);
         Assert.Equal(HttpStatusCode.NoContent, (await PostChangePasswordAsync(client, Password)).StatusCode);
 
-        // Emails go out in order, so the notice would have arrived before the second confirmation.
-        Assert.Equal(HttpStatusCode.NoContent, (await PostResendOwnConfirmationAsync(client)).StatusCode);
-        await Emails(factory).WaitForAsync(email, "confirm-email", count: 2);
-        Assert.Equal(2, Emails(factory).SentTo(email).Count);
+        await AssertNoNoticeIsWaitingAsync(factory, userId);
+        Assert.Single(Emails(factory).SentTo(email));
+    }
+
+    /// <summary>The notice is saved with the change, so a change that is refused must not leave one.</summary>
+    [Fact]
+    public async Task AChangeThatIsRefused_IsNotReported()
+    {
+        var email = NewEmail();
+        using var client = fixture.Factory.CreateClient();
+        var userId = (await RegisterAsync(client, email)).UserId;
+        await Emails(fixture.Factory).WaitForAsync(email, "confirm-email");
+
+        await AssertErrorAsync(
+            await client.PostAsJsonAsync(
+                "/api/auth/change-password", new { currentPassword = Password, newPassword = "too short" }, Ct),
+            HttpStatusCode.BadRequest,
+            "invalid_password");
+        await AssertErrorAsync(
+            await PostResetPasswordAsync(client, userId, "bm90IGEgdG9rZW4", NewPassword), HttpStatusCode.BadRequest, "invalid_link");
+
+        await AssertNoNoticeIsWaitingAsync(fixture.Factory, userId);
+        Assert.Single(Emails(fixture.Factory).SentTo(email));
+        Assert.Equal(HttpStatusCode.OK, (await PostLoginAsync(client, email, Password)).StatusCode);
     }
 
     [Fact]
@@ -641,6 +715,22 @@ public class AuthEndpointsTests(PostgresIntegrationFixture fixture)
         fixture.Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
             services.Configure<AuthOptions>(options => options.Registration = registration)));
 
+    /// <summary>A backend of its own on the same database, which doesn't wait between two attempts at an email.</summary>
+    private WebApplicationFactory<Program> FactoryWith(FakeEmailSender sender) =>
+        fixture.Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<IEmailSender>();
+            services.AddSingleton<IEmailSender>(sender);
+            services.Remove(services.Single(service => service.ImplementationType == typeof(EmailDelivery)));
+            services.AddSingleton<IHostedService>(provider => new EmailDelivery(
+                provider.GetRequiredService<EmailOutbox>(),
+                sender,
+                provider.GetRequiredService<ILogger<EmailDelivery>>())
+            {
+                RetryDelays = [TimeSpan.Zero, TimeSpan.Zero],
+            });
+        }));
+
     private static string NewEmail() => $"auth_{Guid.NewGuid():N}@example.com";
 
     /// <summary>37 characters, under <see cref="User.MaxDisplayNameLength"/>.</summary>
@@ -719,6 +809,16 @@ public class AuthEndpointsTests(PostgresIntegrationFixture fixture)
         var body = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
         Assert.Equal(code, body.GetProperty("code").GetString());
         return body;
+    }
+
+    /// <summary>Returns once every notice to the account is sent, so one that was written shows up in what was sent.</summary>
+    private static async Task AssertNoNoticeIsWaitingAsync(WebApplicationFactory<Program> factory, Guid userId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<DataContext>();
+        for (var i = 0; i < 100 && await context.PendingEmails.AnyAsync(e => e.UserId == userId, Ct); i++)
+            await Task.Delay(50, Ct);
+        Assert.False(await context.PendingEmails.AnyAsync(e => e.UserId == userId, Ct));
     }
 
     private static FakeEmailSender Emails(WebApplicationFactory<Program> factory) =>

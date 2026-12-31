@@ -231,10 +231,10 @@ Accounts are ASP.NET Core Identity users in `AspNetUsers`. Every other table and
 `AspNetUsers.Id`, a random uuid.
 
 - Every column with a user id has a foreign key (`Data/DataContext.cs`). Deleting an account also deletes its
-  memberships, invite links, notifications, preferences and sign-in data, and clears its id from other people's items,
-  archives, notifications and activity logs. A workspace stops the deletion, so `UserQuery.DeleteUserAccountAsync`
-  deletes the account's own workspaces first. Only `AiUsageCounters.ActorUserId` has no key: it can also hold a fixed id
-  that stands for all deleted accounts.
+  memberships, invite links, notifications, preferences, sign-in data and emails that wait to be sent, and clears its id
+  from other people's items, archives, notifications and activity logs. A workspace stops the deletion, so
+  `UserQuery.DeleteUserAccountAsync` deletes the account's own workspaces first. Only `AiUsageCounters.ActorUserId` has
+  no key: it can also hold a fixed id that stands for all deleted accounts.
 - Items refer to the account, not the membership, so someone who leaves a workspace stays on their items as a former
   member.
 - If a database already had a workspace whose owner was gone when the keys were added, the workspace is kept,
@@ -369,15 +369,21 @@ What sends emails is shared and lives in `Services/Email/`, set up in `Startup/E
 feature: `AuthEmails` and `NotificationEmails` fill in an `EmailContent` for each email, in English and Norwegian.
 `EmailLayout` makes the plain text and the HTML from it.
 
-- Endpoints queue an email in `EmailOutbox`, so a request never waits on the mail server. A job that has to know whether
-  the email was sent calls `IEmailSender` itself.
+- Endpoints never wait on the mail server. An email that people can ask for again, such as one with a link, goes in
+  `EmailOutbox`. That queue is in memory: a restart empties it, and an email is dropped after three attempts.
+- An email that nobody can ask for again, such as "your password was changed", goes in the table `PendingEmails`, saved in
+  the same transaction as the change (`ChangeAndTellAsync` in `AuthEndpoints`). `PendingEmailDelivery` sends it right
+  after the commit, and deletes the row. After a failure it tries again after 30 seconds, then after twice as long each
+  time, up to an hour, or a day when the failure won't pass by itself. A restart tries everything at once, and after 7
+  days it gives up and logs an error. The whole email is encrypted with the account's data key.
+- A job that has to know whether the email was sent calls `IEmailSender` itself.
 - `EmailFailures.Of` says whether a failure may pass or needs someone to change something. It can't tell a bad address
   from a wrong setting, because servers answer both alike. Nothing outside `Services/Email/` needs to know which provider
   is used.
 - An email whose text can be the same twice needs an `Occasion`, or Resend takes the second for a repeat of the first.
 - Links start with `PublicUrl.To(configuration, path)`.
 - A changed password is reported to the account's address, and a changed email to the address it had before. Write such a
-  notice before the change and queue it after (`WriteNoticeAsync` in `AuthEndpoints`).
+  notice before the change (`WriteNoticeAsync` in `AuthEndpoints`). It can arrive days later, so it must not say "just now".
 - The logo is attached to every email (`kunbord-logo.png`), so an email loads nothing from the internet and works for a
   Kunbord on a home network. The image is `brand-assets/logo-white.svg` on black, 352×96 pixels, shown at half that size.
 - To see the emails, start the `dev` profile and send them to Mailpit

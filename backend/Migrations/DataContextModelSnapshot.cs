@@ -16,7 +16,7 @@ partial class DataContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261231121042_AddNotificationEmailRetry";
+    public override string LastMigrationId => "20261231121717_AddPendingEmails";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -618,6 +618,41 @@ partial class DataContextModelSnapshot : ModelSnapshot
                     .HasDatabaseName("IX_Notifications_OwnerId_CreatedAt");
 
                 b.ToTable("Notifications");
+            });
+
+        modelBuilder.Entity("backend.Models.PendingEmail", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid");
+
+                b.Property<DateTime?>("ClaimedUntil")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("Content")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<DateTime>("CreatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<short>("FailedAttempts")
+                    .HasColumnType("smallint");
+
+                b.Property<DateTime>("NextAttemptAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uuid");
+
+                b.HasKey("Id");
+
+                b.HasIndex("UserId");
+
+                b.ToTable("PendingEmails", t =>
+                    {
+                        t.HasCheckConstraint("CK_PendingEmails_Content_Encrypted", "\"Content\" <> '' AND strpos(\"Content\", '@') = 0");
+                    });
             });
 
         modelBuilder.Entity("backend.Models.User", b =>
@@ -1259,6 +1294,15 @@ partial class DataContextModelSnapshot : ModelSnapshot
                     });
 
                 b.Navigation("Data");
+            });
+
+        modelBuilder.Entity("backend.Models.PendingEmail", b =>
+            {
+                b.HasOne("backend.Models.User", null)
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("backend.Models.User", b =>

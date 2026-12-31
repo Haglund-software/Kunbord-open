@@ -17,8 +17,8 @@ namespace backend.Features;
 /// <summary>
 /// Accounts: sign-up, sign-in with the HttpOnly session cookie, email confirmation, password reset and changes.
 /// A 401 from anywhere in the API always means "not signed in"; a wrong password here is a 400 with a code.
-/// Emails are queued in <see cref="EmailOutbox"/> and sent in the background, so no answer waits on the mail
-/// server.
+/// Emails are sent in the background, so no answer waits on the mail server: those with a link from
+/// <see cref="EmailOutbox"/>, and those about a change from <see cref="PendingEmails"/>.
 /// </summary>
 [ApiController]
 [Route("api/auth")]
@@ -27,6 +27,7 @@ public class AuthEndpoints(
     SignInManager<User> signIn,
     DataContext context,
     EmailOutbox outbox,
+    PendingEmails pendingEmails,
     AuthEmails emails,
     IOptions<AuthOptions> authOptions,
     IOptions<IdentityOptions> identityOptions,
@@ -279,13 +280,12 @@ public class AuthEndpoints(
             return InvalidLink();
 
         var notice = await WriteNoticeAsync(user, emails.PasswordChanged);
-        var result = await users.ResetPasswordAsync(user, token, request.NewPassword);
+        var result = await ChangeAndTellAsync(user, notice, () => users.ResetPasswordAsync(user, token, request.NewPassword));
         if (HasError(result, nameof(IdentityErrorDescriber.InvalidToken)))
             return InvalidLink();
         if (!result.Succeeded)
             return IdentityErrors(result, "invalid_password");
 
-        Queue(notice);
         await users.ResetAccessFailedCountAsync(user);
         if (await users.GetLockoutEnabledAsync(user))
             await users.SetLockoutEndDateAsync(user, null);
@@ -313,11 +313,11 @@ public class AuthEndpoints(
             return refused;
 
         var notice = await WriteNoticeAsync(user, emails.PasswordChanged);
-        var result = await users.ChangePasswordAsync(user, request.CurrentPassword, request.NewPassword);
+        var result = await ChangeAndTellAsync(
+            user, notice, () => users.ChangePasswordAsync(user, request.CurrentPassword, request.NewPassword));
         if (!result.Succeeded)
             return IdentityErrors(result, "invalid_password");
 
-        Queue(notice);
         await signIn.RefreshSignInAsync(user);
         return NoContent();
     }
@@ -361,7 +361,7 @@ public class AuthEndpoints(
             return Ok(new ChangeEmailResponse(ConfirmationSent: true));
         }
 
-        var changed = await SetEmailAsync(user, newEmail, emailToken: null, ct);
+        var changed = await SetEmailAsync(user, newEmail, emailToken: null, notice: null, ct);
         if (changed.Failure is not null)
             return changed.Failure;
 
@@ -386,11 +386,10 @@ public class AuthEndpoints(
 
         // To the address the account has until now.
         var notice = await WriteNoticeAsync(user, emails.EmailChanged);
-        var changed = await SetEmailAsync(user, newEmail, token, ct);
+        var changed = await SetEmailAsync(user, newEmail, token, notice, ct);
         if (changed.Failure is not null)
             return changed.Failure;
 
-        Queue(notice);
         // The change signs out every device; keep this one signed in if it is the account's.
         if (CurrentUserId == user.Id)
             await signIn.RefreshSignInAsync(changed.Value!);
@@ -398,8 +397,9 @@ public class AuthEndpoints(
     }
 
     /// <summary>
-    /// Sets the email and clears the pending change, in one Serializable transaction. With a token, it must be the
-    /// change-email token for <paramref name="newEmail"/>, and the email then counts as confirmed.
+    /// Sets the email, clears the pending change and saves the <paramref name="notice"/> about it, in one Serializable
+    /// transaction. With a token, it must be the change-email token for <paramref name="newEmail"/>, and the email then
+    /// counts as confirmed.
     /// </summary>
     /// <returns>
     /// The account as saved, or the error to answer with. Use the returned account from then on, not
@@ -407,7 +407,7 @@ public class AuthEndpoints(
     /// attempt that was rolled back.
     /// </returns>
     private async Task<TxOutcome<User>> SetEmailAsync(
-        User user, string newEmail, string? emailToken, CancellationToken ct)
+        User user, string newEmail, string? emailToken, EmailMessage? notice, CancellationToken ct)
     {
         var outcome = await SerializableTransaction.RunAsync(context, logger, "Change email", async () =>
         {
@@ -433,8 +433,11 @@ public class AuthEndpoints(
             if (!result.Succeeded)
                 return TxOutcome<User>.Fail(IdentityErrors(result, "email_change_failed"));
 
+            await SaveNoticeAsync(account, notice);
             return TxOutcome<User>.Ok(account);
         }, ct);
+        if (outcome?.Value is not null)
+            pendingEmails.SendSoon();
 
         // Null: every attempt was aborted by a concurrent change.
         return outcome ?? TxOutcome<User>.Fail(Conflict(new
@@ -519,8 +522,8 @@ public class AuthEndpoints(
 
     /// <summary>
     /// Writes the email that tells someone about a change to their account, in the language of their preferences. Call it
-    /// before the change, and <see cref="Queue"/> after it: the address may be what changes, and once the change is saved
-    /// nothing can fail or be cancelled before the email is queued. Null when the account should get no email.
+    /// before the change, because the address may be what changes, and save it with the change
+    /// (<see cref="ChangeAndTellAsync"/>). Null when the account should get no email.
     /// </summary>
     private async Task<EmailMessage?> WriteNoticeAsync(User user, Func<string, Guid, WorkspaceLocale, EmailMessage> write)
     {
@@ -535,10 +538,32 @@ public class AuthEndpoints(
         return write(email, user.Id, language ?? WorkspaceLocale.En);
     }
 
-    private void Queue(EmailMessage? notice)
+    /// <summary>
+    /// Makes a change to the account and saves the notice about it in one transaction: nobody can ask for the notice again,
+    /// so the change must not be saved without it. A change that fails leaves neither.
+    /// </summary>
+    private async Task<IdentityResult> ChangeAndTellAsync(
+        User user, EmailMessage? notice, Func<Task<IdentityResult>> change)
     {
-        if (notice is not null)
-            outbox.Enqueue(notice);
+        await using var transaction = await context.Database.BeginTransactionAsync();
+        var result = await change();
+        if (!result.Succeeded)
+            return result;
+
+        await SaveNoticeAsync(user, notice);
+        await transaction.CommitAsync();
+        pendingEmails.SendSoon();
+        return result;
+    }
+
+    /// <summary>Call it inside the transaction of the change, and wake the delivery after the commit.</summary>
+    private async Task SaveNoticeAsync(User user, EmailMessage? notice)
+    {
+        if (notice is null)
+            return;
+
+        pendingEmails.Add(context, user, notice);
+        await context.SaveChangesAsync();
     }
 
     /// <summary>Null when sign-up is allowed for an instance that already has its Owner.</summary>

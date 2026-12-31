@@ -103,9 +103,10 @@ public class EmailSetupTests
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = environment });
         builder.Configuration.AddInMemoryCollection(settings ?? new());
-        // The user store needs these registered; nothing here opens a connection or encrypts.
+        // The user store and the background sender need these registered; nothing here opens a connection or encrypts.
         builder.Services.AddDbContext<DataContext>(options => options.UseNpgsql("Host=localhost"));
         builder.Services.AddSingleton<ICryptoService, CryptoService>();
+        builder.Services.AddSingleton<StartupReadiness>();
         builder.AddKunbordEmail().AddKunbordAuth();
         return builder.Build();
     }

@@ -5,7 +5,8 @@ namespace backend.Services;
 /// <summary>
 /// Emails about an account wait here for <see cref="EmailDelivery"/>, so a request never waits on the mail server. That
 /// also keeps "forgot password" from telling who has an account: it answers as fast whether or not it sends an email.
-/// The queue lives in memory, so emails still waiting when the backend stops are lost; people can ask again.
+/// The queue lives in memory, so emails still waiting when the backend stops are lost. Only use it for an email that people
+/// can ask for again, such as one with a link. Any other goes through <see cref="PendingEmails"/>.
 /// </summary>
 /// <param name="capacity">Emails that may wait at once. Beyond it new ones are dropped, so a flood cannot use up
 /// memory.</param>

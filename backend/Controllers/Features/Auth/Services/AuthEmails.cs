@@ -101,7 +101,7 @@ public sealed class AuthEmails(IConfiguration configuration)
             {
                 Language = language,
                 Subject = "Passordet ditt for Kunbord er endret",
-                Intro = "Passordet til Kunbord-kontoen din ble nettopp endret.",
+                Intro = "Passordet til Kunbord-kontoen din er endret.",
                 Button = new EmailButton("Tilbakestill passordet", link),
                 Footer = "Hvis det var deg, trenger du ikke å gjøre noe. Hvis det ikke var deg, bør du tilbakestille passordet med en "
                     + "gang. Da blir alle som er logget inn på kontoen, logget ut.",
@@ -110,7 +110,7 @@ public sealed class AuthEmails(IConfiguration configuration)
             {
                 Language = language,
                 Subject = "Your Kunbord password was changed",
-                Intro = "The password for your Kunbord account was just changed.",
+                Intro = "The password for your Kunbord account was changed.",
                 Button = new EmailButton("Reset password", link),
                 Footer = "If it was you, you do not have to do anything. If it was not you, reset the password right away. That signs "
                     + "out everyone who is signed in to the account.",

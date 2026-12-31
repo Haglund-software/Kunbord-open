@@ -16,10 +16,14 @@ public sealed class FakeEmailSender : IEmailSender
 
     public bool IsEnabled { get; init; } = true;
 
-    public Task SendAsync(EmailMessage email, CancellationToken ct = default)
+    /// <summary>Runs before each email is sent. An exception from it means the email isn't.</summary>
+    public Func<EmailMessage, CancellationToken, Task>? OnSend { get; set; }
+
+    public async Task SendAsync(EmailMessage email, CancellationToken ct = default)
     {
+        if (OnSend is not null)
+            await OnSend(email, ct);
         _sent.Enqueue(email);
-        return Task.CompletedTask;
     }
 
     /// <summary>The emails sent to <paramref name="address"/> so far, oldest first.</summary>
@@ -37,8 +41,9 @@ public sealed class FakeEmailSender : IEmailSender
     public Task<IReadOnlyList<EmailMessage>> WaitForSubjectAsync(string address, string subject, int count = 1) =>
         WaitForAsync(address, $"\"{subject}\"", e => e.Subject == subject, count);
 
-    private async Task<IReadOnlyList<EmailMessage>> WaitForAsync(
-        string address, string wanted, Func<EmailMessage, bool> matches, int count)
+    /// <summary>The same for any other emails. <paramref name="wanted"/> describes them when they don't arrive.</summary>
+    public async Task<IReadOnlyList<EmailMessage>> WaitForAsync(
+        string address, string wanted, Func<EmailMessage, bool> matches, int count = 1)
     {
         var deadline = DateTime.UtcNow + Patience;
         while (true)

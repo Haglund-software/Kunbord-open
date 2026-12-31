@@ -36,9 +36,9 @@ public sealed record EmailMessage(
 }
 
 /// <summary>
-/// Delivers every email Kunbord sends. Endpoints do not call it: they queue emails in <see cref="EmailOutbox"/>, and
-/// <see cref="EmailDelivery"/> calls it in the background. The notification email job calls it directly, because it has
-/// to know whether an email was sent. What a failure means is in <see cref="EmailFailures"/>.
+/// Delivers every email Kunbord sends. Endpoints do not call it: they leave emails in <see cref="EmailOutbox"/> or
+/// <see cref="PendingEmails"/>, which are sent in the background. The notification email job calls it directly, because it
+/// has to know whether an email was sent. What a failure means is in <see cref="EmailFailures"/>.
 /// </summary>
 public interface IEmailSender
 {

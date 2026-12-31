@@ -18,8 +18,8 @@ internal enum EmailProvider
 public static class EmailSetup
 {
     /// <summary>
-    /// How emails are sent: the settings, the sender, and the queue that endpoints use. What the emails say is up to
-    /// each feature.
+    /// How emails are sent: the settings, the sender, the queue that endpoints use, and the emails that wait in the
+    /// database. What the emails say is up to each feature.
     /// </summary>
     public static WebApplicationBuilder AddKunbordEmail(this WebApplicationBuilder builder)
     {
@@ -55,6 +55,8 @@ public static class EmailSetup
         builder.Services.AddSingleton<IEmailSender>(CreateSender);
         builder.Services.AddSingleton<EmailOutbox>();
         builder.Services.AddHostedService<EmailDelivery>();
+        builder.Services.AddSingleton<PendingEmails>();
+        builder.Services.AddHostedService<PendingEmailDelivery>();
 
         return builder;
     }

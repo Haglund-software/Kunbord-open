@@ -39,6 +39,7 @@ public class DataContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>, ID
     public DbSet<AiUsageCounter> AiUsageCounters { get; set; }
     public DbSet<AiTokenAllocation> AiTokenAllocations { get; set; }
     public DbSet<JobRun> JobRuns { get; set; }
+    public DbSet<PendingEmail> PendingEmails { get; set; }
     public DbSet<InstanceSettings> InstanceSettings { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -501,6 +502,20 @@ public class DataContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>, ID
         modelBuilder.Entity<AiTokenAllocation>()
             .Property(a => a.UpdatedAt)
             .HasDefaultValueSql("now()");
+
+        // ---------- Emails that wait to be sent -------------
+
+        modelBuilder.Entity<PendingEmail>()
+            .HasOne<User>()
+            .WithMany()
+            .HasForeignKey(e => e.UserId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        // The content holds an address, and base64 has no @. See EmailEncryptedConstraint.
+        modelBuilder.Entity<PendingEmail>()
+            .ToTable(t => t.HasCheckConstraint(
+                "CK_PendingEmails_Content_Encrypted",
+                "\"Content\" <> '' AND strpos(\"Content\", '@') = 0"));
 
         // ---------- Timed jobs -------------
 

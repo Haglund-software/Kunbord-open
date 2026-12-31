@@ -93,9 +93,7 @@ public sealed class AuthEmails(IConfiguration configuration)
     /// <summary>Tells someone that their password is new, in case it was not them.</summary>
     public EmailMessage PasswordChanged(string to, Guid userId, WorkspaceLocale language)
     {
-        // Not a reset link: this email is sent without being asked for, so it should not be a way into the account.
-        var link = QueryHelpers.AddQueryString(
-            PublicUrl.To(configuration, ForgotPasswordPath), "language", EmailLayout.LanguageCode(language));
+        var link = ForgotPasswordLink(language);
         return EmailLayout.Write(userId, to, language == WorkspaceLocale.No
             ? new EmailContent
             {
@@ -114,6 +112,37 @@ public sealed class AuthEmails(IConfiguration configuration)
                 Button = new EmailButton("Reset password", link),
                 Footer = "If it was you, you do not have to do anything. If it was not you, reset the password right away. That signs "
                     + "out everyone who is signed in to the account.",
+            }, NewOccasion());
+    }
+
+    /// <summary>
+    /// Tells someone that another address was asked for, in case it was not them. Sent before the change, because after it
+    /// this address cannot get into the account any more. A new password also makes the link that completes the change stop
+    /// working.
+    /// </summary>
+    public EmailMessage EmailChangeRequested(string to, Guid userId, WorkspaceLocale language)
+    {
+        var link = ForgotPasswordLink(language);
+        return EmailLayout.Write(userId, to, language == WorkspaceLocale.No
+            ? new EmailContent
+            {
+                Language = language,
+                Subject = "Noen har bedt om å endre e-postadressen til Kunbord-kontoen din",
+                Intro = "Noen har bedt om å bruke en annen e-postadresse for Kunbord-kontoen din. Den endres når den nye adressen er "
+                    + "bekreftet.",
+                Button = new EmailButton("Tilbakestill passordet", link),
+                Footer = "Hvis det var deg, trenger du ikke å gjøre noe. Hvis det ikke var deg, bør du tilbakestille passordet med en "
+                    + "gang. Da blir ikke adressen endret, og alle som er logget inn på kontoen, blir logget ut.",
+            }
+            : new EmailContent
+            {
+                Language = language,
+                Subject = "Someone asked to change the email address of your Kunbord account",
+                Intro = "Someone asked to use another email address for your Kunbord account. It changes once the new address is "
+                    + "confirmed.",
+                Button = new EmailButton("Reset password", link),
+                Footer = "If it was you, you do not have to do anything. If it was not you, reset the password right away. That stops "
+                    + "the change, and signs out everyone who is signed in to the account.",
             }, NewOccasion());
     }
 
@@ -139,6 +168,14 @@ public sealed class AuthEmails(IConfiguration configuration)
                 Footer = "If it was you, you do not have to do anything. If it was not you, contact the person who runs your Kunbord "
                     + "right away.",
             }, NewOccasion());
+
+    /// <summary>
+    /// For the emails that are sent without being asked for. Not a reset link, because they should not be a way into the
+    /// account.
+    /// </summary>
+    private string ForgotPasswordLink(WorkspaceLocale language) =>
+        QueryHelpers.AddQueryString(
+            PublicUrl.To(configuration, ForgotPasswordPath), "language", EmailLayout.LanguageCode(language));
 
     /// <summary>These emails have no token in them, so two changes on one day would otherwise count as one email.</summary>
     private static string NewOccasion() => Guid.NewGuid().ToString();

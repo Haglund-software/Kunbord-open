@@ -323,8 +323,8 @@ public class AuthEndpoints(
     }
 
     /// <summary>
-    /// Changes the sign-in email. With email configured, the change waits for the link sent to the new address;
-    /// without, it happens at once.
+    /// Changes the sign-in email. With email configured, the change waits for the link sent to the new address, and the
+    /// address the account has now is told about it; without, it happens at once.
     /// </summary>
     [HttpPost("change-email")]
     [EnableRateLimiting(EmailRateLimitPolicy)]
@@ -352,7 +352,9 @@ public class AuthEndpoints(
         if (outbox.IsEnabled)
         {
             // Asking again replaces the pending address, so only the latest link works.
-            var pending = await users.SetAuthenticationTokenAsync(user, PendingEmailProvider, PendingEmailName, newEmail);
+            var notice = await WriteNoticeAsync(user, emails.EmailChangeRequested);
+            var pending = await ChangeAndTellAsync(
+                user, notice, () => users.SetAuthenticationTokenAsync(user, PendingEmailProvider, PendingEmailName, newEmail));
             if (!pending.Succeeded)
                 return IdentityErrors(pending, "email_change_failed");
 

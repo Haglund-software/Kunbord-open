@@ -368,6 +368,48 @@ public class AuthEndpointsTests(PostgresIntegrationFixture fixture)
         Assert.DoesNotContain(Emails(fixture.Factory).SentTo(newEmail), e => e.Subject == EmailChanged);
     }
 
+    /// <summary>Once the change is done, the owner can't sign in or reset the password with the address they know.</summary>
+    [Fact]
+    public async Task AskingToChangeTheEmail_IsReportedToTheAddressTheAccountHas_WhileItCanStillBeStopped()
+    {
+        var oldEmail = NewEmail();
+        var newEmail = NewEmail();
+        using var client = fixture.Factory.CreateClient();
+        await RegisterAsync(client, oldEmail);
+
+        Assert.Equal(HttpStatusCode.OK, (await PostChangeEmailAsync(client, newEmail, Password)).StatusCode);
+
+        var notice = Assert.Single(await Emails(fixture.Factory).WaitForAsync(
+            oldEmail, "notice about the request", e => e.Link?.Contains("/confirm-email?") != true));
+        Assert.DoesNotContain(newEmail, notice.Text);
+        // A new password makes the link in the other email stop working.
+        Assert.Contains("/forgot-password?", notice.Link);
+    }
+
+    /// <summary>What the notice about the request promises.</summary>
+    [Fact]
+    public async Task ResettingThePassword_StopsAnEmailChangeThatWaitsForItsLink()
+    {
+        var email = NewEmail();
+        var newEmail = NewEmail();
+        using var client = fixture.Factory.CreateClient();
+        await RegisterAsync(client, email);
+        Assert.Equal(HttpStatusCode.OK, (await PostChangeEmailAsync(client, newEmail, Password)).StatusCode);
+        var change = LinkParameters(Assert.Single(await Emails(fixture.Factory).WaitForAsync(newEmail, "confirm-email-change")));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await PostForgotPasswordAsync(client, email)).StatusCode);
+        var reset = LinkParameters(Assert.Single(await Emails(fixture.Factory).WaitForAsync(email, "reset-password")));
+        Assert.Equal(
+            HttpStatusCode.NoContent, (await PostResetPasswordAsync(client, reset.UserId, reset.Code, NewPassword)).StatusCode);
+
+        await AssertErrorAsync(
+            await client.PostAsJsonAsync(
+                "/api/auth/confirm-email-change", new { userId = change.UserId, code = change.Code }, Ct),
+            HttpStatusCode.BadRequest,
+            "invalid_link");
+        Assert.Equal(HttpStatusCode.OK, (await PostLoginAsync(client, email, NewPassword)).StatusCode);
+    }
+
     /// <summary>Unlike a link, nobody can ask for this email again.</summary>
     [Fact]
     public async Task ThePasswordNotice_IsStillSent_WhenTheBackendRestarts()

@@ -58,12 +58,16 @@ public class AuthEmailsTests
     [Theory]
     [InlineData(WorkspaceLocale.En, "en")]
     [InlineData(WorkspaceLocale.No, "no")]
-    public void ThePasswordNotice_LinksToForgotPassword_AndIsNoWayIntoTheAccount(WorkspaceLocale language, string languageInLink)
+    public void NoticesToTheAccountsAddress_LinkToForgotPassword_AndAreNoWayIntoTheAccount(
+        WorkspaceLocale language, string languageInLink)
     {
-        var email = Emails().PasswordChanged(To, UserId, language);
+        var emails = Emails();
 
-        Assert.Equal($"https://kunbord.example.com/forgot-password?language={languageInLink}", email.Link);
-        Assert.DoesNotContain(UserId.ToString(), email.Html);
+        Assert.All([emails.PasswordChanged(To, UserId, language), emails.EmailChangeRequested(To, UserId, language)], email =>
+        {
+            Assert.Equal($"https://kunbord.example.com/forgot-password?language={languageInLink}", email.Link);
+            Assert.DoesNotContain(UserId.ToString(), email.Html);
+        });
     }
 
     [Fact]
@@ -84,6 +88,9 @@ public class AuthEmailsTests
         Assert.NotEqual(
             emails.PasswordChanged(To, UserId, WorkspaceLocale.En).Id,
             emails.PasswordChanged(To, UserId, WorkspaceLocale.En).Id);
+        Assert.NotEqual(
+            emails.EmailChangeRequested(To, UserId, WorkspaceLocale.En).Id,
+            emails.EmailChangeRequested(To, UserId, WorkspaceLocale.En).Id);
         Assert.NotEqual(
             emails.EmailChanged(To, UserId, WorkspaceLocale.En).Id,
             emails.EmailChanged(To, UserId, WorkspaceLocale.En).Id);

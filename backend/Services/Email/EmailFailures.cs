@@ -1,5 +1,6 @@
 using System.Net.Sockets;
 using MailKit.Net.Smtp;
+using MailKit.Security;
 
 namespace backend.Services;
 
@@ -22,12 +23,13 @@ public enum EmailFailure
 public static class EmailFailures
 {
     /// <summary>
-    /// From SMTP, a 4xx answer is temporary. From an HTTP API, 429, 5xx, and 409 while an earlier attempt with the same
+    /// From SMTP, a 4xx answer is temporary, also to the login. From an HTTP API, 429, 5xx, and 409 while an earlier attempt with the same
     /// idempotency key is still running are.
     /// </summary>
     public static EmailFailure Of(Exception exception) => exception switch
     {
         SmtpCommandException command when (int)command.StatusCode < 500 => EmailFailure.Temporary,
+        AuthenticationException { InnerException: SmtpCommandException answer } => Of(answer),
         // No status: the request never got an answer.
         HttpRequestException http when (int?)http.StatusCode is null or 409 or 429 or >= 500 => EmailFailure.Temporary,
         SmtpProtocolException or IOException or SocketException or TimeoutException or OperationCanceledException =>

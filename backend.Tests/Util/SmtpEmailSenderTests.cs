@@ -64,6 +64,26 @@ public class SmtpEmailSenderTests
         Assert.DoesNotContain(Address, refusal.ToString());
     }
 
+    [Fact]
+    public async Task ALoginThatFailsForNow_IsWorthAnotherAttempt_ButAWrongPasswordIsNot()
+    {
+        Assert.Equal(EmailFailure.Temporary, await LogInAsync("454 4.7.0 Temporary authentication failure"));
+        Assert.Equal(EmailFailure.Permanent, await LogInAsync("535 5.7.8 Username and password not accepted"));
+
+        static async Task<EmailFailure> LogInAsync(string answer)
+        {
+            using var listener = Listen();
+            var server = ServeAsync(listener, recipientAnswer: "250 OK", loginAnswer: answer);
+
+            var failure = await Record.ExceptionAsync(
+                () => Sender(listener, username: "kunbord").SendAsync(Email, TestContext.Current.CancellationToken));
+
+            Assert.Empty(await server);
+            Assert.NotNull(failure);
+            return EmailFailures.Of(failure);
+        }
+    }
+
     /// <summary>The message as the server got it.</summary>
     private static async Task<MimeMessage> SendAsync(EmailMessage email)
     {
@@ -84,16 +104,19 @@ public class SmtpEmailSenderTests
         return listener;
     }
 
-    private static SmtpEmailSender Sender(TcpListener listener) => new(Options.Create(new SmtpOptions
+    private static SmtpEmailSender Sender(TcpListener listener, string? username = null) => new(Options.Create(new SmtpOptions
     {
         Host = IPAddress.Loopback.ToString(),
         Port = ((IPEndPoint)listener.LocalEndpoint).Port,
         From = "Kunbord <kunbord@example.com>",
         Security = SmtpSecurity.None,
+        Username = username,
+        Password = "password",
     }));
 
     /// <summary>Takes one connection and returns the message sent over it, if any, once the client hangs up.</summary>
-    private static async Task<string> ServeAsync(TcpListener listener, string recipientAnswer)
+    /// <param name="loginAnswer">Null for a server without a login.</param>
+    private static async Task<string> ServeAsync(TcpListener listener, string recipientAnswer, string? loginAnswer = null)
     {
         var ct = TestContext.Current.CancellationToken;
         using var client = await listener.AcceptTcpClientAsync(ct);
@@ -105,7 +128,16 @@ public class SmtpEmailSenderTests
         await writer.WriteLineAsync("220 localhost");
         while (await reader.ReadLineAsync(ct) is string line)
         {
-            if (line.StartsWith("RCPT TO:", StringComparison.OrdinalIgnoreCase))
+            if (loginAnswer is not null && line.StartsWith("EHLO", StringComparison.OrdinalIgnoreCase))
+            {
+                await writer.WriteLineAsync("250-localhost");
+                await writer.WriteLineAsync("250 AUTH PLAIN");
+            }
+            else if (loginAnswer is not null && line.StartsWith("AUTH", StringComparison.OrdinalIgnoreCase))
+            {
+                await writer.WriteLineAsync(loginAnswer);
+            }
+            else if (line.StartsWith("RCPT TO:", StringComparison.OrdinalIgnoreCase))
             {
                 await writer.WriteLineAsync(recipientAnswer);
             }

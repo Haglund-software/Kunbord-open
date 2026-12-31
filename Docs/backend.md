@@ -377,7 +377,8 @@ feature: `AuthEmails` and `NotificationEmails` fill in an `EmailContent` for eac
   the same transaction as the change (`ChangeAndTellAsync` in `AuthEndpoints`). `PendingEmailDelivery` sends it right
   after the commit, and deletes the row. After a failure it tries again after 30 seconds, then after twice as long each
   time, up to an hour, or a day when the failure won't pass by itself. A restart tries everything at once, and after 7
-  days it gives up and logs an error. The whole email is encrypted with the account's data key.
+  days it gives up and logs an error. The whole email is encrypted with the account's data key. It is stored as JSON, so
+  the properties of `EmailMessage` keep their names: after an update, emails that the old version stored are still sent.
 - A job that has to know whether the email was sent calls `IEmailSender` itself.
 - `EmailFailures.Of` says whether a failure may pass or needs someone to change something. It can't tell a bad address
   from a wrong setting, because servers answer both alike. Nothing outside `Services/Email/` needs to know which provider

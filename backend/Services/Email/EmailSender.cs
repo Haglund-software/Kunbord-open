@@ -6,6 +6,11 @@ namespace backend.Services;
 /// <summary>
 /// An account or notification email to one person, as <see cref="EmailLayout.Write"/> makes it. The HTML shows
 /// <see cref="EmailLogo"/>, which every sender has to attach.
+/// <para>
+/// <see cref="PendingEmails"/> stores it as JSON, and an update has to send what the version before it stored. So never
+/// rename or remove a property, or change its type: a stored email would silently lose that part. A new one must be
+/// optional.
+/// </para>
 /// </summary>
 /// <param name="UserId">The account it is for; logged instead of the address when sending fails.</param>
 /// <param name="Link">Where the button goes, if it has one. Also in the text and the HTML.</param>

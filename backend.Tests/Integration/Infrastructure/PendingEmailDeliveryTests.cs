@@ -46,6 +46,36 @@ public class PendingEmailDeliveryTests(PostgresIntegrationFixture fixture) : IAs
         Assert.Empty(await AllAsync());
     }
 
+    /// <summary>
+    /// An update must be able to send what the version before it stored. When this fails, keep the stored names, for example
+    /// with <see cref="System.Text.Json.Serialization.JsonPropertyNameAttribute"/>, instead of changing the text here.
+    /// </summary>
+    [Fact]
+    public async Task AnEmailStoredByAnEarlierVersion_IsSentTheWayItWasWritten()
+    {
+        const string stored =
+            """
+            {"UserId":"5b6f8f0e-3c1d-4f57-9a57-0d3a5b1c2e4f","To":"person@example.com","Subject":"Endret \u00E6\u00F8\u00E5","Text":"Text\n","Html":"\u003Cp\u003EHtml \u0026amp; more\u003C/p\u003E","Link":"https://kunbord.example.com/account?a=1\u0026b=2","Occasion":"2026-12-31","Id":"0"}
+            """;
+        var expected = new EmailMessage(
+            Guid.Parse("5b6f8f0e-3c1d-4f57-9a57-0d3a5b1c2e4f"),
+            "person@example.com",
+            "Endret æøå",
+            "Text\n",
+            "<p>Html &amp; more</p>",
+            "https://kunbord.example.com/account?a=1&b=2",
+            "2026-12-31");
+        var row = await AddAsync();
+        var dataKey = await WithDatabaseAsync(db => db.Users.Where(u => u.Id == row.UserId).Select(u => u.DataKey).SingleAsync(Ct));
+        var crypto = fixture.Factory.Services.GetRequiredService<ICryptoService>();
+        await UpdateAsync(row, e => e.Content = crypto.Encrypt(stored, dataKey));
+
+        await SendDueAsync();
+
+        Assert.Equal(expected, Assert.Single(_sender.SentTo(expected.To)));
+        Assert.Empty(await AllAsync());
+    }
+
     [Fact]
     public async Task AFailedEmail_WaitsLongerEachTime_WhileTheOthersAreSent_AndARestartTriesItAtOnce()
     {

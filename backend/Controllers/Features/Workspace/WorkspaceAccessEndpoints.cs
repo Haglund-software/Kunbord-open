@@ -21,12 +21,16 @@ public class WorkspaceAccessEndpoints : WorkspaceScopedController
     private readonly WorkspaceQuery _workspaceQuery;
     private readonly IWorkspaceRealtimeNotifier _realtime;
     private readonly IWorkspaceActivityLog _activityLog;
+    private readonly INotificationService _notifications;
+    private readonly ILogger<WorkspaceAccessEndpoints> _logger;
 
     public WorkspaceAccessEndpoints(
         DataContext context,
         WorkspaceQuery workspaceQuery,
         IWorkspaceRealtimeNotifier realtime,
         IWorkspaceActivityLog activityLog,
+        INotificationService notifications,
+        ILogger<WorkspaceAccessEndpoints> logger,
         IWorkspaceAuthorizer workspaceAuthorizer)
         : base(workspaceAuthorizer)
     {
@@ -34,6 +38,8 @@ public class WorkspaceAccessEndpoints : WorkspaceScopedController
         _workspaceQuery = workspaceQuery;
         _realtime = realtime;
         _activityLog = activityLog;
+        _notifications = notifications;
+        _logger = logger;
     }
 
     /// <summary>
@@ -137,8 +143,43 @@ public class WorkspaceAccessEndpoints : WorkspaceScopedController
         await _workspaceQuery.InvalidateWorkspaceAccessAsync(workspaceId, CancellationToken.None);
         await _workspaceQuery.InvalidateWorkspacesAsync(userId, CancellationToken.None);
         await _realtime.NotifyAsync(workspaceId, WorkspaceRealtimeTopic.Access, SignalRConnectionIdToExclude);
+        if (current != request.Permission)
+            await NotifyPermissionChangedAsync(workspace, userId, current, request.Permission);
 
         return Ok(WorkspaceUtil.ToDto(access, workspace.OwnerId));
+    }
+
+    /// <summary>
+    /// Tells a collaborator that someone changed what they may do. Call after the change has committed. Best-effort: never
+    /// fails the request, and not cancelled with it either.
+    /// </summary>
+    private async Task NotifyPermissionChangedAsync(
+        WorkspaceMember actor,
+        Guid userId,
+        WorkspacePermission from,
+        WorkspacePermission to)
+    {
+        try
+        {
+            // Plain text here; the notification service encrypts the name with the workspace data key.
+            await _notifications.CreateAsync(
+                userId,
+                NotificationKind.PermissionChanged,
+                actorUserId: actor.UserId,
+                entityId: actor.WorkspaceId,
+                data: new NotificationData
+                {
+                    WorkspaceId = actor.WorkspaceId,
+                    WorkspaceName = await _workspaceQuery.GetWorkspaceNameAsync(actor.WorkspaceId),
+                    From = from.ToString(),
+                    To = to.ToString(),
+                });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to notify a member of their new permission in workspace {WorkspaceId}",
+                actor.WorkspaceId);
+        }
     }
 
     /// <summary>

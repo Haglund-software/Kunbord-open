@@ -10,7 +10,7 @@ using backend.Features;
 
 namespace backend.Tests.Integration.Endpoints;
 
-/// <summary>Where notifications are created: item assignment and activity-log changes.</summary>
+/// <summary>Where notifications are created: item assignment, permission changes and activity-log changes.</summary>
 [Collection(IntegrationTestCollection.Name)]
 [Trait("Category", "Integration")]
 public class NotificationTriggerTests(PostgresIntegrationFixture fixture)
@@ -130,6 +130,39 @@ public class NotificationTriggerTests(PostgresIntegrationFixture fixture)
             Assert.Equal(workspaceName, n.Data!.WorkspaceName);
         });
         Assert.Empty((await InboxAsync(owner)).Items);
+    }
+
+    [Fact]
+    public async Task PatchPermission_NotifiesThePersonItIsAbout_OnlyWhenItChanges()
+    {
+        var ownerId = TestUsers.Id($"user_ntf_owner_{Guid.NewGuid():N}");
+        var collaboratorId = TestUsers.Id($"user_ntf_collab_{Guid.NewGuid():N}");
+        var otherId = TestUsers.Id($"user_ntf_other_{Guid.NewGuid():N}");
+        using var owner = fixture.CreateClientForUser(ownerId);
+        using var collaborator = fixture.CreateClientForUser(collaboratorId);
+        using var other = fixture.CreateClientForUser(otherId);
+        var (workspaceId, workspaceName, _) = await CreateSharedWorkspaceAsync(owner);
+        await JoinWorkspaceAsync(owner, workspaceId, collaboratorId);
+        await JoinWorkspaceAsync(owner, workspaceId, otherId);
+
+        // Saving the same permission again notifies nobody.
+        await SetPermissionAsync(WorkspacePermission.Edit);
+        await SetPermissionAsync(WorkspacePermission.Edit);
+
+        var notification = Assert.Single((await InboxAsync(collaborator)).Items);
+        Assert.Equal(NotificationKind.PermissionChanged, notification.Kind);
+        Assert.Equal((ownerId, workspaceId), (notification.ActorUserId, notification.EntityId));
+        Assert.Equal((workspaceId, workspaceName), (notification.Data!.WorkspaceId, notification.Data.WorkspaceName));
+        Assert.Equal(("Read", "Edit"), (notification.Data.From, notification.Data.To));
+        Assert.Empty((await InboxAsync(owner)).Items);
+        Assert.Empty((await InboxAsync(other)).Items);
+        Assert.NotEqual(workspaceName, Assert.Single(await NotificationsOfAsync(collaboratorId)).Data!.WorkspaceName);
+
+        async Task SetPermissionAsync(WorkspacePermission permission) =>
+            (await owner.PatchAsJsonAsync(
+                $"/api/workspaceaccess?workspaceId={workspaceId}&userId={collaboratorId}",
+                new PatchWorkspaceAccessRequest { Permission = permission },
+                TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
     }
 
     [Fact]

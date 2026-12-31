@@ -6,7 +6,8 @@ using backend.Util;
 namespace backend.Features;
 
 /// <summary>What one notification email says about one workspace.</summary>
-public sealed record WorkspaceNotificationCount(string WorkspaceName, int Count);
+/// <param name="WorkspaceName">Null when it can't be read; the email then calls it "A shared workspace".</param>
+public sealed record WorkspaceNotificationCount(string? WorkspaceName, int Count);
 
 /// <summary>
 /// Writes the notification emails in English or Norwegian. An email is readable for the mail provider and everyone who
@@ -59,11 +60,14 @@ public sealed partial class NotificationEmails(IConfiguration configuration)
     /// Someone else chose the name, so it must not pass for text of ours: it stays on one line, and one with a web address in
     /// it is left out, because mail programs turn an address into a link by themselves.
     /// </summary>
-    private static string SafeName(string name, WorkspaceLocale language)
+    private static string SafeName(string? name, WorkspaceLocale language)
     {
-        var onOneLine = string.Join(' ', name.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-        if (!WebAddress().IsMatch(onOneLine))
-            return onOneLine;
+        if (name is not null)
+        {
+            var onOneLine = string.Join(' ', name.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+            if (!WebAddress().IsMatch(onOneLine))
+                return onOneLine;
+        }
 
         return language == WorkspaceLocale.No ? "Et delt arbeidsområde" : "A shared workspace";
     }

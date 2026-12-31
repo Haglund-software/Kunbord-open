@@ -144,7 +144,7 @@ public sealed class NotificationEmailJob(
             .Where(due => due.Unread > 0);
     }
 
-    /// <summary>Throws when the email can't be written, such as when a workspace's name can't be decrypted.</summary>
+    /// <summary>Throws when the email can't be written, such as when the address can't be decrypted.</summary>
     private async Task<EmailMessage> WriteAsync(Guid userId, List<DueWorkspace> due, CancellationToken ct)
     {
         var recipient = await context.Users
@@ -171,9 +171,25 @@ public sealed class NotificationEmailJob(
         return emails.NewNotifications(
             UserProfileCrypto.DecryptEmail(recipient.Email, recipient.DataKey, crypto),
             userId,
-            [.. due.Select(w => new WorkspaceNotificationCount(crypto.Decrypt(w.EncryptedName, w.DataKey), w.Unread))],
+            [.. due.Select(w => new WorkspaceNotificationCount(ReadName(w), w.Unread))],
             occasion,
             recipient.Locale ?? WorkspaceLocale.En);
+    }
+
+    /// <summary>
+    /// Null when the name can't be decrypted: damaged data in one workspace must not stop the email about the others.
+    /// </summary>
+    private string? ReadName(DueWorkspace workspace)
+    {
+        try
+        {
+            return crypto.Decrypt(workspace.EncryptedName, workspace.DataKey);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Could not decrypt the name of workspace {WorkspaceId} for a notification email", workspace.WorkspaceId);
+            return null;
+        }
     }
 
     /// <summary>

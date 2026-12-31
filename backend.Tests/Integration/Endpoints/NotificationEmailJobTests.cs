@@ -356,27 +356,49 @@ public class NotificationEmailJobTests(PostgresIntegrationFixture fixture) : IAs
     }
 
     [Fact]
-    public async Task AWorkspaceNameThatCannotBeDecrypted_OnlyHoldsUpItsOwnEmail()
+    public async Task AWorkspaceNameThatCannotBeDecrypted_IsLeftOut_AndTheEmailIsStillSent()
+    {
+        using var person = await NewPersonAsync();
+        var damaged = await NewWorkspaceAsync(person, "Damaged", "hourly", clock: Ago(hours: 9));
+        var healthy = await NewWorkspaceAsync(person, "Healthy", "hourly", clock: Ago(hours: 3));
+        await AddNotificationsAsync(person, damaged, Ago(hours: 1));
+        await AddNotificationsAsync(person, healthy, Ago(hours: 1));
+        var unreadable = Convert.ToBase64String(new byte[64]);
+        await WithDatabaseAsync(db => db.Workspaces
+            .Where(w => w.Id == damaged)
+            .ExecuteUpdateAsync(s => s.SetProperty(w => w.Name, unreadable), Ct));
+
+        Assert.Equal(1, await RunAsync());
+
+        Assert.Contains("\n\n- A shared workspace: 1\n- Healthy: 1\n\n", Assert.Single(_outbox.Sent).Text);
+        // Neither is emailed again, and nothing counts as a failure of the person's address.
+        Assert.Equal(await ClockAsync(healthy), await ClockAsync(damaged));
+        Assert.Equal((0, null), await RetryAsync(damaged));
+        Assert.Equal(0, await RunAsync());
+    }
+
+    [Fact]
+    public async Task AnAddressThatCannotBeDecrypted_OnlyHoldsUpItsOwnEmail()
     {
         using var unlucky = await NewPersonAsync();
-        var damaged = await NewWorkspaceAsync(unlucky, "Damaged", "hourly", clock: Ago(hours: 9));
-        await AddNotificationsAsync(unlucky, damaged, Ago(hours: 1));
+        await AddNotificationsAsync(
+            unlucky, await NewWorkspaceAsync(unlucky, "Unlucky", "hourly", clock: Ago(hours: 9)), Ago(hours: 1));
         using var healthy = await NewPersonAsync();
         await AddNotificationsAsync(
             healthy, await NewWorkspaceAsync(healthy, "Healthy", "hourly", clock: Ago(hours: 3)), Ago(hours: 1));
-        var name = await WithDatabaseAsync(db => db.Workspaces.Where(w => w.Id == damaged).Select(w => w.Name).SingleAsync(Ct));
-        await SetNameAsync(Convert.ToBase64String(new byte[64]));
+        var address = await WithDatabaseAsync(db => db.Users.Where(u => u.Id == unlucky.Id).Select(u => u.Email).SingleAsync(Ct));
+        await SetAddressAsync(Convert.ToBase64String(new byte[64]));
 
         Assert.Equal(1, await RunAsync());
         Assert.Equal(healthy.Id, Assert.Single(_outbox.Sent).UserId);
 
-        await SetNameAsync(name);
+        await SetAddressAsync(address);
         Assert.Equal(1, await RunAsync());
-        Assert.Contains("- Damaged: 1\n", _outbox.Sent[^1].Text);
+        Assert.Contains("- Unlucky: 1\n", _outbox.Sent[^1].Text);
 
-        Task<int> SetNameAsync(string encrypted) => WithDatabaseAsync(db => db.Workspaces
-            .Where(w => w.Id == damaged)
-            .ExecuteUpdateAsync(s => s.SetProperty(w => w.Name, encrypted), Ct));
+        Task<int> SetAddressAsync(string? encrypted) => WithDatabaseAsync(db => db.Users
+            .Where(u => u.Id == unlucky.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(u => u.Email, encrypted), Ct));
     }
 
     /// <summary>

@@ -414,6 +414,7 @@ in Development, where the emails go to the log.
   and ends when an email is sent or emails are turned off.
 - The email has the workspace names, the number of notifications and a link to the app. Names of items and people stay
   out of it: they are encrypted in the database, and an email isn't. A name with a web address in it is replaced by "A
-  shared workspace", because mail programs would make it a link and anyone who shares a workspace chooses its name.
+  shared workspace", because mail programs would make it a link and anyone who shares a workspace chooses its name. So is
+  a name that can't be decrypted, which is logged.
 - The job sends directly instead of through `EmailOutbox`, which drops what it can't send.
 - Only notifications with `Data.WorkspaceId` are emailed, so set it for a new kind.

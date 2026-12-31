@@ -29,4 +29,22 @@ public class BareEmailAddressAttributeTests
     [InlineData("person")]
     [InlineData("")]
     public void AnythingMore_IsRefused(string email) => Assert.False(new BareEmailAddressAttribute().IsValid(email));
+
+    /// <summary>
+    /// The length limit on the property doesn't keep this check from running, and the text can be as long as a request.
+    /// </summary>
+    [Fact]
+    public void ATextTooLongForAnAddress_IsRefusedWithoutParsingIt()
+    {
+        var check = new BareEmailAddressAttribute();
+        var longest = $"{new string('a', 244)}@example.com";
+        Assert.True(check.IsValid(longest));
+        Assert.False(check.IsValid($"a{longest}"));
+
+        // Parsing this one takes about 30 times its size in memory.
+        var hostile = $" <{string.Concat(Enumerable.Repeat("@a,", 300_000))}:a@b.c>";
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        Assert.False(check.IsValid(hostile));
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 100_000);
+    }
 }

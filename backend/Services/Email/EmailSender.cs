@@ -1,13 +1,39 @@
+using System.Security.Cryptography;
+using System.Text;
+
 namespace backend.Services;
 
-/// <summary>An account or notification email: one recipient, a plain-text body and the link it carries.</summary>
+/// <summary>
+/// An account or notification email to one person, as <see cref="EmailLayout.Write"/> makes it. The HTML shows
+/// <see cref="EmailLogo"/>, which every sender has to attach.
+/// </summary>
 /// <param name="UserId">The account it is for; logged instead of the address when sending fails.</param>
+/// <param name="Link">Where the button goes. Also in the text and the HTML.</param>
 /// <param name="Occasion">
-/// Tells apart two emails with the same text, which Resend would otherwise take for one email sent twice. The same for
-/// every attempt at one email. Null when the text itself is never the same twice, as with a token in the link.
+/// Tells apart two emails with the same text, which would otherwise count as one email sent twice. The same for every
+/// attempt at one email. Null when the text itself is never the same twice, as with a token in the link.
 /// </param>
 public sealed record EmailMessage(
-    Guid UserId, string To, string Subject, string Body, string Link, string? Occasion = null);
+    Guid UserId, string To, string Subject, string Text, string Html, string Link, string? Occasion = null)
+{
+    /// <summary>
+    /// Marks the email as sent by a program, so that out-of-office replies don't come back to the sender. The second one
+    /// is what Exchange and Microsoft 365 look at; it leaves out delivery failures, which should come back.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string> Headers { get; } = new Dictionary<string, string>
+    {
+        ["Auto-Submitted"] = "auto-generated",
+        ["X-Auto-Response-Suppress"] = "OOF, AutoReply",
+    };
+
+    /// <summary>
+    /// The same for every attempt at one email, so that Resend, and mailboxes that compare message ids, don't deliver a
+    /// retry after a lost answer as a second email. Another email differs at least in the token inside its link, or in
+    /// its <see cref="Occasion"/>. A hash, so it gives away neither the recipient nor the content.
+    /// </summary>
+    public string Id => Convert.ToHexStringLower(SHA256.HashData(
+        Encoding.UTF8.GetBytes($"{To}\n{Subject}\n{Text}\n{Html}\n{Occasion}")));
+}
 
 /// <summary>
 /// Delivers every email Kunbord sends. Endpoints do not call it: they queue emails in <see cref="EmailOutbox"/>, and

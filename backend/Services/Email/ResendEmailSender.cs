@@ -1,7 +1,6 @@
 using System.Net.Http.Headers;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.Extensions.Options;
 
 namespace backend.Services;
@@ -23,10 +22,17 @@ public sealed class ResendEmailSender(IHttpClientFactory clients, IOptions<Resen
 
         using var request = new HttpRequestMessage(HttpMethod.Post, "emails")
         {
-            Content = JsonContent.Create(new SendEmailRequest(from, [email.To], email.Subject, email.Body)),
+            Content = JsonContent.Create(new SendEmailRequest(
+                from,
+                [email.To],
+                email.Subject,
+                email.Text,
+                email.Html,
+                EmailMessage.Headers,
+                [new Attachment(EmailLogo.FileName, EmailLogo.Png, EmailLogo.ContentId)])),
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey.Trim());
-        request.Headers.Add("Idempotency-Key", IdempotencyKey(email));
+        request.Headers.Add("Idempotency-Key", email.Id);
 
         using var client = clients.CreateClient(ClientName);
         using var response = await client.SendAsync(request, ct);
@@ -40,14 +46,6 @@ public sealed class ResendEmailSender(IHttpClientFactory clients, IOptions<Resen
             inner: null,
             response.StatusCode);
     }
-
-    /// <summary>
-    /// The same for every attempt at one email, so a retry after a lost answer does not send it twice. Another email
-    /// differs at least in the token inside its link, or in its <see cref="EmailMessage.Occasion"/>.
-    /// </summary>
-    private static string IdempotencyKey(EmailMessage email) =>
-        Convert.ToHexStringLower(SHA256.HashData(
-            Encoding.UTF8.GetBytes($"{email.To}\n{email.Subject}\n{email.Body}\n{email.Occasion}")));
 
     /// <summary>The <c>name</c> of Resend's error, such as <c>validation_error</c>.</summary>
     private static async Task<string> ErrorNameAsync(HttpResponseMessage response, CancellationToken ct)
@@ -73,5 +71,16 @@ public sealed class ResendEmailSender(IHttpClientFactory clients, IOptions<Resen
     }
 
     /// <summary>The body of <c>POST /emails</c>.</summary>
-    private sealed record SendEmailRequest(string From, string[] To, string Subject, string Text);
+    private sealed record SendEmailRequest(
+        string From,
+        string[] To,
+        string Subject,
+        string Text,
+        string Html,
+        IReadOnlyDictionary<string, string> Headers,
+        Attachment[] Attachments);
+
+    /// <summary>With a content id, an image the HTML shows instead of a file to download.</summary>
+    private sealed record Attachment(
+        string Filename, byte[] Content, [property: JsonPropertyName("content_id")] string ContentId);
 }

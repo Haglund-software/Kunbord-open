@@ -366,7 +366,8 @@ period isn't the workspace's choice.
 ## Emails
 
 What sends emails is shared and lives in `Services/Email/`, set up in `Startup/EmailSetup.cs`. What they say belongs to the
-feature: `AuthEmails` and `NotificationEmails` write each email in English and Norwegian.
+feature: `AuthEmails` and `NotificationEmails` fill in an `EmailContent` for each email, in English and Norwegian.
+`EmailLayout` makes the plain text and the HTML from it.
 
 - Endpoints queue an email in `EmailOutbox`, so a request never waits on the mail server. A job that has to know whether
   the email was sent calls `IEmailSender` itself.
@@ -374,6 +375,10 @@ feature: `AuthEmails` and `NotificationEmails` write each email in English and N
   `Services/Email/` needs to know which provider is used.
 - An email whose text can be the same twice needs an `Occasion`, or Resend takes the second for a repeat of the first.
 - Links start with `PublicUrl.To(configuration, path)`.
+- The logo is attached to every email (`kunbord-logo.png`), so an email loads nothing from the internet and works for a
+  Kunbord on a home network. The image is `brand-assets/logo-white.svg` on black, 352×96 pixels, shown at half that size.
+- To see the emails, start the `dev` profile and send them to Mailpit
+  ([docker-compose.yml](../docker-compose.yml) has the settings).
 
 ## Notification emails
 

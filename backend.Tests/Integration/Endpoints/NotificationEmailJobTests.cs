@@ -47,14 +47,14 @@ public class NotificationEmailJobTests(PostgresIntegrationFixture fixture) : IAs
         var email = Assert.Single(_outbox.Sent);
         Assert.Equal((person.Id, $"{TestUsers.NameOf(person.Id)}@test.invalid"), (email.UserId, email.To));
         Assert.Equal("2 new notifications in Kunbord", email.Subject);
-        Assert.Contains("- Marketing: 2\n", email.Body);
+        Assert.Contains("- Marketing: 2\n", email.Text);
 
         // Still unread and the interval has passed again, but they have been emailed.
         await SetClockBackAsync(workspaceId, TimeSpan.FromHours(1));
         Assert.Equal(0, await RunAsync());
         await AddNotificationsAsync(person, workspaceId, Ago(hours: 1));
         Assert.Equal(1, await RunAsync());
-        Assert.Contains("- Marketing: 1\n", _outbox.Sent[^1].Body);
+        Assert.Contains("- Marketing: 1\n", _outbox.Sent[^1].Text);
     }
 
     [Theory]
@@ -68,7 +68,7 @@ public class NotificationEmailJobTests(PostgresIntegrationFixture fixture) : IAs
 
         (await person.Client.PutAsync($"/api/notifications/{ids[0]}/{action}", null, Ct)).EnsureSuccessStatusCode();
         Assert.Equal(1, await RunAsync());
-        Assert.Contains("- Marketing: 1\n", Assert.Single(_outbox.Sent).Body);
+        Assert.Contains("- Marketing: 1\n", Assert.Single(_outbox.Sent).Text);
 
         await SetClockAsync(workspaceId, Ago(hours: 3));
         (await person.Client.PutAsync($"/api/notifications/{ids[1]}/{action}", null, Ct)).EnsureSuccessStatusCode();
@@ -86,7 +86,7 @@ public class NotificationEmailJobTests(PostgresIntegrationFixture fixture) : IAs
 
         await AddNotificationsAsync(person, workspaceId, Ago(hours: 1));
         Assert.Equal(1, await RunAsync());
-        Assert.Contains("- Marketing: 1\n", Assert.Single(_outbox.Sent).Body);
+        Assert.Contains("- Marketing: 1\n", Assert.Single(_outbox.Sent).Text);
 
         // An hour later. The newest one was too new for that email, so it is in the next.
         var hour = TimeSpan.FromHours(1);
@@ -95,7 +95,7 @@ public class NotificationEmailJobTests(PostgresIntegrationFixture fixture) : IAs
             .Where(n => n.OwnerId == person.Id)
             .ExecuteUpdateAsync(s => s.SetProperty(n => n.CreatedAt, n => n.CreatedAt - hour), Ct));
         Assert.Equal(1, await RunAsync());
-        Assert.Contains("- Marketing: 1\n", _outbox.Sent[^1].Body);
+        Assert.Contains("- Marketing: 1\n", _outbox.Sent[^1].Text);
 
         Assert.True(await WithDatabaseAsync(db => db.Notifications.AnyAsync(n => n.Id == newest && n.ReadAt == null, Ct)));
     }
@@ -148,7 +148,7 @@ public class NotificationEmailJobTests(PostgresIntegrationFixture fixture) : IAs
 
         var email = Assert.Single(_outbox.Sent);
         Assert.Equal("2 new notifications in Kunbord", email.Subject);
-        Assert.Contains("\n\n- First: 1\n- Second: 1\n\n", email.Body);
+        Assert.Contains("\n\n- First: 1\n- Second: 1\n\n", email.Text);
         Assert.Equal(await ClockAsync(first), await ClockAsync(second));
         Assert.Equal(weeklyClock, await ClockAsync(weekly));
         Assert.Null(await ClockAsync(off));
@@ -168,7 +168,7 @@ public class NotificationEmailJobTests(PostgresIntegrationFixture fixture) : IAs
         await SetClockBackAsync(emailed, TimeSpan.FromHours(1));
         await AddNotificationsAsync(person, emailed, Ago(hours: 1));
         Assert.Equal(1, await RunAsync());
-        Assert.Contains("\n\n- Emailed: 1\n- Overdue: 1\n\n", Assert.Single(_outbox.Sent).Body);
+        Assert.Contains("\n\n- Emailed: 1\n- Overdue: 1\n\n", Assert.Single(_outbox.Sent).Text);
     }
 
     [Fact]
@@ -243,7 +243,7 @@ public class NotificationEmailJobTests(PostgresIntegrationFixture fixture) : IAs
 
         Assert.Equal(3, attempts.Count);
         Assert.Equal(attempts[0], attempts[1]);
-        Assert.Equal(attempts[1].Body, attempts[2].Body);
+        Assert.Equal(attempts[1].Text, attempts[2].Text);
         Assert.NotEqual(attempts[1].Occasion, attempts[2].Occasion);
     }
 
@@ -317,7 +317,7 @@ public class NotificationEmailJobTests(PostgresIntegrationFixture fixture) : IAs
 
         await SetNameAsync(name);
         Assert.Equal(1, await RunAsync());
-        Assert.Contains("- Damaged: 1\n", _outbox.Sent[^1].Body);
+        Assert.Contains("- Damaged: 1\n", _outbox.Sent[^1].Text);
 
         Task<int> SetNameAsync(string encrypted) => WithDatabaseAsync(db => db.Workspaces
             .Where(w => w.Id == damaged)

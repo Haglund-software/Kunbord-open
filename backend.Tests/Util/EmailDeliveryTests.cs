@@ -10,7 +10,7 @@ namespace backend.Tests.Util;
 /// <summary>The email queue and its background delivery: order, retries, and what is given up on.</summary>
 public class EmailDeliveryTests
 {
-    private static readonly EmailMessage Email = new(Guid.NewGuid(), "person@example.com", "Subject", "Body", "https://x/y?z");
+    private static readonly EmailMessage Email = new(Guid.NewGuid(), "person@example.com", "Subject", "Text", "<p>Html</p>", "https://x/y?z");
 
     [Fact]
     public async Task TransientFailures_AreTriedAgain_UntilTheEmailIsSent()

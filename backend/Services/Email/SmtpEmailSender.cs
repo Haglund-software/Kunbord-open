@@ -51,11 +51,21 @@ public sealed class SmtpEmailSender(IOptions<SmtpOptions> options) : IEmailSende
 
     private static MimeMessage ToMessage(EmailMessage email, string from)
     {
-        var message = new MimeMessage();
-        message.From.Add(MailboxAddress.Parse(from));
+        var sender = MailboxAddress.Parse(from);
+        var body = new BodyBuilder { TextBody = email.Text, HtmlBody = email.Html };
+        body.LinkedResources.Add(EmailLogo.FileName, EmailLogo.Png).ContentId = EmailLogo.ContentId;
+
+        var message = new MimeMessage
+        {
+            Subject = email.Subject,
+            Body = body.ToMessageBody(),
+            // MimeKit would make up another one for every attempt, with this machine's name in it.
+            MessageId = $"{email.Id}@{sender.GetAddress(idnEncode: true).Split('@')[^1]}",
+        };
+        message.From.Add(sender);
         message.To.Add(MailboxAddress.Parse(email.To));
-        message.Subject = email.Subject;
-        message.Body = new TextPart("plain") { Text = email.Body };
+        foreach (var (name, value) in EmailMessage.Headers)
+            message.Headers.Add(name, value);
         return message;
     }
 

@@ -1,3 +1,4 @@
+using System.Net;
 using backend.Features;
 using backend.Models;
 using backend.Services;
@@ -32,7 +33,8 @@ public class AuthEmailsTests
         Assert.Equal(To, email.To);
         Assert.Equal(UserId, email.UserId);
         Assert.StartsWith($"https://kunbord.example.com/{path}?", email.Link);
-        Assert.Contains(email.Link, email.Body);
+        Assert.Contains($"\n{email.Link}\n", email.Text);
+        Assert.Contains($"href=\"{WebUtility.HtmlEncode(email.Link)}\"", email.Html);
         var query = QueryHelpers.ParseQuery(new Uri(email.Link).Query);
         Assert.Equal(UserId.ToString(), query["userId"].ToString());
         Assert.Equal(Token, AuthEmails.DecodeToken(query["code"].ToString()));

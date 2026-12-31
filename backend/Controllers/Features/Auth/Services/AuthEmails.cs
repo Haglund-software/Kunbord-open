@@ -19,46 +19,73 @@ public sealed class AuthEmails(IConfiguration configuration)
     /// <summary>How long a link works. Identity's token lifetime is set from it, so the emails cannot promise more.</summary>
     public const int LinkLifetimeHours = 24;
 
+    private static readonly string EnglishLifetime = $"The link works for {LinkLifetimeHours} hours.";
+    private static readonly string NorwegianLifetime = $"Lenken virker i {LinkLifetimeHours} timer.";
+
     public EmailMessage ConfirmEmail(string to, Guid userId, string token, WorkspaceLocale language)
     {
         var link = Link(ConfirmEmailPath, userId, token, language);
-        return language == WorkspaceLocale.No
-            ? new EmailMessage(userId, to, "Bekreft e-postadressen din for Kunbord",
-                $"Åpne denne lenken for å bekrefte e-postadressen din:\n\n{link}\n\n"
-                + $"Lenken virker i {LinkLifetimeHours} timer. Hvis du ikke har opprettet en Kunbord-konto, kan du se bort fra denne e-posten.",
-                link)
-            : new EmailMessage(userId, to, "Confirm your email for Kunbord",
-                $"Open this link to confirm your email address:\n\n{link}\n\n"
-                + $"The link works for {LinkLifetimeHours} hours. If you did not create a Kunbord account, you can ignore this email.",
-                link);
+        return EmailLayout.Write(userId, to, language == WorkspaceLocale.No
+            ? new EmailContent
+            {
+                Language = language,
+                Subject = "Bekreft e-postadressen din for Kunbord",
+                Intro = "Bekreft at denne e-postadressen er din, så er Kunbord-kontoen din klar til bruk.",
+                Button = new EmailButton("Bekreft e-postadressen", link),
+                Footer = $"{NorwegianLifetime} Hvis du ikke har opprettet en Kunbord-konto, kan du se bort fra denne e-posten.",
+            }
+            : new EmailContent
+            {
+                Language = language,
+                Subject = "Confirm your email for Kunbord",
+                Intro = "Confirm that this email address is yours, and your Kunbord account is ready to use.",
+                Button = new EmailButton("Confirm email address", link),
+                Footer = $"{EnglishLifetime} If you did not create a Kunbord account, you can ignore this email.",
+            });
     }
 
     public EmailMessage ResetPassword(string to, Guid userId, string token, WorkspaceLocale language)
     {
         var link = Link(ResetPasswordPath, userId, token, language);
-        return language == WorkspaceLocale.No
-            ? new EmailMessage(userId, to, "Tilbakestill passordet ditt for Kunbord",
-                $"Noen har bedt om å tilbakestille passordet til Kunbord-kontoen din. Åpne denne lenken for å velge et nytt:\n\n{link}\n\n"
-                + $"Lenken virker i {LinkLifetimeHours} timer. Hvis det ikke var deg, kan du se bort fra denne e-posten; passordet ditt er det samme.",
-                link)
-            : new EmailMessage(userId, to, "Reset your Kunbord password",
-                $"Someone asked to reset the password for your Kunbord account. Open this link to choose a new one:\n\n{link}\n\n"
-                + $"The link works for {LinkLifetimeHours} hours. If it was not you, you can ignore this email; your password stays the same.",
-                link);
+        return EmailLayout.Write(userId, to, language == WorkspaceLocale.No
+            ? new EmailContent
+            {
+                Language = language,
+                Subject = "Tilbakestill passordet ditt for Kunbord",
+                Intro = "Noen har bedt om å tilbakestille passordet til Kunbord-kontoen din.",
+                Button = new EmailButton("Velg nytt passord", link),
+                Footer = $"{NorwegianLifetime} Hvis det ikke var deg, kan du se bort fra denne e-posten; passordet ditt er det samme.",
+            }
+            : new EmailContent
+            {
+                Language = language,
+                Subject = "Reset your Kunbord password",
+                Intro = "Someone asked to reset the password for your Kunbord account.",
+                Button = new EmailButton("Choose a new password", link),
+                Footer = $"{EnglishLifetime} If it was not you, you can ignore this email; your password stays the same.",
+            });
     }
 
     public EmailMessage ConfirmEmailChange(string to, Guid userId, string token, WorkspaceLocale language)
     {
         var link = Link(ConfirmEmailChangePath, userId, token, language);
-        return language == WorkspaceLocale.No
-            ? new EmailMessage(userId, to, "Bekreft den nye e-postadressen din for Kunbord",
-                $"Åpne denne lenken for å bruke denne adressen for Kunbord-kontoen din:\n\n{link}\n\n"
-                + $"Lenken virker i {LinkLifetimeHours} timer. Hvis du ikke ba om dette, kan du se bort fra denne e-posten.",
-                link)
-            : new EmailMessage(userId, to, "Confirm your new email for Kunbord",
-                $"Open this link to use this address for your Kunbord account:\n\n{link}\n\n"
-                + $"The link works for {LinkLifetimeHours} hours. If you did not ask for this, you can ignore this email.",
-                link);
+        return EmailLayout.Write(userId, to, language == WorkspaceLocale.No
+            ? new EmailContent
+            {
+                Language = language,
+                Subject = "Bekreft den nye e-postadressen din for Kunbord",
+                Intro = "Bekreft at du vil bruke denne e-postadressen for Kunbord-kontoen din.",
+                Button = new EmailButton("Bekreft ny e-postadresse", link),
+                Footer = $"{NorwegianLifetime} Hvis du ikke ba om dette, kan du se bort fra denne e-posten.",
+            }
+            : new EmailContent
+            {
+                Language = language,
+                Subject = "Confirm your new email for Kunbord",
+                Intro = "Confirm that you want to use this email address for your Kunbord account.",
+                Button = new EmailButton("Confirm new email address", link),
+                Footer = $"{EnglishLifetime} If you did not ask for this, you can ignore this email.",
+            });
     }
 
     /// <summary>Identity tokens hold characters a URL cannot; the link carries them base64url-encoded.</summary>
@@ -85,6 +112,6 @@ public sealed class AuthEmails(IConfiguration configuration)
                 ["userId"] = userId.ToString(),
                 ["code"] = EncodeToken(token),
                 // One of the frontend's locales; validateEmailLinkSearch reads it.
-                ["language"] = language == WorkspaceLocale.No ? "no" : "en",
+                ["language"] = EmailLayout.LanguageCode(language),
             });
 }

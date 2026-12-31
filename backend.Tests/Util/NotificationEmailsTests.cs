@@ -24,8 +24,8 @@ public class NotificationEmailsTests
 
         Assert.Equal((UserId, "person@example.com"), (email.UserId, email.To));
         Assert.Equal(subject, email.Subject);
-        Assert.Contains($"\n- Marketing: {count}\n", email.Body);
-        Assert.Contains(settings, email.Body);
+        Assert.Contains($"\n- Marketing: {count}\n", email.Text);
+        Assert.Contains(settings, email.Text);
     }
 
     [Theory]
@@ -36,7 +36,7 @@ public class NotificationEmailsTests
         var email = Write(language, new WorkspaceNotificationCount("Marketing", 1));
 
         Assert.Equal("https://kunbord.example.com/", email.Link);
-        Assert.Contains($" {email.Link}\n", email.Body);
+        Assert.Contains($"\n{email.Link}\n", email.Text);
     }
 
     [Fact]
@@ -48,7 +48,7 @@ public class NotificationEmailsTests
             new WorkspaceNotificationCount("Sales", 1));
 
         Assert.Equal("3 new notifications in Kunbord", email.Subject);
-        Assert.Contains("\n- Marketing: 2\n- Sales: 1\n", email.Body);
+        Assert.Contains("\n- Marketing: 2\n- Sales: 1\n", email.Text);
     }
 
     [Fact]
@@ -56,7 +56,16 @@ public class NotificationEmailsTests
     {
         var email = Write(WorkspaceLocale.En, new WorkspaceNotificationCount("Team\r\n\r\nSign in at\tevil.example", 1));
 
-        Assert.Contains("\n- Team Sign in at evil.example: 1\n", email.Body);
+        Assert.Contains("\n- Team Sign in at evil.example: 1\n", email.Text);
+    }
+
+    [Fact]
+    public void AWorkspaceName_CannotAddHtml()
+    {
+        var email = Write(WorkspaceLocale.En, new WorkspaceNotificationCount("<a href='https://evil.example'>Sales</a>", 1));
+
+        Assert.Contains("<li>&lt;a href=&#39;https://evil.example&#39;&gt;Sales&lt;/a&gt;: 1</li>", email.Html);
+        Assert.DoesNotContain("<a href='", email.Html);
     }
 
     private static EmailMessage Write(WorkspaceLocale language, params WorkspaceNotificationCount[] workspaces)

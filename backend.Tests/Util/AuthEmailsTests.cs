@@ -16,12 +16,16 @@ public class AuthEmailsTests
     private const string Token = "CfDJ8+a/token==";
 
     [Theory]
-    [InlineData("confirm", "confirm-email")]
-    [InlineData("reset", "reset-password")]
-    [InlineData("change", "confirm-email-change")]
-    public void Links_OpenThePageUnderThePublicAddress_WithTheUserIdAndToken(string kind, string path)
+    [InlineData("confirm", "confirm-email", WorkspaceLocale.En, "en")]
+    [InlineData("confirm", "confirm-email", WorkspaceLocale.No, "no")]
+    [InlineData("reset", "reset-password", WorkspaceLocale.En, "en")]
+    [InlineData("reset", "reset-password", WorkspaceLocale.No, "no")]
+    [InlineData("change", "confirm-email-change", WorkspaceLocale.En, "en")]
+    [InlineData("change", "confirm-email-change", WorkspaceLocale.No, "no")]
+    public void Links_OpenThePageUnderThePublicAddress_WithTheUserIdTokenAndLanguage(
+        string kind, string path, WorkspaceLocale language, string languageInLink)
     {
-        var email = Write(kind, WorkspaceLocale.En);
+        var email = Write(kind, language);
 
         Assert.Equal(To, email.To);
         Assert.Equal(UserId, email.UserId);
@@ -30,18 +34,18 @@ public class AuthEmailsTests
         var query = QueryHelpers.ParseQuery(new Uri(email.Link).Query);
         Assert.Equal(UserId.ToString(), query["userId"].ToString());
         Assert.Equal(Token, AuthEmails.DecodeToken(query["code"].ToString()));
+        Assert.Equal(languageInLink, query["language"].ToString());
     }
 
     [Theory]
     [InlineData("confirm")]
     [InlineData("reset")]
     [InlineData("change")]
-    public void NorwegianEmails_LinkToTheNorwegianPages_AndCarryNoEmailAddress(string kind)
+    public void NorwegianEmails_AreInNorwegian_AndNoLinkCarriesTheEmailAddress(string kind)
     {
         var english = Write(kind, WorkspaceLocale.En);
         var norwegian = Write(kind, WorkspaceLocale.No);
 
-        Assert.StartsWith("https://kunbord.example.com/no/", norwegian.Link);
         Assert.NotEqual(english.Subject, norwegian.Subject);
         Assert.DoesNotContain("person", norwegian.Link);
         Assert.DoesNotContain("person", english.Link);

@@ -5,8 +5,8 @@ using Microsoft.AspNetCore.WebUtilities;
 namespace backend.Features;
 
 /// <summary>
-/// Writes the account emails in English or Norwegian. Their links open frontend pages under <c>PUBLIC_URL</c>
-/// (<c>/no/...</c> for Norwegian) and carry the user id and an Identity token, never the email address.
+/// Writes the account emails in English or Norwegian. Their links open frontend pages under <c>PUBLIC_URL</c>, the same
+/// ones for both, and carry the user id, an Identity token and the language to show the page in, never the email address.
 /// </summary>
 public sealed class AuthEmails(IConfiguration configuration)
 {
@@ -81,9 +81,14 @@ public sealed class AuthEmails(IConfiguration configuration)
     private string Link(string path, Guid userId, string token, WorkspaceLocale language)
     {
         var publicUrl = (configuration[PublicUrlKey] ?? string.Empty).TrimEnd('/');
-        var prefix = language == WorkspaceLocale.No ? "/no" : string.Empty;
         return QueryHelpers.AddQueryString(
-            $"{publicUrl}{prefix}/{path}",
-            new Dictionary<string, string?> { ["userId"] = userId.ToString(), ["code"] = EncodeToken(token) });
+            $"{publicUrl}/{path}",
+            new Dictionary<string, string?>
+            {
+                ["userId"] = userId.ToString(),
+                ["code"] = EncodeToken(token),
+                // One of the frontend's locales; validateEmailLinkSearch reads it.
+                ["language"] = language == WorkspaceLocale.No ? "no" : "en",
+            });
     }
 }

@@ -18,6 +18,7 @@ import {
 	readAuthError,
 } from "@/lib/auth/authErrors";
 import { validateEmailLinkSearch } from "@/lib/auth/authSearch";
+import { applyEmailLinkLanguage } from "@/lib/auth/emailLinkLanguage";
 import { authConfigAtom } from "@/utils/jotai/AuthConfig";
 import { LocaleAtom } from "@/utils/jotai/Locale";
 import { authPageMeta } from "@/utils/siteSeo";
@@ -25,6 +26,7 @@ import { authPageMeta } from "@/utils/siteSeo";
 export const Route = createFileRoute("/reset-password")({
 	ssr: false,
 	validateSearch: validateEmailLinkSearch,
+	beforeLoad: ({ context, search }) => applyEmailLinkLanguage(context, search),
 	head: () => {
 		const t = translations.en;
 		return {

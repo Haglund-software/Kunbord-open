@@ -32,9 +32,9 @@ public sealed class EmailOutbox(IEmailSender sender, ILogger<EmailOutbox> logger
 }
 
 /// <summary>
-/// Sends the queued emails one at a time, in order. A failure that may pass (<see cref="EmailFailure.Temporary"/>) is
-/// tried again twice, and the emails behind it go out meanwhile: the reason can be the recipient's server, which tells
-/// strangers to come back later. Anything else is logged and the email dropped.
+/// Sends the queued emails one at a time, in order. After a failure that may pass (<see cref="EmailFailure.Temporary"/>) the
+/// email is tried again for some minutes (<see cref="RetryDelays"/>), and the emails behind it go out meanwhile: the reason
+/// can be the recipient's server, which tells strangers to come back later. Anything else is logged and the email dropped.
 /// </summary>
 public sealed class EmailDelivery(
     EmailOutbox outbox,
@@ -43,12 +43,22 @@ public sealed class EmailDelivery(
 {
     /// <summary>
     /// Emails that may wait for another attempt at once. Beyond it the rest stay in the queue, whose capacity then limits
-    /// the memory they use.
+    /// the memory they use. High enough that a few visitors can't reach it and so hold up everyone's emails: servers also
+    /// say "try later" about a domain that doesn't exist, and anyone can sign up with one of those.
     /// </summary>
-    internal const int MaxWaiting = 100;
+    internal const int MaxWaiting = 1_000;
 
-    /// <summary>The waits before the second and the third attempt.</summary>
-    internal IReadOnlyList<TimeSpan> RetryDelays { get; init; } = [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30)];
+    /// <summary>
+    /// The waits before the second attempt and each one after it. Together long enough for a mail server that restarts or is
+    /// down for some minutes, because nobody is told that their email was dropped.
+    /// </summary>
+    internal IReadOnlyList<TimeSpan> RetryDelays { get; init; } =
+    [
+        TimeSpan.FromSeconds(5),
+        TimeSpan.FromSeconds(30),
+        TimeSpan.FromMinutes(2),
+        TimeSpan.FromMinutes(10),
+    ];
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {

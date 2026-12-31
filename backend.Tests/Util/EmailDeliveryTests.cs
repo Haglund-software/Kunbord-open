@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using backend.Services;
+using backend.Tests.Integration.Fixtures;
 using MailKit.Net.Smtp;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
@@ -26,12 +27,33 @@ public class EmailDeliveryTests
     [Fact]
     public async Task TransientFailures_AreGivenUp_AfterTheLastRetry()
     {
-        var sender = new ScriptedSender(new IOException(), new IOException(), new IOException(), new IOException());
+        var sender = new ScriptedSender([.. Enumerable.Range(0, 10).Select(_ => new IOException())]);
 
         await DeliverAsync(sender);
 
-        Assert.Equal(3, sender.Attempts);
+        Assert.Equal(5, sender.Attempts);
         Assert.Empty(sender.Sent);
+    }
+
+    /// <summary>
+    /// In an outage every email fails, and whoever asked for it doesn't hear that it was dropped. The time between the
+    /// attempts is counted here instead of waited for.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(5)]
+    [InlineData(12)]
+    public async Task AnOutageOfSomeMinutes_LosesNoEmail(int minutes)
+    {
+        var elapsed = TimeSpan.Zero;
+        var sender = new FakeEmailSender
+        {
+            OnSend = (_, _) => elapsed < TimeSpan.FromMinutes(minutes) ? throw new IOException("No connection") : Task.CompletedTask,
+        };
+
+        await DeliverAsync(sender, delay => elapsed += delay);
+
+        Assert.Equal([Email], sender.SentTo(Email.To));
     }
 
     [Fact]
@@ -153,7 +175,7 @@ public class EmailDeliveryTests
         var ct = TestContext.Current.CancellationToken;
         const int queued = EmailDelivery.MaxWaiting + 20;
         var sender = new ScriptedSender([.. Enumerable.Range(0, queued).Select(_ => new IOException())]);
-        var outbox = new EmailOutbox(sender, NullLogger<EmailOutbox>.Instance);
+        var outbox = new EmailOutbox(sender, NullLogger<EmailOutbox>.Instance, capacity: queued);
         using var delivery = new EmailDelivery(outbox, sender, NullLogger<EmailDelivery>.Instance)
         {
             RetryDelays = [TimeSpan.FromMinutes(1)],
@@ -195,15 +217,18 @@ public class EmailDeliveryTests
         Assert.False(outbox.Reader.TryRead(out _));
     }
 
-    /// <summary>Makes every attempt at one email, without the waits.</summary>
-    private static async Task DeliverAsync(IEmailSender sender)
+    /// <summary>Makes every attempt at one email. Only tells <paramref name="onWait"/> about the waits.</summary>
+    private static async Task DeliverAsync(IEmailSender sender, Action<TimeSpan>? onWait = null)
     {
         using var delivery = new EmailDelivery(
             new EmailOutbox(sender, NullLogger<EmailOutbox>.Instance), sender, NullLogger<EmailDelivery>.Instance);
 
         var attempts = 0;
-        while (await delivery.TryAsync(Email, attempts, TestContext.Current.CancellationToken) is not null)
+        while (await delivery.TryAsync(Email, attempts, TestContext.Current.CancellationToken) is TimeSpan delay)
+        {
+            onWait?.Invoke(delay);
             attempts++;
+        }
     }
 
     /// <summary>Throws the given failures in turn, then sends.</summary>

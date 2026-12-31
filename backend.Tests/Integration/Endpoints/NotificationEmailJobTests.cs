@@ -9,6 +9,7 @@ using backend.Tests.Integration.Fixtures;
 using MailKit.Net.Smtp;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using MimeKit;
 using Xunit;
 
@@ -274,6 +275,25 @@ public class NotificationEmailJobTests(PostgresIntegrationFixture fixture) : IAs
         people.ForEach(person => person.Dispose());
     }
 
+    [Fact]
+    public async Task ARunThatIsOutOfTime_EndsNormally_AndTheNextOneSendsTheRest()
+    {
+        using var first = await NewPersonAsync();
+        using var second = await NewPersonAsync();
+        foreach (var person in new[] { first, second })
+            await AddNotificationsAsync(
+                person, await NewWorkspaceAsync(person, "Marketing", "hourly", clock: Ago(hours: 3)), Ago(hours: 1));
+        // However long the queries before it take, the time is up once the first email is out.
+        var stopAfter = TimeSpan.FromSeconds(2);
+        _outbox.OnSend = _ => Task.Delay(stopAfter, Ct);
+
+        Assert.Equal(1, await RunAsync(stopAfter));
+
+        _outbox.OnSend = null;
+        Assert.Equal(1, await RunAsync());
+        Assert.Equal(new[] { first.Id, second.Id }.Order(), _outbox.Sent.Select(e => e.UserId).Order());
+    }
+
     /// <summary>
     /// Refusing everyone is about the server's settings or a quota, not about the people: "554 Relay access denied", or a
     /// limit that is reported once the message is sent.
@@ -503,12 +523,22 @@ public class NotificationEmailJobTests(PostgresIntegrationFixture fixture) : IAs
 
     private static DateTime Ago(int hours) => DateTime.UtcNow.AddHours(-hours);
 
-    private async Task<int> RunAsync()
+    private Task<int> RunAsync() => RunAsync(stopAfter: TimeSpan.FromMinutes(1));
+
+    private async Task<int> RunAsync(TimeSpan stopAfter)
     {
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
-        return await ActivatorUtilities
-            .CreateInstance<NotificationEmailJob>(scope.ServiceProvider, _outbox)
-            .SendDueAsync(Ct);
+        var services = scope.ServiceProvider;
+        var job = new NotificationEmailJob(
+            services.GetRequiredService<DataContext>(),
+            services.GetRequiredService<ICryptoService>(),
+            services.GetRequiredService<NotificationEmails>(),
+            _outbox,
+            services.GetRequiredService<ILogger<NotificationEmailJob>>())
+        {
+            StopAfter = stopAfter,
+        };
+        return await job.SendDueAsync(Ct);
     }
 
     private async Task<Person> NewPersonAsync()

@@ -1,5 +1,7 @@
+using System.Diagnostics;
 using System.Globalization;
 using backend.Data;
+using backend.Jobs;
 using backend.Models;
 using backend.Services;
 using Microsoft.EntityFrameworkCore;
@@ -51,12 +53,22 @@ public sealed class NotificationEmailJob(
     /// <summary>After this many failures in a row the mail server is taken to be the problem, and the run stops.</summary>
     internal const int MaxFailuresInARow = 3;
 
+    /// <summary>
+    /// A run starts no more emails after this long. Before <see cref="TimedJobService.MaxRunTime"/>, which would cancel it
+    /// halfway through an email and log it as failed.
+    /// </summary>
+    internal TimeSpan StopAfter { get; init; } = TimedJobService.MaxRunTime - TimeSpan.FromMinutes(2);
+
     /// <summary>The wait after an email failed twice. After the first time, the next run tries again.</summary>
     private static readonly TimeSpan FirstWait = TimeSpan.FromHours(1);
 
-    /// <summary>Sends every email that is due, and returns how many were sent.</summary>
+    /// <summary>
+    /// Sends the emails that are due, as many as there is time for, and returns how many were sent. The next run takes the
+    /// rest.
+    /// </summary>
     public async Task<int> SendDueAsync(CancellationToken ct)
     {
+        var running = Stopwatch.StartNew();
         // Every email of this run covers the notifications up to this moment, and the next one starts after it.
         var until = DateTime.UtcNow - GracePeriod;
         // In random order, so that a run after one that stopped early starts with other people. In a fixed order, a few whose
@@ -70,8 +82,15 @@ public sealed class NotificationEmailJob(
         await using var batch = sender.StartBatch();
         var sent = 0;
         var failuresInARow = 0;
-        foreach (var userId in userIds)
+        foreach (var (index, userId) in userIds.Index())
         {
+            if (running.Elapsed >= StopAfter)
+            {
+                logger.LogInformation(
+                    "Out of time for more notification emails; {Count} people wait for the next run", userIds.Count - index);
+                break;
+            }
+
             // Read again for each person: they may have read or dismissed everything while the others got theirs.
             var due = await Due(until)
                 .Where(due => due.Access.UserId == userId)

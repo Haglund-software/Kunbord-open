@@ -17,7 +17,7 @@ public class EmailDeliveryTests
     {
         var sender = new ScriptedSender(new IOException("Connection reset"), new SocketException());
 
-        await Delivery(sender).DeliverAsync(Email, TestContext.Current.CancellationToken);
+        await DeliverAsync(sender);
 
         Assert.Equal(3, sender.Attempts);
         Assert.Equal([Email], sender.Sent);
@@ -28,7 +28,7 @@ public class EmailDeliveryTests
     {
         var sender = new ScriptedSender(new IOException(), new IOException(), new IOException(), new IOException());
 
-        await Delivery(sender).DeliverAsync(Email, TestContext.Current.CancellationToken);
+        await DeliverAsync(sender);
 
         Assert.Equal(3, sender.Attempts);
         Assert.Empty(sender.Sent);
@@ -40,7 +40,7 @@ public class EmailDeliveryTests
         var sender = new ScriptedSender(
             new SmtpCommandException(SmtpErrorCode.RecipientNotAccepted, SmtpStatusCode.MailboxUnavailable, "No such user"));
 
-        await Delivery(sender).DeliverAsync(Email, TestContext.Current.CancellationToken);
+        await DeliverAsync(sender);
 
         Assert.Equal(1, sender.Attempts);
     }
@@ -102,6 +102,76 @@ public class EmailDeliveryTests
     }
 
     [Fact]
+    public async Task AnEmailThatHasToWait_DoesNotHoldUpTheOthers()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var sender = new ScriptedSender(
+            new SmtpCommandException(SmtpErrorCode.RecipientNotAccepted, SmtpStatusCode.MailboxBusy, "Try later"));
+        var outbox = new EmailOutbox(sender, NullLogger<EmailOutbox>.Instance);
+        using var delivery = new EmailDelivery(outbox, sender, NullLogger<EmailDelivery>.Instance)
+        {
+            RetryDelays = [TimeSpan.FromMinutes(1)],
+        };
+
+        await delivery.StartAsync(ct);
+        outbox.Enqueue(Email);
+        outbox.Enqueue(Email with { To = "someone.else@example.com" });
+        for (var i = 0; i < 300 && sender.Sent.Count == 0; i++)
+            await Task.Delay(10, ct);
+        await delivery.StopAsync(ct);
+
+        // One of the two was told to try later; the other one is out.
+        Assert.Single(sender.Sent);
+    }
+
+    [Fact]
+    public async Task AnEmailThatHadToWait_IsSentAfterwards_AlsoWithNothingNewInTheQueue()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var sender = new ScriptedSender(new IOException(), new IOException());
+        var outbox = new EmailOutbox(sender, NullLogger<EmailOutbox>.Instance);
+        using var delivery = new EmailDelivery(outbox, sender, NullLogger<EmailDelivery>.Instance)
+        {
+            RetryDelays = [TimeSpan.FromMilliseconds(400), TimeSpan.FromMilliseconds(100)],
+        };
+        var emails = Enumerable.Range(0, 3).Select(i => Email with { Subject = $"Email {i}" }).ToList();
+
+        emails.ForEach(outbox.Enqueue);
+        await delivery.StartAsync(ct);
+        for (var i = 0; i < 300 && sender.Sent.Count < emails.Count; i++)
+            await Task.Delay(10, ct);
+        await delivery.StopAsync(ct);
+
+        // The first two failed, so the third went first; those two follow in the order they failed.
+        Assert.Equal([emails[2], emails[0], emails[1]], sender.Sent);
+        Assert.Equal(5, sender.Attempts);
+    }
+
+    [Fact]
+    public async Task OnlySoManyEmails_WaitOutsideTheQueue()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        const int queued = EmailDelivery.MaxWaiting + 20;
+        var sender = new ScriptedSender([.. Enumerable.Range(0, queued).Select(_ => new IOException())]);
+        var outbox = new EmailOutbox(sender, NullLogger<EmailOutbox>.Instance);
+        using var delivery = new EmailDelivery(outbox, sender, NullLogger<EmailDelivery>.Instance)
+        {
+            RetryDelays = [TimeSpan.FromMinutes(1)],
+        };
+
+        for (var i = 0; i < queued; i++)
+            outbox.Enqueue(Email);
+        await delivery.StartAsync(ct);
+        for (var i = 0; i < 300 && sender.Attempts < EmailDelivery.MaxWaiting; i++)
+            await Task.Delay(10, ct);
+        await Task.Delay(100, ct);
+        await delivery.StopAsync(ct);
+
+        Assert.Equal(EmailDelivery.MaxWaiting, sender.Attempts);
+        Assert.Equal(20, outbox.Reader.Count);
+    }
+
+    [Fact]
     public void AFullQueue_DropsNewEmails()
     {
         var outbox = new EmailOutbox(new ScriptedSender(), NullLogger<EmailOutbox>.Instance, capacity: 1);
@@ -125,11 +195,16 @@ public class EmailDeliveryTests
         Assert.False(outbox.Reader.TryRead(out _));
     }
 
-    private static EmailDelivery Delivery(IEmailSender sender) =>
-        new(new EmailOutbox(sender, NullLogger<EmailOutbox>.Instance), sender, NullLogger<EmailDelivery>.Instance)
-        {
-            RetryDelays = [TimeSpan.Zero, TimeSpan.Zero],
-        };
+    /// <summary>Makes every attempt at one email, without the waits.</summary>
+    private static async Task DeliverAsync(IEmailSender sender)
+    {
+        using var delivery = new EmailDelivery(
+            new EmailOutbox(sender, NullLogger<EmailOutbox>.Instance), sender, NullLogger<EmailDelivery>.Instance);
+
+        var attempts = 0;
+        while (await delivery.TryAsync(Email, attempts, TestContext.Current.CancellationToken) is not null)
+            attempts++;
+    }
 
     /// <summary>Throws the given failures in turn, then sends.</summary>
     private sealed class ScriptedSender(params Exception[] failures) : IEmailSender

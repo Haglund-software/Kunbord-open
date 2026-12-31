@@ -33,46 +33,97 @@ public sealed class EmailOutbox(IEmailSender sender, ILogger<EmailOutbox> logger
 
 /// <summary>
 /// Sends the queued emails one at a time, in order. A failure that may pass (<see cref="EmailFailure.Temporary"/>) is
-/// tried again twice; anything else is logged and the email dropped.
+/// tried again twice, and the emails behind it go out meanwhile: the reason can be the recipient's server, which tells
+/// strangers to come back later. Anything else is logged and the email dropped.
 /// </summary>
 public sealed class EmailDelivery(
     EmailOutbox outbox,
     IEmailSender sender,
     ILogger<EmailDelivery> logger) : BackgroundService
 {
+    /// <summary>
+    /// Emails that may wait for another attempt at once. Beyond it the rest stay in the queue, whose capacity then limits
+    /// the memory they use.
+    /// </summary>
+    internal const int MaxWaiting = 100;
+
     /// <summary>The waits before the second and the third attempt.</summary>
     internal IReadOnlyList<TimeSpan> RetryDelays { get; init; } = [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30)];
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        await foreach (var email in outbox.Reader.ReadAllAsync(stoppingToken))
-            await DeliverAsync(email, stoppingToken);
+        // With the number of attempts made, by when the next one is due (Environment.TickCount64).
+        var waiting = new PriorityQueue<(EmailMessage Email, int Attempts), long>();
+        while (true)
+        {
+            var (email, attempts) = await NextAsync(waiting, stoppingToken);
+            if (await TryAsync(email, attempts, stoppingToken) is TimeSpan delay)
+                waiting.Enqueue((email, attempts + 1), Environment.TickCount64 + (long)delay.TotalMilliseconds);
+        }
     }
 
-    /// <summary>Never throws, except when <paramref name="ct"/> is cancelled: the delivery loop must keep running.</summary>
-    internal async Task DeliverAsync(EmailMessage email, CancellationToken ct)
+    /// <summary>The waiting email that is due, or else the next in the queue. Waits until there is one.</summary>
+    private async Task<(EmailMessage Email, int Attempts)> NextAsync(
+        PriorityQueue<(EmailMessage Email, int Attempts), long> waiting, CancellationToken ct)
     {
-        for (var attempt = 0; ; attempt++)
+        while (true)
         {
+            var untilDue = Timeout.InfiniteTimeSpan;
+            if (waiting.TryPeek(out _, out var due))
+            {
+                var left = due - Environment.TickCount64;
+                if (left <= 0)
+                    return waiting.Dequeue();
+                untilDue = TimeSpan.FromMilliseconds(left);
+            }
+
+            if (waiting.Count >= MaxWaiting)
+            {
+                await Task.Delay(untilDue, ct);
+                continue;
+            }
+
+            if (outbox.Reader.TryRead(out var email))
+                return (email, 0);
+
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limit.CancelAfter(untilDue);
             try
             {
-                await sender.SendAsync(email, ct);
-                return;
+                await outbox.Reader.WaitToReadAsync(limit.Token);
             }
-            catch (Exception exception) when (!ct.IsCancellationRequested)
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
-                if (attempt >= RetryDelays.Count || EmailFailures.Of(exception) != EmailFailure.Temporary)
-                {
-                    logger.LogError(exception, "Could not send \"{Subject}\" for user {UserId}; it was dropped", email.Subject, email.UserId);
-                    return;
-                }
-
-                logger.LogWarning(
-                    exception,
-                    "Sending \"{Subject}\" for user {UserId} failed; trying again in {Delay}",
-                    email.Subject, email.UserId, RetryDelays[attempt]);
-                await Task.Delay(RetryDelays[attempt], ct);
+                // Nothing new before the next one is due.
             }
+        }
+    }
+
+    /// <summary>
+    /// Makes one attempt. Never throws, except when <paramref name="ct"/> is cancelled: the delivery loop must keep running.
+    /// </summary>
+    /// <param name="attempts">How many were made before.</param>
+    /// <returns>The wait before the next attempt; null when the email is sent or dropped.</returns>
+    internal async Task<TimeSpan?> TryAsync(EmailMessage email, int attempts, CancellationToken ct)
+    {
+        try
+        {
+            await sender.SendAsync(email, ct);
+            return null;
+        }
+        catch (Exception exception) when (!ct.IsCancellationRequested)
+        {
+            if (attempts >= RetryDelays.Count || EmailFailures.Of(exception) != EmailFailure.Temporary)
+            {
+                logger.LogError(exception, "Could not send \"{Subject}\" for user {UserId}; it was dropped", email.Subject, email.UserId);
+                return null;
+            }
+
+            logger.LogWarning(
+                exception,
+                "Sending \"{Subject}\" for user {UserId} failed; trying again in {Delay}",
+                email.Subject, email.UserId, RetryDelays[attempts]);
+            return RetryDelays[attempts];
         }
     }
 }

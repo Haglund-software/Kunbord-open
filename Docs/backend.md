@@ -370,7 +370,8 @@ feature: `AuthEmails` and `NotificationEmails` fill in an `EmailContent` for eac
 `EmailLayout` makes the plain text and the HTML from it.
 
 - Endpoints never wait on the mail server. An email that people can ask for again, such as one with a link, goes in
-  `EmailOutbox`. That queue is in memory: a restart empties it, and an email is dropped after three attempts.
+  `EmailOutbox`. That queue is in memory: a restart empties it, and an email is dropped after three attempts. The
+  others go out while one waits for its next attempt.
 - An email that nobody can ask for again, such as "your password was changed", goes in the table `PendingEmails`, saved in
   the same transaction as the change (`ChangeAndTellAsync` in `AuthEndpoints`). `PendingEmailDelivery` sends it right
   after the commit, and deletes the row. After a failure it tries again after 30 seconds, then after twice as long each

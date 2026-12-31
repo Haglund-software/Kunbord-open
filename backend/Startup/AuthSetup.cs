@@ -10,6 +10,17 @@ using Microsoft.Extensions.Options;
 
 namespace backend.Startup;
 
+/// <summary>What sends the emails. <see cref="AuthSetup.EmailProviderFor"/> chooses it.</summary>
+internal enum EmailProvider
+{
+    None,
+    Smtp,
+    Resend,
+
+    /// <summary>Only writes each email's link to the log.</summary>
+    Log,
+}
+
 public static class AuthSetup
 {
     /// <summary>Shortest password accepted. The frontend reads it from <c>GET api/auth/config</c>.</summary>
@@ -145,17 +156,29 @@ public static class AuthSetup
 
     /// <summary>
     /// SMTP or Resend when one is configured; without either, Development logs each email's link and elsewhere email is
-    /// off.
+    /// off. Reads the configuration instead of the options, so that <see cref="JobSetup"/> can ask while it still
+    /// registers services.
     /// </summary>
+    internal static EmailProvider EmailProviderFor(IConfiguration configuration, IHostEnvironment environment)
+    {
+        if (!string.IsNullOrWhiteSpace(configuration[$"{SmtpOptions.SectionName}:{nameof(SmtpOptions.Host)}"]))
+            return EmailProvider.Smtp;
+        if (!string.IsNullOrWhiteSpace(configuration[ResendOptions.ApiKeySetting]))
+            return EmailProvider.Resend;
+        return environment.IsDevelopment() ? EmailProvider.Log : EmailProvider.None;
+    }
+
     private static IAuthEmailSender CreateEmailSender(IServiceProvider services)
     {
-        if (services.GetRequiredService<IOptions<SmtpOptions>>().Value.IsConfigured)
-            return ActivatorUtilities.CreateInstance<SmtpAuthEmailSender>(services);
-        if (services.GetRequiredService<IOptions<ResendOptions>>().Value.IsConfigured)
-            return ActivatorUtilities.CreateInstance<ResendAuthEmailSender>(services);
-        if (services.GetRequiredService<IHostEnvironment>().IsDevelopment())
-            return ActivatorUtilities.CreateInstance<LogAuthEmailSender>(services);
-        return new DisabledAuthEmailSender();
+        var provider = EmailProviderFor(
+            services.GetRequiredService<IConfiguration>(), services.GetRequiredService<IHostEnvironment>());
+        return provider switch
+        {
+            EmailProvider.Smtp => ActivatorUtilities.CreateInstance<SmtpAuthEmailSender>(services),
+            EmailProvider.Resend => ActivatorUtilities.CreateInstance<ResendAuthEmailSender>(services),
+            EmailProvider.Log => ActivatorUtilities.CreateInstance<LogAuthEmailSender>(services),
+            _ => new DisabledAuthEmailSender(),
+        };
     }
 
     private static Task RespondWith(RedirectContext<CookieAuthenticationOptions> context, int statusCode)

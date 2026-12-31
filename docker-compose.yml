@@ -67,9 +67,10 @@ services:
       NEON_AI_GATEWAY_BASE_URL: ${NEON_AI_GATEWAY_BASE_URL:-}
       NEON_AI_GATEWAY_TOKEN: ${NEON_AI_GATEWAY_TOKEN:-}
       NeonAi__Model: ${NEON_AI_MODEL:-}
-      # Account emails. With the dev profile, SMTP_HOST=mailpit, SMTP_PORT=1025 and SMTP_FROM=kunbord@localhost send
-      # them to Mailpit (http://localhost:8025). Without SMTP_HOST or RESEND_API_KEY no email is sent, so nobody can reset a
-      # forgotten password. Only ASPNETCORE_ENVIRONMENT=Development then writes each email's link to the log.
+      # Account and notification emails. With the dev profile, SMTP_HOST=mailpit, SMTP_PORT=1025 and
+      # SMTP_FROM=kunbord@localhost send them to Mailpit (http://localhost:8025). Without SMTP_HOST or RESEND_API_KEY no
+      # email is sent, so nobody can reset a forgotten password. Only ASPNETCORE_ENVIRONMENT=Development then writes each
+      # email's link to the log.
       Smtp__Host: ${SMTP_HOST:-}
       Smtp__Port: ${SMTP_PORT:-587}
       Smtp__Username: ${SMTP_USERNAME:-}

@@ -4,8 +4,9 @@ using MimeKit;
 namespace backend.Features;
 
 /// <summary>
-/// Account emails through <see href="https://resend.com">Resend</see>'s HTTPS API, for hosts that block SMTP. On when
-/// <c>RESEND_API_KEY</c> is set, with the sender in <c>EMAIL_FROM</c>. Links in the emails point at <c>PUBLIC_URL</c>.
+/// Account and notification emails through <see href="https://resend.com">Resend</see>'s HTTPS API, for hosts that block
+/// SMTP. On when <c>RESEND_API_KEY</c> is set, with the sender in <c>EMAIL_FROM</c>. Links in the emails point at
+/// <c>PUBLIC_URL</c>.
 /// </summary>
 public sealed class ResendOptions : IValidatableObject
 {

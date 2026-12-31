@@ -38,10 +38,11 @@ public class ResendAuthEmailSenderTests
         await sender.SendAsync(Email, ct);
         await sender.SendAsync(Email, ct);
         await sender.SendAsync(Email with { Body = "Another link" }, ct);
+        await sender.SendAsync(Email with { Occasion = "The same text a day later" }, ct);
 
         var keys = resend.Requests.Select(request => request.IdempotencyKey).ToList();
         Assert.Equal(keys[0], keys[1]);
-        Assert.NotEqual(keys[0], keys[2]);
+        Assert.Equal(3, keys.Distinct().Count());
     }
 
     [Theory]

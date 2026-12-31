@@ -47,6 +47,9 @@ Not in scope:
 - **Email addresses on screen.** The app shows people their own address masked until they press "Show full email", and
   never shows anyone else's. This protects against someone seeing the screen, not against someone who has taken over
   the session: they can ask for the address the same way.
+- **Emails.** An email is not encrypted by Kunbord: your mail provider and anyone with access to the inbox can read it.
+  Notification emails, which people turn on themselves, therefore hold only workspace names and the number of unread
+  notifications, not what they are about or who caused them.
 - **The proxy.** Caddy sends a strict Content-Security-Policy and rate limits each IP address. It only believes a
   forwarded client address from a proxy listed in `TRUSTED_PROXIES`.
 

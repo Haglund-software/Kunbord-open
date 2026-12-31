@@ -60,9 +60,9 @@ Instead of the six `Database:*` connection keys, you can set `DATABASE_URL`
 | `REDIS_URL`                | Redis host and port (e.g. `localhost:6379`) — unset = in-memory cache only              |
 | `REDIS_PASSWORD`           | Redis password (omit if Redis has no auth)                                              |
 | `REDIS_USERNAME`           | Redis username (only if your instance requires it)                                      |
-| `Smtp:Host`, `Smtp:Port`, `Smtp:Username`, `Smtp:Password`, `Smtp:From`, `Smtp:Security` | SMTP server for account emails. With neither this nor `RESEND_API_KEY`, Development writes each email's link to the log, and other environments send nothing |
-| `RESEND_API_KEY`, `EMAIL_FROM` | Account emails through [Resend](https://resend.com) instead of SMTP; set one or the other |
-| `PUBLIC_URL`               | Address the links in account emails point to, e.g. `http://localhost:3000`. Required with `Smtp:Host` or `RESEND_API_KEY` |
+| `Smtp:Host`, `Smtp:Port`, `Smtp:Username`, `Smtp:Password`, `Smtp:From`, `Smtp:Security` | SMTP server for account and notification emails. With neither this nor `RESEND_API_KEY`, Development writes each email's link to the log, and other environments send nothing |
+| `RESEND_API_KEY`, `EMAIL_FROM` | The same emails through [Resend](https://resend.com) instead of SMTP; set one or the other |
+| `PUBLIC_URL`               | Address the links in emails point to, e.g. `http://localhost:3000`. Required with `Smtp:Host` or `RESEND_API_KEY` |
 | `Auth:Registration`        | Who can sign up after the first account, which becomes the Owner: `InviteOnly` (default), `Open` or `Closed` |
 | `AiQuota:MonthlyTokenLimitPerOwner` | AI tokens per workspace owner per month, shared with their collaborators (unset = no limit) |
 | `RETENTION_NOTIFICATION_DAYS`, `RETENTION_DISMISSED_NOTIFICATION_DAYS`, `RETENTION_INVITE_DAYS`, `RETENTION_AI_USAGE_MONTHS` | How long data is kept: 90, 7 and 7 days and 1 month by default. The name is the same in every kind of configuration. See [Data retention](./docker-compose.md#data-retention) |
@@ -362,3 +362,26 @@ The `purge-*` jobs delete data past its retention period (`Jobs/RetentionPurge.c
 `Jobs/RetentionOptions.cs`. [Data retention](./docker-compose.md#data-retention) lists the settings. The activity log
 follows each workspace's `LogRetentionDays` instead. For a new kind of data, add a method and a job, and a setting if the
 period isn't the workspace's choice.
+
+## Notification emails
+
+Each member chooses per shared workspace how often they are emailed about new notifications
+(`WorkspaceAccesses.EmailInterval`, off by default). The job `notification-emails` sends them every 15 minutes
+(`NotificationEmailJob` in `Controllers/Features/Notifications/Services/`). It only exists when SMTP or Resend is set up, or
+in Development, where the emails go to the log.
+
+- A notification is emailed when it is still unread after 30 minutes, so someone who is using Kunbord has time to read or
+  dismiss it. Dismissing marks it as read. Opening the bell doesn't.
+- `LastNotificationEmailAt` is the newest moment the last email covered, which is 30 minutes before it was sent. The next
+  email takes only notifications after it, so none is repeated and none falls between two emails.
+- With nothing unread nothing is sent, and the time doesn't move. Once the interval has passed, the next notification is
+  therefore emailed as soon as it is 30 minutes old.
+- Nobody gets more than one email an hour: workspaces that are due share it, and one that is due sooner waits. Turning
+  emails on for a workspace starts that hour too, so it can delay the next email once. Unconfirmed addresses get none.
+- The time moves only after the email was sent, or when the server refuses it for good. If the mail server is down, the
+  run stops after three failures in a row and a later run sends the rest. Each run takes people in random order, so the
+  same few whose email always fails can't hold up the others.
+- The email has the workspace names, the number of notifications and a link to the app. Names of items and people stay
+  out of it: they are encrypted in the database, and an email isn't.
+- The job sends directly instead of through `AuthEmailOutbox`, which drops what it can't send.
+- Only notifications with `Data.WorkspaceId` are emailed, so set it for a new kind.

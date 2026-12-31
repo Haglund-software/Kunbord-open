@@ -1,0 +1,450 @@
+using System.Net;
+using System.Net.Http.Json;
+using backend.Data;
+using backend.Features;
+using backend.Models;
+using backend.Tests.Integration.Auth;
+using backend.Tests.Integration.Fixtures;
+using MailKit.Net.Smtp;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using MimeKit;
+using Xunit;
+
+namespace backend.Tests.Integration.Endpoints;
+
+/// <summary>
+/// Who <see cref="NotificationEmailJob"/> emails, about which notifications, and what happens when an email can't be sent.
+/// </summary>
+[Collection(IntegrationTestCollection.Name)]
+[Trait("Category", "Integration")]
+public class NotificationEmailJobTests(PostgresIntegrationFixture fixture) : IAsyncLifetime
+{
+    private static readonly TimeSpan Grace = NotificationEmailJob.GracePeriod;
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private readonly Outbox _outbox = new();
+
+    /// <summary>A run covers the whole database, so nobody from an earlier test may still be due.</summary>
+    public async ValueTask InitializeAsync() =>
+        await WithDatabaseAsync(db => db.WorkspaceAccesses.ExecuteUpdateAsync(s => s
+            .SetProperty(wa => wa.EmailInterval, EmailNotificationInterval.Off)
+            .SetProperty(wa => wa.LastNotificationEmailAt, (DateTime?)null), Ct));
+
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+
+    [Fact]
+    public async Task UnreadNotifications_AreEmailedOnce()
+    {
+        using var person = await NewPersonAsync();
+        var workspaceId = await NewWorkspaceAsync(person, "Marketing", "hourly", clock: Ago(hours: 5));
+        await AddNotificationsAsync(person, workspaceId, Ago(hours: 4), Ago(hours: 3));
+
+        Assert.Equal(1, await RunAsync());
+
+        var email = Assert.Single(_outbox.Sent);
+        Assert.Equal((person.Id, $"{TestUsers.NameOf(person.Id)}@test.invalid"), (email.UserId, email.To));
+        Assert.Equal("2 new notifications in Kunbord", email.Subject);
+        Assert.Contains("- Marketing: 2\n", email.Body);
+
+        // Still unread and the interval has passed again, but they have been emailed.
+        await SetClockBackAsync(workspaceId, TimeSpan.FromHours(1));
+        Assert.Equal(0, await RunAsync());
+        await AddNotificationsAsync(person, workspaceId, Ago(hours: 1));
+        Assert.Equal(1, await RunAsync());
+        Assert.Contains("- Marketing: 1\n", _outbox.Sent[^1].Body);
+    }
+
+    [Theory]
+    [InlineData("read")]
+    [InlineData("hide")]
+    public async Task ANotificationThatWasReadOrDismissed_IsNotEmailed(string action)
+    {
+        using var person = await NewPersonAsync();
+        var workspaceId = await NewWorkspaceAsync(person, "Marketing", "hourly", clock: Ago(hours: 3));
+        var ids = await AddNotificationsAsync(person, workspaceId, Ago(hours: 2), Ago(hours: 1));
+
+        (await person.Client.PutAsync($"/api/notifications/{ids[0]}/{action}", null, Ct)).EnsureSuccessStatusCode();
+        Assert.Equal(1, await RunAsync());
+        Assert.Contains("- Marketing: 1\n", Assert.Single(_outbox.Sent).Body);
+
+        await SetClockAsync(workspaceId, Ago(hours: 3));
+        (await person.Client.PutAsync($"/api/notifications/{ids[1]}/{action}", null, Ct)).EnsureSuccessStatusCode();
+        Assert.Equal(0, await RunAsync());
+    }
+
+    [Fact]
+    public async Task ANewNotification_WaitsUntilThereWasTimeToDismissIt_AndIsNotLostToAnEarlierEmail()
+    {
+        using var person = await NewPersonAsync();
+        var workspaceId = await NewWorkspaceAsync(person, "Marketing", "hourly", clock: Ago(hours: 3));
+        var newest = Assert.Single(await AddNotificationsAsync(person, workspaceId, DateTime.UtcNow - Grace / 2));
+
+        Assert.Equal(0, await RunAsync());
+
+        await AddNotificationsAsync(person, workspaceId, Ago(hours: 1));
+        Assert.Equal(1, await RunAsync());
+        Assert.Contains("- Marketing: 1\n", Assert.Single(_outbox.Sent).Body);
+
+        // An hour later. The newest one was too new for that email, so it is in the next.
+        var hour = TimeSpan.FromHours(1);
+        await SetClockBackAsync(workspaceId, hour);
+        await WithDatabaseAsync(db => db.Notifications
+            .Where(n => n.OwnerId == person.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(n => n.CreatedAt, n => n.CreatedAt - hour), Ct));
+        Assert.Equal(1, await RunAsync());
+        Assert.Contains("- Marketing: 1\n", _outbox.Sent[^1].Body);
+
+        Assert.True(await WithDatabaseAsync(db => db.Notifications.AnyAsync(n => n.Id == newest && n.ReadAt == null, Ct)));
+    }
+
+    [Fact]
+    public async Task NotificationsFromBeforeEmailsWereTurnedOn_AreNotEmailed()
+    {
+        using var person = await NewPersonAsync();
+        var workspaceId = await NewWorkspaceAsync(person, "Marketing", "hourly", clock: Ago(hours: 3));
+        await AddNotificationsAsync(person, workspaceId, Ago(hours: 4));
+
+        Assert.Equal(0, await RunAsync());
+    }
+
+    [Theory]
+    [InlineData("hourly", 1)]
+    [InlineData("sixHours", 6)]
+    [InlineData("daily", 24)]
+    [InlineData("threeDays", 72)]
+    [InlineData("weekly", 168)]
+    [InlineData("monthly", 720)]
+    public async Task AnEmail_WaitsForTheChosenInterval(string interval, int hours)
+    {
+        using var person = await NewPersonAsync();
+        // The last email went out when the grace period after the clock had passed.
+        var lastEmail = DateTime.UtcNow - TimeSpan.FromHours(hours);
+        var workspaceId = await NewWorkspaceAsync(person, "Marketing", interval, clock: lastEmail - Grace + TimeSpan.FromMinutes(10));
+        await AddNotificationsAsync(person, workspaceId, DateTime.UtcNow - Grace - TimeSpan.FromMinutes(1));
+
+        Assert.Equal(0, await RunAsync());
+
+        // Runs are not exactly an even time apart: a minute early still counts.
+        await SetClockAsync(workspaceId, lastEmail - Grace + TimeSpan.FromMinutes(1));
+        Assert.Equal(1, await RunAsync());
+    }
+
+    [Fact]
+    public async Task WorkspacesDueTogether_ShareOneEmail_AndTheOthersAreLeftOut()
+    {
+        using var person = await NewPersonAsync();
+        var first = await NewWorkspaceAsync(person, "First", "hourly", clock: Ago(hours: 30));
+        var second = await NewWorkspaceAsync(person, "Second", "daily", clock: Ago(hours: 30));
+        var weekly = await NewWorkspaceAsync(person, "Weekly", "weekly", clock: Ago(hours: 30));
+        var off = await NewWorkspaceAsync(person, "Off", "off", clock: null);
+        var weeklyClock = await ClockAsync(weekly);
+        foreach (var workspaceId in new[] { first, second, weekly, off })
+            await AddNotificationsAsync(person, workspaceId, Ago(hours: 1));
+
+        Assert.Equal(1, await RunAsync());
+
+        var email = Assert.Single(_outbox.Sent);
+        Assert.Equal("2 new notifications in Kunbord", email.Subject);
+        Assert.Contains("\n\n- First: 1\n- Second: 1\n\n", email.Body);
+        Assert.Equal(await ClockAsync(first), await ClockAsync(second));
+        Assert.Equal(weeklyClock, await ClockAsync(weekly));
+        Assert.Null(await ClockAsync(off));
+    }
+
+    [Fact]
+    public async Task APersonWithSeveralWorkspaces_GetsAtMostOneEmailAnHour()
+    {
+        using var person = await NewPersonAsync();
+        var emailed = await NewWorkspaceAsync(person, "Emailed", "hourly", clock: DateTime.UtcNow - Grace);
+        var overdue = await NewWorkspaceAsync(person, "Overdue", "hourly", clock: Ago(hours: 3));
+        await AddNotificationsAsync(person, overdue, Ago(hours: 1));
+
+        Assert.Equal(0, await RunAsync());
+
+        // An hour after the email about the first workspace, both are due.
+        await SetClockBackAsync(emailed, TimeSpan.FromHours(1));
+        await AddNotificationsAsync(person, emailed, Ago(hours: 1));
+        Assert.Equal(1, await RunAsync());
+        Assert.Contains("\n\n- Emailed: 1\n- Overdue: 1\n\n", Assert.Single(_outbox.Sent).Body);
+    }
+
+    [Fact]
+    public async Task AnUnconfirmedAddress_GetsNoEmail()
+    {
+        using var person = await NewPersonAsync();
+        var workspaceId = await NewWorkspaceAsync(person, "Marketing", "hourly", clock: Ago(hours: 3));
+        await AddNotificationsAsync(person, workspaceId, Ago(hours: 1));
+        await SetConfirmedAsync(false);
+        Assert.Equal(0, await RunAsync());
+
+        await SetConfirmedAsync(true);
+        Assert.Equal(1, await RunAsync());
+
+        Task<int> SetConfirmedAsync(bool confirmed) => WithDatabaseAsync(db => db.Users
+            .Where(u => u.Id == person.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(u => u.EmailConfirmed, confirmed), Ct));
+    }
+
+    [Fact]
+    public async Task TheEmail_IsInTheReadersLanguage()
+    {
+        using var person = await NewPersonAsync();
+        (await person.Client.PatchAsJsonAsync("/api/userpreferences", new { locale = "no" }, Ct)).EnsureSuccessStatusCode();
+        var workspaceId = await NewWorkspaceAsync(person, "Marketing", "hourly", clock: Ago(hours: 3));
+        await AddNotificationsAsync(person, workspaceId, Ago(hours: 1));
+
+        await RunAsync();
+
+        Assert.Equal("1 nytt varsel i Kunbord", Assert.Single(_outbox.Sent).Subject);
+    }
+
+    [Fact]
+    public async Task DismissingWhileTheRunEmailsSomeoneElse_StillStopsTheEmail()
+    {
+        using var first = await NewPersonAsync();
+        using var second = await NewPersonAsync();
+        await AddNotificationsAsync(
+            first, await NewWorkspaceAsync(first, "First", "hourly", clock: Ago(hours: 4)), Ago(hours: 1));
+        await AddNotificationsAsync(
+            second, await NewWorkspaceAsync(second, "Second", "hourly", clock: Ago(hours: 3)), Ago(hours: 1));
+        // Whoever comes second dismisses theirs while the other one's is sent: the order is random.
+        _outbox.OnSend = async email =>
+            (await (email.UserId == first.Id ? second : first).Client.PutAsync("/api/notifications/read-all", null, Ct))
+                .EnsureSuccessStatusCode();
+
+        Assert.Equal(1, await RunAsync());
+
+        Assert.Single(_outbox.Sent);
+    }
+
+    [Fact]
+    public async Task TwoEmailsWithTheSameText_HaveDifferentOccasions_ButARetryDoesNot()
+    {
+        using var person = await NewPersonAsync();
+        var workspaceId = await NewWorkspaceAsync(person, "Marketing", "hourly", clock: Ago(hours: 5));
+        await AddNotificationsAsync(person, workspaceId, Ago(hours: 4));
+
+        // Resend got the email, but its answer was lost, so the next run sends it again.
+        var attempts = new List<AuthEmail>();
+        _outbox.OnSend = email =>
+        {
+            attempts.Add(email);
+            return attempts.Count == 1 ? Task.FromException(new HttpRequestException("Lost")) : Task.CompletedTask;
+        };
+        Assert.Equal(0, await RunAsync());
+        Assert.Equal(1, await RunAsync());
+
+        await SetClockAsync(workspaceId, Ago(hours: 3));
+        await AddNotificationsAsync(person, workspaceId, Ago(hours: 2));
+        Assert.Equal(1, await RunAsync());
+
+        Assert.Equal(3, attempts.Count);
+        Assert.Equal(attempts[0], attempts[1]);
+        Assert.Equal(attempts[1].Body, attempts[2].Body);
+        Assert.NotEqual(attempts[1].Occasion, attempts[2].Occasion);
+    }
+
+    [Fact]
+    public async Task WhenTheMailServerIsDown_TheRunStops_AndALaterRunSendsEverything()
+    {
+        var people = new List<Person>();
+        for (var i = 0; i <= NotificationEmailJob.MaxFailuresInARow; i++)
+        {
+            var person = await NewPersonAsync();
+            people.Add(person);
+            var workspaceId = await NewWorkspaceAsync(person, "Marketing", "hourly", clock: Ago(hours: 3));
+            await AddNotificationsAsync(person, workspaceId, Ago(hours: 1));
+        }
+
+        var attempts = 0;
+        _outbox.OnSend = _ =>
+        {
+            attempts++;
+            return Task.FromException(new IOException("No connection"));
+        };
+        await Assert.ThrowsAsync<InvalidOperationException>(RunAsync);
+        Assert.Equal(NotificationEmailJob.MaxFailuresInARow, attempts);
+
+        _outbox.OnSend = null;
+        Assert.Equal(people.Count, await RunAsync());
+        Assert.Equal(people.Select(p => p.Id).Order(), _outbox.Sent.Select(e => e.UserId).Order());
+        people.ForEach(person => person.Dispose());
+    }
+
+    [Fact]
+    public async Task PeopleWhoseEmailAlwaysFails_DoNotHoldUpTheRest()
+    {
+        var failing = new List<Person>();
+        for (var i = 0; i < NotificationEmailJob.MaxFailuresInARow; i++)
+        {
+            var person = await NewPersonAsync();
+            failing.Add(person);
+            await AddNotificationsAsync(
+                person, await NewWorkspaceAsync(person, "Failing", "hourly", clock: Ago(hours: 9)), Ago(hours: 1));
+        }
+        using var healthy = await NewPersonAsync();
+        await AddNotificationsAsync(
+            healthy, await NewWorkspaceAsync(healthy, "Healthy", "hourly", clock: Ago(hours: 3)), Ago(hours: 1));
+        _outbox.OnSend = email => email.UserId == healthy.Id
+            ? Task.CompletedTask
+            : Task.FromException(new HttpRequestException("Bad address", null, HttpStatusCode.UnprocessableEntity));
+
+        // A run stops before the healthy one only when all the others happen to come first, which is one in four.
+        for (var run = 0; run < 30 && _outbox.Sent.Count == 0; run++)
+            await Record.ExceptionAsync(RunAsync);
+
+        Assert.Equal(healthy.Id, Assert.Single(_outbox.Sent).UserId);
+        failing.ForEach(person => person.Dispose());
+    }
+
+    [Fact]
+    public async Task AWorkspaceNameThatCannotBeDecrypted_OnlyHoldsUpItsOwnEmail()
+    {
+        using var unlucky = await NewPersonAsync();
+        var damaged = await NewWorkspaceAsync(unlucky, "Damaged", "hourly", clock: Ago(hours: 9));
+        await AddNotificationsAsync(unlucky, damaged, Ago(hours: 1));
+        using var healthy = await NewPersonAsync();
+        await AddNotificationsAsync(
+            healthy, await NewWorkspaceAsync(healthy, "Healthy", "hourly", clock: Ago(hours: 3)), Ago(hours: 1));
+        var name = await WithDatabaseAsync(db => db.Workspaces.Where(w => w.Id == damaged).Select(w => w.Name).SingleAsync(Ct));
+        await SetNameAsync(Convert.ToBase64String(new byte[64]));
+
+        Assert.Equal(1, await RunAsync());
+        Assert.Equal(healthy.Id, Assert.Single(_outbox.Sent).UserId);
+
+        await SetNameAsync(name);
+        Assert.Equal(1, await RunAsync());
+        Assert.Contains("- Damaged: 1\n", _outbox.Sent[^1].Body);
+
+        Task<int> SetNameAsync(string encrypted) => WithDatabaseAsync(db => db.Workspaces
+            .Where(w => w.Id == damaged)
+            .ExecuteUpdateAsync(s => s.SetProperty(w => w.Name, encrypted), Ct));
+    }
+
+    [Theory]
+    [InlineData(SmtpStatusCode.MailboxUnavailable, 0)]
+    [InlineData(SmtpStatusCode.InsufficientStorage, 1)]
+    public async Task ARefusedAddress_IsOnlyTriedAgainWhenTheRefusalIsTemporary(SmtpStatusCode status, int sentLater)
+    {
+        using var person = await NewPersonAsync();
+        var workspaceId = await NewWorkspaceAsync(person, "Marketing", "hourly", clock: Ago(hours: 3));
+        await AddNotificationsAsync(person, workspaceId, Ago(hours: 1));
+        _outbox.OnSend = email => Task.FromException(new SmtpCommandException(
+            SmtpErrorCode.RecipientNotAccepted, status, MailboxAddress.Parse(email.To), "Refused"));
+
+        Assert.Equal(0, await RunAsync());
+
+        _outbox.OnSend = null;
+        Assert.Equal(sentLater, await RunAsync());
+    }
+
+    [Fact]
+    public async Task TurningEmailsOffWhileOneIsSent_KeepsThemOff()
+    {
+        using var person = await NewPersonAsync();
+        var workspaceId = await NewWorkspaceAsync(person, "Marketing", "hourly", clock: Ago(hours: 3));
+        await AddNotificationsAsync(person, workspaceId, Ago(hours: 1));
+        _outbox.OnSend = _ => SetIntervalAsync(person, workspaceId, "off");
+
+        Assert.Equal(1, await RunAsync());
+
+        Assert.Null(await ClockAsync(workspaceId));
+    }
+
+    private static DateTime Ago(int hours) => DateTime.UtcNow.AddHours(-hours);
+
+    private async Task<int> RunAsync()
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        return await ActivatorUtilities
+            .CreateInstance<NotificationEmailJob>(scope.ServiceProvider, _outbox)
+            .SendDueAsync(Ct);
+    }
+
+    private async Task<Person> NewPersonAsync()
+    {
+        var id = await fixture.CreateAccountAsync("user_ntf_email");
+        return new Person(id, fixture.CreateClientForUser(id));
+    }
+
+    /// <summary>A shared workspace the person owns, with their interval set the way the app does it.</summary>
+    /// <param name="clock">Null leaves it as turning emails on or off set it.</param>
+    private async Task<Guid> NewWorkspaceAsync(Person person, string name, string interval, DateTime? clock)
+    {
+        var created = await person.Client.PostAsJsonAsync(
+            "/api/workspace", new CreateWorkspaceRequest { Name = name, Publicity = WorkspacePublicity.Shared }, Ct);
+        created.EnsureSuccessStatusCode();
+        var workspaceId = (await created.Content.ReadFromJsonAsync<WorkspaceDto>(Ct))!.Id;
+
+        await SetIntervalAsync(person, workspaceId, interval);
+        if (clock is DateTime at)
+            await SetClockAsync(workspaceId, at);
+        return workspaceId;
+    }
+
+    private static async Task SetIntervalAsync(Person person, Guid workspaceId, string interval) =>
+        (await person.Client.PatchAsJsonAsync(
+            $"/api/workspaceaccess/me/email-notifications?workspaceId={workspaceId}", new { interval }, Ct))
+        .EnsureSuccessStatusCode();
+
+    private Task<List<Guid>> AddNotificationsAsync(Person person, Guid workspaceId, params DateTime[] createdAt) =>
+        WithDatabaseAsync(async db =>
+        {
+            var added = createdAt.Select(at => new Notification
+            {
+                OwnerId = person.Id,
+                Kind = NotificationKind.ItemAssigned,
+                Data = new NotificationData { WorkspaceId = workspaceId },
+                CreatedAt = at,
+            }).ToList();
+            db.Notifications.AddRange(added);
+            await db.SaveChangesAsync(Ct);
+            return added.Select(n => n.Id).ToList();
+        });
+
+    /// <summary>The workspaces here have one member, their owner.</summary>
+    private Task<DateTime?> ClockAsync(Guid workspaceId) => WithDatabaseAsync(db => db.WorkspaceAccesses
+        .Where(wa => wa.WorkspaceId == workspaceId)
+        .Select(wa => wa.LastNotificationEmailAt)
+        .SingleAsync(Ct));
+
+    private Task<int> SetClockAsync(Guid workspaceId, DateTime at) => WithDatabaseAsync(db => db.WorkspaceAccesses
+        .Where(wa => wa.WorkspaceId == workspaceId)
+        .ExecuteUpdateAsync(s => s.SetProperty(wa => wa.LastNotificationEmailAt, at), Ct));
+
+    /// <summary>As if this much time had passed since the last email.</summary>
+    private Task<int> SetClockBackAsync(Guid workspaceId, TimeSpan time) => WithDatabaseAsync(db => db.WorkspaceAccesses
+        .Where(wa => wa.WorkspaceId == workspaceId)
+        .ExecuteUpdateAsync(
+            s => s.SetProperty(wa => wa.LastNotificationEmailAt, wa => wa.LastNotificationEmailAt - time), Ct));
+
+    private async Task<T> WithDatabaseAsync<T>(Func<DataContext, Task<T>> work)
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        return await work(scope.ServiceProvider.GetRequiredService<DataContext>());
+    }
+
+    private sealed record Person(Guid Id, HttpClient Client) : IDisposable
+    {
+        public void Dispose() => Client.Dispose();
+    }
+
+    /// <summary>Keeps what is sent. <see cref="OnSend"/> runs first, and an exception from it means the email isn't.</summary>
+    private sealed class Outbox : IAuthEmailSender
+    {
+        public List<AuthEmail> Sent { get; } = [];
+
+        public Func<AuthEmail, Task>? OnSend { get; set; }
+
+        public bool IsEnabled => true;
+
+        public async Task SendAsync(AuthEmail email, CancellationToken ct = default)
+        {
+            if (OnSend is not null)
+                await OnSend(email);
+            Sent.Add(email);
+        }
+    }
+}

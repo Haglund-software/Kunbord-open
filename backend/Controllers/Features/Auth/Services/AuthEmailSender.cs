@@ -6,13 +6,19 @@ using MimeKit;
 
 namespace backend.Features;
 
-/// <summary>An account email: one recipient, a plain-text body and the link it carries.</summary>
+/// <summary>An account or notification email: one recipient, a plain-text body and the link it carries.</summary>
 /// <param name="UserId">The account it is for; logged instead of the address when sending fails.</param>
-public sealed record AuthEmail(Guid UserId, string To, string Subject, string Body, string Link);
+/// <param name="Occasion">
+/// Tells apart two emails with the same text, which Resend would otherwise take for one email sent twice. The same for
+/// every attempt at one email. Null when the text itself is never the same twice, as with a token in the link.
+/// </param>
+public sealed record AuthEmail(
+    Guid UserId, string To, string Subject, string Body, string Link, string? Occasion = null);
 
 /// <summary>
-/// Delivers account emails (confirmation, password reset, email change). Endpoints do not call it: they queue
-/// emails in <see cref="AuthEmailOutbox"/>, and <see cref="AuthEmailDelivery"/> calls it in the background.
+/// Delivers account emails (confirmation, password reset, email change) and notification emails. Endpoints do not call
+/// it: they queue emails in <see cref="AuthEmailOutbox"/>, and <see cref="AuthEmailDelivery"/> calls it in the background.
+/// <see cref="NotificationEmailJob"/> calls it directly, because it has to know whether an email was sent.
 /// </summary>
 public interface IAuthEmailSender
 {
@@ -49,7 +55,19 @@ public sealed class SmtpAuthEmailSender(IOptions<SmtpOptions> options) : IAuthEm
             await client.AuthenticateAsync(smtp.Username, smtp.Password ?? string.Empty, ct);
         }
 
-        await client.SendAsync(new SendRequest(ToMessage(email, from)), ct);
+        try
+        {
+            await client.SendAsync(new SendRequest(ToMessage(email, from)), ct);
+        }
+        catch (SmtpCommandException refusal)
+        {
+            // Only the codes, never the server's text: it often repeats the recipient's address, which must not be logged.
+            throw new SmtpCommandException(
+                refusal.ErrorCode,
+                refusal.StatusCode,
+                $"The SMTP server answered {(int)refusal.StatusCode} ({refusal.ErrorCode}). Its log shows the details.");
+        }
+
         await client.DisconnectAsync(quit: true, ct);
     }
 

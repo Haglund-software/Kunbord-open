@@ -85,8 +85,9 @@ public class WorkspaceAccess
     public EmailNotificationInterval EmailInterval { get; set; } = EmailNotificationInterval.Off;
 
     /// <summary>
-    /// When the last notification email went out, or when emails were turned on if none has yet, so notifications from
-    /// before that are never emailed. Null while they are off.
+    /// Notifications from up to this time are not emailed anymore: the last email covered them, or they are from before
+    /// emails were turned on. That email went out a little later, because
+    /// <see cref="backend.Features.NotificationEmailJob"/> leaves out the newest ones. Null while emails are off.
     /// </summary>
     public DateTime? LastNotificationEmailAt { get; set; }
 

@@ -43,10 +43,11 @@ public sealed class ResendAuthEmailSender(IHttpClientFactory clients, IOptions<R
 
     /// <summary>
     /// The same for every attempt at one email, so a retry after a lost answer does not send it twice. Another email
-    /// differs at least in the token inside its link.
+    /// differs at least in the token inside its link, or in its <see cref="AuthEmail.Occasion"/>.
     /// </summary>
     private static string IdempotencyKey(AuthEmail email) =>
-        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{email.To}\n{email.Subject}\n{email.Body}")));
+        Convert.ToHexStringLower(SHA256.HashData(
+            Encoding.UTF8.GetBytes($"{email.To}\n{email.Subject}\n{email.Body}\n{email.Occasion}")));
 
     /// <summary>The <c>name</c> of Resend's error, such as <c>validation_error</c>.</summary>
     private static async Task<string> ErrorNameAsync(HttpResponseMessage response, CancellationToken ct)

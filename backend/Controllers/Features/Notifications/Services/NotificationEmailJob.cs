@@ -2,7 +2,6 @@ using System.Globalization;
 using backend.Data;
 using backend.Models;
 using backend.Services;
-using MailKit.Net.Smtp;
 using Microsoft.EntityFrameworkCore;
 
 namespace backend.Features;
@@ -20,7 +19,7 @@ public sealed class NotificationEmailJob(
     DataContext context,
     ICryptoService crypto,
     NotificationEmails emails,
-    IAuthEmailSender sender,
+    IEmailSender sender,
     ILogger<NotificationEmailJob> logger)
 {
     /// <summary>
@@ -132,7 +131,7 @@ public sealed class NotificationEmailJob(
     }
 
     /// <summary>Throws when the email can't be written, such as when a workspace's name can't be decrypted.</summary>
-    private async Task<AuthEmail> WriteAsync(Guid userId, List<DueWorkspace> due, CancellationToken ct)
+    private async Task<EmailMessage> WriteAsync(Guid userId, List<DueWorkspace> due, CancellationToken ct)
     {
         var recipient = await context.Users
             .AsNoTracking()
@@ -171,9 +170,7 @@ public sealed class NotificationEmailJob(
             await sender.SendAsync(await WriteAsync(userId, due, ct), ct);
             return Delivery.Sent;
         }
-        catch (SmtpCommandException refusal)
-            when (refusal.ErrorCode is SmtpErrorCode.RecipientNotAccepted or SmtpErrorCode.MessageNotAccepted
-                && (int)refusal.StatusCode >= 500)
+        catch (Exception refusal) when (EmailFailures.Of(refusal) == EmailFailure.Refused)
         {
             logger.LogWarning(refusal, "The mail server refused the notification email for user {UserId}", userId);
             return Delivery.Refused;

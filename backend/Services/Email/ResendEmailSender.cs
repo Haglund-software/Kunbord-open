@@ -4,17 +4,17 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
 
-namespace backend.Features;
+namespace backend.Services;
 
 /// <summary>Sends through Resend's HTTPS API (<see cref="ResendOptions"/>), one request per email.</summary>
-public sealed class ResendAuthEmailSender(IHttpClientFactory clients, IOptions<ResendOptions> options) : IAuthEmailSender
+public sealed class ResendEmailSender(IHttpClientFactory clients, IOptions<ResendOptions> options) : IEmailSender
 {
     /// <summary>The named <see cref="HttpClient"/> with Resend's address and the timeout.</summary>
     public const string ClientName = "resend";
 
     public bool IsEnabled => true;
 
-    public async Task SendAsync(AuthEmail email, CancellationToken ct = default)
+    public async Task SendAsync(EmailMessage email, CancellationToken ct = default)
     {
         var resend = options.Value;
         // Both are checked at startup whenever a key is set, and this sender is only used then.
@@ -43,9 +43,9 @@ public sealed class ResendAuthEmailSender(IHttpClientFactory clients, IOptions<R
 
     /// <summary>
     /// The same for every attempt at one email, so a retry after a lost answer does not send it twice. Another email
-    /// differs at least in the token inside its link, or in its <see cref="AuthEmail.Occasion"/>.
+    /// differs at least in the token inside its link, or in its <see cref="EmailMessage.Occasion"/>.
     /// </summary>
-    private static string IdempotencyKey(AuthEmail email) =>
+    private static string IdempotencyKey(EmailMessage email) =>
         Convert.ToHexStringLower(SHA256.HashData(
             Encoding.UTF8.GetBytes($"{email.To}\n{email.Subject}\n{email.Body}\n{email.Occasion}")));
 

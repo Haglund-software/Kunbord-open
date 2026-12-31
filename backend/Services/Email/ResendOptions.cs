@@ -1,7 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using MimeKit;
 
-namespace backend.Features;
+namespace backend.Services;
 
 /// <summary>
 /// Account and notification emails through <see href="https://resend.com">Resend</see>'s HTTPS API, for hosts that block

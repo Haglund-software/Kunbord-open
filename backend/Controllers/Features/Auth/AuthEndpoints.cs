@@ -17,7 +17,7 @@ namespace backend.Features;
 /// <summary>
 /// Accounts: sign-up, sign-in with the HttpOnly session cookie, email confirmation, password reset and changes.
 /// A 401 from anywhere in the API always means "not signed in"; a wrong password here is a 400 with a code.
-/// Emails are queued in <see cref="AuthEmailOutbox"/> and sent in the background, so no answer waits on the mail
+/// Emails are queued in <see cref="EmailOutbox"/> and sent in the background, so no answer waits on the mail
 /// server.
 /// </summary>
 [ApiController]
@@ -26,7 +26,7 @@ public class AuthEndpoints(
     UserManager<User> users,
     SignInManager<User> signIn,
     DataContext context,
-    AuthEmailOutbox outbox,
+    EmailOutbox outbox,
     AuthEmails emails,
     IOptions<AuthOptions> authOptions,
     IOptions<IdentityOptions> identityOptions,

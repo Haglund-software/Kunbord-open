@@ -8,7 +8,7 @@ namespace backend.Startup;
 
 /// <summary>
 /// Outgoing HTTP clients, created by IHttpClientFactory: the Neon AI Gateway client here. Resend's is in
-/// <see cref="AuthSetup"/>, with the email settings.
+/// <see cref="EmailSetup"/>, with the email settings.
 /// </summary>
 public static class HttpClientSetup
 {

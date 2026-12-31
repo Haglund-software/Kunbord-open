@@ -363,6 +363,18 @@ The `purge-*` jobs delete data past its retention period (`Jobs/RetentionPurge.c
 follows each workspace's `LogRetentionDays` instead. For a new kind of data, add a method and a job, and a setting if the
 period isn't the workspace's choice.
 
+## Emails
+
+What sends emails is shared and lives in `Services/Email/`, set up in `Startup/EmailSetup.cs`. What they say belongs to the
+feature: `AuthEmails` and `NotificationEmails` write each email in English and Norwegian.
+
+- Endpoints queue an email in `EmailOutbox`, so a request never waits on the mail server. A job that has to know whether
+  the email was sent calls `IEmailSender` itself.
+- `EmailFailures.Of` says what a failure means: try again, refused for good, or a wrong setting. Nothing outside
+  `Services/Email/` needs to know which provider is used.
+- An email whose text can be the same twice needs an `Occasion`, or Resend takes the second for a repeat of the first.
+- Links start with `PublicUrl.To(configuration, path)`.
+
 ## Notification emails
 
 Each member chooses per shared workspace how often they are emailed about new notifications
@@ -383,5 +395,5 @@ in Development, where the emails go to the log.
   same few whose email always fails can't hold up the others.
 - The email has the workspace names, the number of notifications and a link to the app. Names of items and people stay
   out of it: they are encrypted in the database, and an email isn't.
-- The job sends directly instead of through `AuthEmailOutbox`, which drops what it can't send.
+- The job sends directly instead of through `EmailOutbox`, which drops what it can't send.
 - Only notifications with `Data.WorkspaceId` are emailed, so set it for a new kind.

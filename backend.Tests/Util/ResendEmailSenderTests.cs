@@ -1,15 +1,15 @@
 using System.Net;
 using System.Text.Json;
-using backend.Features;
+using backend.Services;
 using Microsoft.Extensions.Options;
 using Xunit;
 
 namespace backend.Tests.Util;
 
 /// <summary>The request sent to Resend, and what a refusal tells the log. Nothing leaves the machine.</summary>
-public class ResendAuthEmailSenderTests
+public class ResendEmailSenderTests
 {
-    private static readonly AuthEmail Email = new(Guid.NewGuid(), "person@example.com", "Subject", "Body", "https://x/y?z");
+    private static readonly EmailMessage Email = new(Guid.NewGuid(), "person@example.com", "Subject", "Body", "https://x/y?z");
 
     [Fact]
     public async Task SendsOneEmail_WithTheKeyAndTheSender()
@@ -61,7 +61,7 @@ public class ResendAuthEmailSenderTests
         Assert.DoesNotContain("@", exception.ToString());
     }
 
-    private static ResendAuthEmailSender Sender(FakeResend resend) => new(
+    private static ResendEmailSender Sender(FakeResend resend) => new(
         resend,
         Options.Create(new ResendOptions { ApiKey = "re_key\n", From = "Kunbord <kunbord@example.com>" }));
 

@@ -1,6 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
-using backend.Features;
+using backend.Services;
 using MailKit.Net.Smtp;
 using Microsoft.Extensions.Options;
 using Xunit;
@@ -8,7 +8,7 @@ using Xunit;
 namespace backend.Tests.Util;
 
 /// <summary>What is left of a mail server's refusal, against a server on this machine that refuses every recipient.</summary>
-public class SmtpAuthEmailSenderTests
+public class SmtpEmailSenderTests
 {
     [Fact]
     public async Task ARefusal_KeepsTheCodes_ButNotTheServersText_WhichRepeatsTheAddress()
@@ -18,7 +18,7 @@ public class SmtpAuthEmailSenderTests
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         var server = RefuseRecipientAsync(listener, ct);
-        var sender = new SmtpAuthEmailSender(Options.Create(new SmtpOptions
+        var sender = new SmtpEmailSender(Options.Create(new SmtpOptions
         {
             Host = IPAddress.Loopback.ToString(),
             Port = ((IPEndPoint)listener.LocalEndpoint).Port,
@@ -27,7 +27,7 @@ public class SmtpAuthEmailSenderTests
         }));
 
         var refusal = await Assert.ThrowsAsync<SmtpCommandException>(
-            () => sender.SendAsync(new AuthEmail(Guid.NewGuid(), address, "Subject", "Body", "https://x/"), ct));
+            () => sender.SendAsync(new EmailMessage(Guid.NewGuid(), address, "Subject", "Body", "https://x/"), ct));
 
         // The server did name the address, so the exception could have.
         Assert.Contains(address, await server);

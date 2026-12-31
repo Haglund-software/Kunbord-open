@@ -30,7 +30,7 @@ public static class JobSetup
 
         // Notification emails. The service is registered in ServiceSetup. Without a way to send email there is no job:
         // every run would wake a suspended database for nothing.
-        if (AuthSetup.EmailProviderFor(builder.Configuration, builder.Environment) != EmailProvider.None)
+        if (EmailSetup.ProviderFor(builder.Configuration, builder.Environment) != EmailProvider.None)
             services.NewTimedJob<NotificationEmailJob>(
                 "notification-emails", JobInterval.FifteenMinutes, (job, ct) => job.SendDueAsync(ct));
 

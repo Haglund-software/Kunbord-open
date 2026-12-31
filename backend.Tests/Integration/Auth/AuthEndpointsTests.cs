@@ -443,8 +443,8 @@ public class AuthEndpointsTests(PostgresIntegrationFixture fixture)
     {
         await using var factory = fixture.Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {
-            services.RemoveAll<IAuthEmailSender>();
-            services.AddSingleton<IAuthEmailSender>(new FakeAuthEmailSender { IsEnabled = false });
+            services.RemoveAll<IEmailSender>();
+            services.AddSingleton<IEmailSender>(new FakeEmailSender { IsEnabled = false });
         }));
         var newEmail = NewEmail();
         using var client = factory.CreateClient();
@@ -664,10 +664,10 @@ public class AuthEndpointsTests(PostgresIntegrationFixture fixture)
         return body;
     }
 
-    private static FakeAuthEmailSender Emails(WebApplicationFactory<Program> factory) =>
-        (FakeAuthEmailSender)factory.Services.GetRequiredService<IAuthEmailSender>();
+    private static FakeEmailSender Emails(WebApplicationFactory<Program> factory) =>
+        (FakeEmailSender)factory.Services.GetRequiredService<IEmailSender>();
 
-    private static (Guid UserId, string Code) LinkParameters(AuthEmail email)
+    private static (Guid UserId, string Code) LinkParameters(EmailMessage email)
     {
         var query = QueryHelpers.ParseQuery(email.Link[email.Link.IndexOf('?')..]);
         return (Guid.Parse(query["userId"].ToString()), query["code"].ToString());

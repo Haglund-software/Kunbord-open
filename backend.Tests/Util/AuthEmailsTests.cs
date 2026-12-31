@@ -1,5 +1,7 @@
 using backend.Features;
 using backend.Models;
+using backend.Services;
+using backend.Util;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Configuration;
 using Xunit;
@@ -67,11 +69,11 @@ public class AuthEmailsTests
     public void DecodeToken_ReturnsNull_ForACodeThatIsNotBase64Url(string code) =>
         Assert.Null(AuthEmails.DecodeToken(code));
 
-    private static AuthEmail Write(string kind, WorkspaceLocale language)
+    private static EmailMessage Write(string kind, WorkspaceLocale language)
     {
         // A trailing slash on the address must not double the slash in the link.
         var emails = new AuthEmails(new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { [AuthEmails.PublicUrlKey] = "https://kunbord.example.com/" })
+            .AddInMemoryCollection(new Dictionary<string, string?> { [PublicUrl.Setting] = "https://kunbord.example.com/" })
             .Build());
 
         return kind switch

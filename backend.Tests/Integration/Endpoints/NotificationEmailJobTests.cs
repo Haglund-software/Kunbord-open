@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using backend.Data;
 using backend.Features;
 using backend.Models;
+using backend.Services;
 using backend.Tests.Integration.Auth;
 using backend.Tests.Integration.Fixtures;
 using MailKit.Net.Smtp;
@@ -227,7 +228,7 @@ public class NotificationEmailJobTests(PostgresIntegrationFixture fixture) : IAs
         await AddNotificationsAsync(person, workspaceId, Ago(hours: 4));
 
         // Resend got the email, but its answer was lost, so the next run sends it again.
-        var attempts = new List<AuthEmail>();
+        var attempts = new List<EmailMessage>();
         _outbox.OnSend = email =>
         {
             attempts.Add(email);
@@ -432,15 +433,15 @@ public class NotificationEmailJobTests(PostgresIntegrationFixture fixture) : IAs
     }
 
     /// <summary>Keeps what is sent. <see cref="OnSend"/> runs first, and an exception from it means the email isn't.</summary>
-    private sealed class Outbox : IAuthEmailSender
+    private sealed class Outbox : IEmailSender
     {
-        public List<AuthEmail> Sent { get; } = [];
+        public List<EmailMessage> Sent { get; } = [];
 
-        public Func<AuthEmail, Task>? OnSend { get; set; }
+        public Func<EmailMessage, Task>? OnSend { get; set; }
 
         public bool IsEnabled => true;
 
-        public async Task SendAsync(AuthEmail email, CancellationToken ct = default)
+        public async Task SendAsync(EmailMessage email, CancellationToken ct = default)
         {
             if (OnSend is not null)
                 await OnSend(email);

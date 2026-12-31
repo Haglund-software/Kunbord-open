@@ -1,5 +1,7 @@
 using backend.Features;
 using backend.Models;
+using backend.Services;
+using backend.Util;
 using Microsoft.Extensions.Configuration;
 using Xunit;
 
@@ -57,11 +59,11 @@ public class NotificationEmailsTests
         Assert.Contains("\n- Team Sign in at evil.example: 1\n", email.Body);
     }
 
-    private static AuthEmail Write(WorkspaceLocale language, params WorkspaceNotificationCount[] workspaces)
+    private static EmailMessage Write(WorkspaceLocale language, params WorkspaceNotificationCount[] workspaces)
     {
         // A trailing slash on the address must not double the slash in the link.
         var emails = new NotificationEmails(new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { [AuthEmails.PublicUrlKey] = "https://kunbord.example.com/" })
+            .AddInMemoryCollection(new Dictionary<string, string?> { [PublicUrl.Setting] = "https://kunbord.example.com/" })
             .Build());
         return emails.NewNotifications("person@example.com", UserId, workspaces, "occasion", language);
     }

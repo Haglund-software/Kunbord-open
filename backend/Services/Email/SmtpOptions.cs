@@ -1,7 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using MimeKit;
 
-namespace backend.Features;
+namespace backend.Services;
 
 /// <summary>How the connection to the SMTP server is secured.</summary>
 public enum SmtpSecurity

@@ -1,6 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
-using backend.Features;
+using backend.Services;
 using MailKit.Net.Smtp;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
@@ -8,9 +8,9 @@ using Xunit;
 namespace backend.Tests.Util;
 
 /// <summary>The email queue and its background delivery: order, retries, and what is given up on.</summary>
-public class AuthEmailDeliveryTests
+public class EmailDeliveryTests
 {
-    private static readonly AuthEmail Email = new(Guid.NewGuid(), "person@example.com", "Subject", "Body", "https://x/y?z");
+    private static readonly EmailMessage Email = new(Guid.NewGuid(), "person@example.com", "Subject", "Body", "https://x/y?z");
 
     [Fact]
     public async Task TransientFailures_AreTriedAgain_UntilTheEmailIsSent()
@@ -45,37 +45,39 @@ public class AuthEmailDeliveryTests
         Assert.Equal(1, sender.Attempts);
     }
 
-    public static TheoryData<Exception, bool> Failures => new()
+    public static TheoryData<Exception, EmailFailure> Failures => new()
     {
-        { new SmtpCommandException(SmtpErrorCode.MessageNotAccepted, SmtpStatusCode.MailboxBusy, "Try later"), true },
-        { new SmtpCommandException(SmtpErrorCode.RecipientNotAccepted, SmtpStatusCode.MailboxUnavailable, "No"), false },
-        { new IOException(), true },
-        { new SocketException(), true },
-        { new TimeoutException(), true },
-        { new InvalidOperationException("No encryption offered"), false },
-        { new FormatException(), false },
-        { new HttpRequestException("No connection"), true },
-        { new HttpRequestException("Conflict", null, HttpStatusCode.Conflict), true },
-        { new HttpRequestException("Slow down", null, HttpStatusCode.TooManyRequests), true },
-        { new HttpRequestException("Server error", null, HttpStatusCode.InternalServerError), true },
-        { new HttpRequestException("Unavailable", null, HttpStatusCode.ServiceUnavailable), true },
-        { new HttpRequestException("Bad key", null, HttpStatusCode.Unauthorized), false },
-        { new HttpRequestException("Unverified domain", null, HttpStatusCode.Forbidden), false },
-        { new HttpRequestException("Bad request", null, HttpStatusCode.UnprocessableEntity), false },
+        { new SmtpCommandException(SmtpErrorCode.MessageNotAccepted, SmtpStatusCode.MailboxBusy, "Try later"), EmailFailure.Temporary },
+        { new SmtpCommandException(SmtpErrorCode.RecipientNotAccepted, SmtpStatusCode.MailboxUnavailable, "No"), EmailFailure.Refused },
+        { new SmtpCommandException(SmtpErrorCode.MessageNotAccepted, SmtpStatusCode.TransactionFailed, "Spam"), EmailFailure.Refused },
+        { new SmtpCommandException(SmtpErrorCode.SenderNotAccepted, SmtpStatusCode.MailboxUnavailable, "No"), EmailFailure.Permanent },
+        { new IOException(), EmailFailure.Temporary },
+        { new SocketException(), EmailFailure.Temporary },
+        { new TimeoutException(), EmailFailure.Temporary },
+        { new InvalidOperationException("No encryption offered"), EmailFailure.Permanent },
+        { new FormatException(), EmailFailure.Permanent },
+        { new HttpRequestException("No connection"), EmailFailure.Temporary },
+        { new HttpRequestException("Conflict", null, HttpStatusCode.Conflict), EmailFailure.Temporary },
+        { new HttpRequestException("Slow down", null, HttpStatusCode.TooManyRequests), EmailFailure.Temporary },
+        { new HttpRequestException("Server error", null, HttpStatusCode.InternalServerError), EmailFailure.Temporary },
+        { new HttpRequestException("Unavailable", null, HttpStatusCode.ServiceUnavailable), EmailFailure.Temporary },
+        { new HttpRequestException("Bad key", null, HttpStatusCode.Unauthorized), EmailFailure.Permanent },
+        { new HttpRequestException("Unverified domain", null, HttpStatusCode.Forbidden), EmailFailure.Permanent },
+        { new HttpRequestException("Bad request", null, HttpStatusCode.UnprocessableEntity), EmailFailure.Permanent },
     };
 
     [Theory]
     [MemberData(nameof(Failures))]
-    public void OnlyFailuresThatMayPass_AreTransient(Exception exception, bool transient) =>
-        Assert.Equal(transient, AuthEmailDelivery.IsTransient(exception));
+    public void AFailure_IsTemporary_ARefusal_OrPermanent(Exception exception, EmailFailure failure) =>
+        Assert.Equal(failure, EmailFailures.Of(exception));
 
     [Fact]
     public async Task QueuedEmails_AreSentInOrder()
     {
         var ct = TestContext.Current.CancellationToken;
         var sender = new ScriptedSender();
-        var outbox = new AuthEmailOutbox(sender, NullLogger<AuthEmailOutbox>.Instance);
-        using var delivery = new AuthEmailDelivery(outbox, sender, NullLogger<AuthEmailDelivery>.Instance);
+        var outbox = new EmailOutbox(sender, NullLogger<EmailOutbox>.Instance);
+        using var delivery = new EmailDelivery(outbox, sender, NullLogger<EmailDelivery>.Instance);
         var emails = Enumerable.Range(0, 5).Select(i => Email with { Subject = $"Email {i}" }).ToList();
 
         await delivery.StartAsync(ct);
@@ -90,7 +92,7 @@ public class AuthEmailDeliveryTests
     [Fact]
     public void AFullQueue_DropsNewEmails()
     {
-        var outbox = new AuthEmailOutbox(new ScriptedSender(), NullLogger<AuthEmailOutbox>.Instance, capacity: 1);
+        var outbox = new EmailOutbox(new ScriptedSender(), NullLogger<EmailOutbox>.Instance, capacity: 1);
 
         outbox.Enqueue(Email);
         outbox.Enqueue(Email with { Subject = "Dropped" });
@@ -103,7 +105,7 @@ public class AuthEmailDeliveryTests
     [Fact]
     public void WithEmailOff_NothingIsQueued()
     {
-        var outbox = new AuthEmailOutbox(new DisabledAuthEmailSender(), NullLogger<AuthEmailOutbox>.Instance);
+        var outbox = new EmailOutbox(new DisabledEmailSender(), NullLogger<EmailOutbox>.Instance);
 
         outbox.Enqueue(Email);
 
@@ -111,24 +113,24 @@ public class AuthEmailDeliveryTests
         Assert.False(outbox.Reader.TryRead(out _));
     }
 
-    private static AuthEmailDelivery Delivery(IAuthEmailSender sender) =>
-        new(new AuthEmailOutbox(sender, NullLogger<AuthEmailOutbox>.Instance), sender, NullLogger<AuthEmailDelivery>.Instance)
+    private static EmailDelivery Delivery(IEmailSender sender) =>
+        new(new EmailOutbox(sender, NullLogger<EmailOutbox>.Instance), sender, NullLogger<EmailDelivery>.Instance)
         {
             RetryDelays = [TimeSpan.Zero, TimeSpan.Zero],
         };
 
     /// <summary>Throws the given failures in turn, then sends.</summary>
-    private sealed class ScriptedSender(params Exception[] failures) : IAuthEmailSender
+    private sealed class ScriptedSender(params Exception[] failures) : IEmailSender
     {
         private readonly Queue<Exception> _failures = new(failures);
 
         public int Attempts { get; private set; }
 
-        public List<AuthEmail> Sent { get; } = [];
+        public List<EmailMessage> Sent { get; } = [];
 
         public bool IsEnabled => true;
 
-        public Task SendAsync(AuthEmail email, CancellationToken ct = default)
+        public Task SendAsync(EmailMessage email, CancellationToken ct = default)
         {
             Attempts++;
             if (_failures.TryDequeue(out var failure))

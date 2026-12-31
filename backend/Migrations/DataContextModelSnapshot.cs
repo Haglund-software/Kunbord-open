@@ -16,7 +16,7 @@ partial class DataContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227172214_AddOwnerMemberships";
+    public override string LastMigrationId => "20261231121042_AddNotificationEmailRetry";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -847,6 +847,11 @@ partial class DataContextModelSnapshot : ModelSnapshot
                 b.Property<short>("EmailInterval")
                     .HasColumnType("smallint");
 
+                b.Property<short>("FailedEmails")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("smallint")
+                    .HasDefaultValue((short)0);
+
                 b.Property<DateTime>("JoinedAt")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("timestamp with time zone")
@@ -857,6 +862,9 @@ partial class DataContextModelSnapshot : ModelSnapshot
 
                 b.Property<int>("Permission")
                     .HasColumnType("integer");
+
+                b.Property<DateTime?>("RetryEmailAt")
+                    .HasColumnType("timestamp with time zone");
 
                 b.HasKey("UserId", "WorkspaceId");
 

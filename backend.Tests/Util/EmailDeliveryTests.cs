@@ -48,8 +48,8 @@ public class EmailDeliveryTests
     public static TheoryData<Exception, EmailFailure> Failures => new()
     {
         { new SmtpCommandException(SmtpErrorCode.MessageNotAccepted, SmtpStatusCode.MailboxBusy, "Try later"), EmailFailure.Temporary },
-        { new SmtpCommandException(SmtpErrorCode.RecipientNotAccepted, SmtpStatusCode.MailboxUnavailable, "No"), EmailFailure.Refused },
-        { new SmtpCommandException(SmtpErrorCode.MessageNotAccepted, SmtpStatusCode.TransactionFailed, "Spam"), EmailFailure.Refused },
+        { new SmtpCommandException(SmtpErrorCode.RecipientNotAccepted, SmtpStatusCode.MailboxUnavailable, "No"), EmailFailure.Permanent },
+        { new SmtpCommandException(SmtpErrorCode.MessageNotAccepted, SmtpStatusCode.TransactionFailed, "Spam"), EmailFailure.Permanent },
         { new SmtpCommandException(SmtpErrorCode.SenderNotAccepted, SmtpStatusCode.MailboxUnavailable, "No"), EmailFailure.Permanent },
         { new IOException(), EmailFailure.Temporary },
         { new SocketException(), EmailFailure.Temporary },
@@ -68,8 +68,20 @@ public class EmailDeliveryTests
 
     [Theory]
     [MemberData(nameof(Failures))]
-    public void AFailure_IsTemporary_ARefusal_OrPermanent(Exception exception, EmailFailure failure) =>
+    public void AFailure_IsTemporary_OrPermanent(Exception exception, EmailFailure failure) =>
         Assert.Equal(failure, EmailFailures.Of(exception));
+
+    [Theory]
+    [InlineData(EmailFailure.Permanent, 1, 30)]
+    [InlineData(EmailFailure.Permanent, 2, 60)]
+    [InlineData(EmailFailure.Permanent, 5, 480)]
+    [InlineData(EmailFailure.Permanent, short.MaxValue, 24 * 60 * 60)]
+    [InlineData(EmailFailure.Temporary, 5, 480)]
+    [InlineData(EmailFailure.Temporary, 8, 60 * 60)]
+    [InlineData(EmailFailure.Temporary, short.MaxValue, 60 * 60)]
+    public void TheWait_DoublesWithEveryFailure_UpToALimit(EmailFailure failure, int failures, int seconds) =>
+        Assert.Equal(
+            TimeSpan.FromSeconds(seconds), EmailFailures.WaitAfter(failure, failures, first: TimeSpan.FromSeconds(30)));
 
     [Fact]
     public async Task QueuedEmails_AreSentInOrder()

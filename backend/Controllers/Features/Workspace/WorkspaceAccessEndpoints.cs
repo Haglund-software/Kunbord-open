@@ -326,7 +326,9 @@ public class WorkspaceAccessEndpoints : WorkspaceScopedController
         var updated = interval == EmailNotificationInterval.Off
             ? await mine.ExecuteUpdateAsync(s => s
                 .SetProperty(wa => wa.EmailInterval, interval)
-                .SetProperty(wa => wa.LastNotificationEmailAt, (DateTime?)null), ct)
+                .SetProperty(wa => wa.LastNotificationEmailAt, (DateTime?)null)
+                .SetProperty(wa => wa.FailedEmails, (short)0)
+                .SetProperty(wa => wa.RetryEmailAt, (DateTime?)null), ct)
             // Turning emails on starts the clock; changing the interval keeps it.
             : await mine.ExecuteUpdateAsync(s => s
                 .SetProperty(wa => wa.EmailInterval, interval)

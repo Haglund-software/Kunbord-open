@@ -371,8 +371,9 @@ feature: `AuthEmails` and `NotificationEmails` fill in an `EmailContent` for eac
 
 - Endpoints queue an email in `EmailOutbox`, so a request never waits on the mail server. A job that has to know whether
   the email was sent calls `IEmailSender` itself.
-- `EmailFailures.Of` says what a failure means: try again, refused for good, or a wrong setting. Nothing outside
-  `Services/Email/` needs to know which provider is used.
+- `EmailFailures.Of` says whether a failure may pass or needs someone to change something. It can't tell a bad address
+  from a wrong setting, because servers answer both alike. Nothing outside `Services/Email/` needs to know which provider
+  is used.
 - An email whose text can be the same twice needs an `Occasion`, or Resend takes the second for a repeat of the first.
 - Links start with `PublicUrl.To(configuration, path)`.
 - A changed password is reported to the account's address, and a changed email to the address it had before. Write such a
@@ -397,9 +398,12 @@ in Development, where the emails go to the log.
   therefore emailed as soon as it is 30 minutes old.
 - Nobody gets more than one email an hour: workspaces that are due share it, and one that is due sooner waits. Turning
   emails on for a workspace starts that hour too, so it can delay the next email once. Unconfirmed addresses get none.
-- The time moves only after the email was sent, or when the server refuses it for good. If the mail server is down, the
-  run stops after three failures in a row and a later run sends the rest. Each run takes people in random order, so the
-  same few whose email always fails can't hold up the others.
+- The time moves only after the email was sent, so an email the server refused isn't lost: the refusal can be about the
+  server's settings or a quota. After three failures of any kind in a row the run stops, and a later run sends the rest.
+- An email that failed is tried again at the next run, then after an hour, and then after twice as long each time, up to a
+  day. When the failure may pass, such as no connection or a full mailbox, it never waits more than an hour.
+  `FailedEmails` and `RetryEmailAt` in `WorkspaceAccesses` keep track. The wait covers all of the person's workspaces,
+  and ends when an email is sent or emails are turned off.
 - The email has the workspace names, the number of notifications and a link to the app. Names of items and people stay
   out of it: they are encrypted in the database, and an email isn't.
 - The job sends directly instead of through `EmailOutbox`, which drops what it can't send.

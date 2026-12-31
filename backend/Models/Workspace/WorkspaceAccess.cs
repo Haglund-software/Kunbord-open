@@ -91,5 +91,16 @@ public class WorkspaceAccess
     /// </summary>
     public DateTime? LastNotificationEmailAt { get; set; }
 
+    /// <summary>
+    /// How many notification emails to this person failed in a row. Zero again once one is sent, or emails are turned off.
+    /// </summary>
+    public short FailedEmails { get; set; }
+
+    /// <summary>
+    /// After a failure: when the next attempt may be made. The person's other workspaces wait for it too, because their
+    /// emails go to the same address. Not on the account, where Identity saves every column and could put an old value back.
+    /// </summary>
+    public DateTime? RetryEmailAt { get; set; }
+
     public Workspace Workspace { get; set; } = null!;
 }

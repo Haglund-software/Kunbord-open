@@ -209,6 +209,11 @@ public class DataContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>, ID
             .Property(wa => wa.JoinedAt)
             .HasDefaultValueSql("now()");
 
+        // A default in the database too, so an insert from the release before the column still works.
+        modelBuilder.Entity<WorkspaceAccess>()
+            .Property(wa => wa.FailedEmails)
+            .HasDefaultValue((short)0);
+
         // Who owns a workspace is only in Workspace.OwnerId.
         AllowOnlyDefinedValues(
             modelBuilder.Entity<WorkspaceAccess>(), wa => wa.Permission, except: WorkspacePermission.Owner);

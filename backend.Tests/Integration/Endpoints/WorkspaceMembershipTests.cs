@@ -86,6 +86,9 @@ public class WorkspaceMembershipTests(PostgresIntegrationFixture fixture)
             .EnsureSuccessStatusCode();
         var before = Assert.Single(await AccessRowsAsync(workspaceId));
         Assert.NotNull(before.LastNotificationEmailAt);
+        await ExecuteAsync($"""
+            UPDATE "WorkspaceAccesses" SET "FailedEmails" = 2, "RetryEmailAt" = now() WHERE "WorkspaceId" = {workspaceId}
+            """);
 
         await SetPublicityAsync(owner, workspaceId, WorkspacePublicity.Private);
 
@@ -104,6 +107,7 @@ public class WorkspaceMembershipTests(PostgresIntegrationFixture fixture)
         {
             Assert.Equal((ownerId, before.JoinedAt), (row.UserId, row.JoinedAt));
             Assert.Equal((EmailNotificationInterval.Off, null), (row.EmailInterval, row.LastNotificationEmailAt));
+            Assert.Equal((0, null), (row.FailedEmails, row.RetryEmailAt));
         }
     }
 

@@ -274,6 +274,61 @@ public class NotificationEmailJobTests(PostgresIntegrationFixture fixture) : IAs
         people.ForEach(person => person.Dispose());
     }
 
+    /// <summary>
+    /// Refusing everyone is about the server's settings or a quota, not about the people: "554 Relay access denied", or a
+    /// limit that is reported once the message is sent.
+    /// </summary>
+    [Theory]
+    [InlineData(SmtpErrorCode.RecipientNotAccepted, SmtpStatusCode.TransactionFailed)]
+    [InlineData(SmtpErrorCode.MessageNotAccepted, SmtpStatusCode.MailboxUnavailable)]
+    public async Task WhenTheMailServerRefusesEveryone_ALaterRunStillSendsEverything(SmtpErrorCode refused, SmtpStatusCode status)
+    {
+        var people = new List<Person>();
+        for (var i = 0; i <= NotificationEmailJob.MaxFailuresInARow; i++)
+        {
+            var person = await NewPersonAsync();
+            people.Add(person);
+            var workspaceId = await NewWorkspaceAsync(person, "Marketing", "hourly", clock: Ago(hours: 3));
+            await AddNotificationsAsync(person, workspaceId, Ago(hours: 1));
+        }
+
+        var attempts = 0;
+        _outbox.OnSend = _ =>
+        {
+            attempts++;
+            return Task.FromException(new SmtpCommandException(refused, status, "Refused"));
+        };
+        // Whether the run fails is up to the job.
+        await Record.ExceptionAsync(RunAsync);
+
+        _outbox.OnSend = null;
+        await RunAsync();
+        Assert.Equal(people.Select(p => p.Id).Order(), _outbox.Sent.Select(e => e.UserId).Order());
+        Assert.Equal(NotificationEmailJob.MaxFailuresInARow, attempts);
+        people.ForEach(person => person.Dispose());
+    }
+
+    [Fact]
+    public async Task AnEmailThatKeepsFailing_IsNotTriedAtEveryRun()
+    {
+        const int runs = 10;
+        using var person = await NewPersonAsync();
+        var workspaceId = await NewWorkspaceAsync(person, "Marketing", "hourly", clock: Ago(hours: 3));
+        await AddNotificationsAsync(person, workspaceId, Ago(hours: 1));
+        var attempts = 0;
+        _outbox.OnSend = _ =>
+        {
+            attempts++;
+            return Task.FromException(new HttpRequestException("Bad address", null, HttpStatusCode.UnprocessableEntity));
+        };
+
+        for (var run = 0; run < runs; run++)
+            await RunAsync();
+
+        // No time passes between these runs. A few quick attempts are fine, but then the email has to wait.
+        Assert.InRange(attempts, 1, runs / 2);
+    }
+
     [Fact]
     public async Task PeopleWhoseEmailAlwaysFails_DoNotHoldUpTheRest()
     {
@@ -324,21 +379,91 @@ public class NotificationEmailJobTests(PostgresIntegrationFixture fixture) : IAs
             .ExecuteUpdateAsync(s => s.SetProperty(w => w.Name, encrypted), Ct));
     }
 
+    /// <summary>
+    /// The first failure is tried again at the next run, and then the wait grows: to a day, or to an hour when the server
+    /// says that it may pass. Once an email is sent, the next failure starts from the beginning.
+    /// </summary>
     [Theory]
-    [InlineData(SmtpStatusCode.MailboxUnavailable, 0)]
-    [InlineData(SmtpStatusCode.InsufficientStorage, 1)]
-    public async Task ARefusedAddress_IsOnlyTriedAgainWhenTheRefusalIsTemporary(SmtpStatusCode status, int sentLater)
+    [InlineData(SmtpStatusCode.MailboxUnavailable, new[] { 0, 1, 2, 4, 8, 16, 24, 24 })]
+    [InlineData(SmtpStatusCode.InsufficientStorage, new[] { 0, 1, 1, 1 })]
+    public async Task AnEmailThatKeepsFailing_WaitsLongerEachTime_UntilOneIsSent(SmtpStatusCode status, int[] waits)
     {
         using var person = await NewPersonAsync();
         var workspaceId = await NewWorkspaceAsync(person, "Marketing", "hourly", clock: Ago(hours: 3));
         await AddNotificationsAsync(person, workspaceId, Ago(hours: 1));
-        _outbox.OnSend = email => Task.FromException(new SmtpCommandException(
-            SmtpErrorCode.RecipientNotAccepted, status, MailboxAddress.Parse(email.To), "Refused"));
+        var attempts = 0;
+        _outbox.OnSend = email =>
+        {
+            attempts++;
+            return Task.FromException(new SmtpCommandException(
+                SmtpErrorCode.RecipientNotAccepted, status, MailboxAddress.Parse(email.To), "Refused"));
+        };
 
-        Assert.Equal(0, await RunAsync());
+        for (var failures = 1; failures <= waits.Length; failures++)
+        {
+            Assert.Equal(0, await RunAsync());
+            Assert.Equal(failures, attempts);
+
+            var (counted, retryAt) = await RetryAsync(workspaceId);
+            Assert.Equal(failures, counted);
+            Assert.NotNull(retryAt);
+            var wait = TimeSpan.FromHours(waits[failures - 1]);
+            Assert.InRange(retryAt.Value - DateTime.UtcNow, wait - TimeSpan.FromMinutes(1), wait);
+
+            // As if that much time had passed, but not quite: the email still waits.
+            if (wait == TimeSpan.Zero) continue;
+            await SetRetryBackAsync(workspaceId, wait - TimeSpan.FromMinutes(10));
+            Assert.Equal(0, await RunAsync());
+            Assert.Equal(failures, attempts);
+            await SetRetryBackAsync(workspaceId, TimeSpan.FromMinutes(10));
+        }
 
         _outbox.OnSend = null;
-        Assert.Equal(sentLater, await RunAsync());
+        Assert.Equal(1, await RunAsync());
+        Assert.Equal((0, null), await RetryAsync(workspaceId));
+    }
+
+    /// <summary>A server may take emails to its own domain and answer "relay denied" to all others.</summary>
+    [Fact]
+    public async Task ARefusedEmail_IsNotLost_WhenOthersGetThrough()
+    {
+        using var refused = await NewPersonAsync();
+        await AddNotificationsAsync(
+            refused, await NewWorkspaceAsync(refused, "Refused", "hourly", clock: Ago(hours: 3)), Ago(hours: 1));
+        using var accepted = await NewPersonAsync();
+        await AddNotificationsAsync(
+            accepted, await NewWorkspaceAsync(accepted, "Accepted", "hourly", clock: Ago(hours: 3)), Ago(hours: 1));
+        _outbox.OnSend = email => email.UserId == accepted.Id
+            ? Task.CompletedTask
+            : Task.FromException(new SmtpCommandException(
+                SmtpErrorCode.RecipientNotAccepted, SmtpStatusCode.TransactionFailed, "Relay access denied"));
+        Assert.Equal(1, await RunAsync());
+
+        _outbox.OnSend = null;
+        Assert.Equal(1, await RunAsync());
+
+        Assert.Equal([accepted.Id, refused.Id], _outbox.Sent.Select(e => e.UserId));
+    }
+
+    [Fact]
+    public async Task WhileAnEmailWaits_ThePersonsOtherWorkspacesWaitToo_UnlessEmailsAreTurnedOff()
+    {
+        using var person = await NewPersonAsync();
+        var failing = await NewWorkspaceAsync(person, "Failing", "hourly", clock: Ago(hours: 3));
+        await AddNotificationsAsync(person, failing, Ago(hours: 1));
+        _outbox.OnSend = _ => Task.FromException(new InvalidOperationException("No password"));
+        await RunAsync();
+        await RunAsync();
+        _outbox.OnSend = null;
+
+        var other = await NewWorkspaceAsync(person, "Other", "hourly", clock: Ago(hours: 3));
+        await AddNotificationsAsync(person, other, Ago(hours: 1));
+        Assert.Equal(0, await RunAsync());
+
+        await SetIntervalAsync(person, failing, "off");
+        Assert.Equal((0, null), await RetryAsync(failing));
+        Assert.Equal(1, await RunAsync());
+        Assert.Contains("\n\n- Other: 1\n\n", Assert.Single(_outbox.Sent).Text);
     }
 
     [Fact]
@@ -414,6 +539,17 @@ public class NotificationEmailJobTests(PostgresIntegrationFixture fixture) : IAs
     private Task<int> SetClockAsync(Guid workspaceId, DateTime at) => WithDatabaseAsync(db => db.WorkspaceAccesses
         .Where(wa => wa.WorkspaceId == workspaceId)
         .ExecuteUpdateAsync(s => s.SetProperty(wa => wa.LastNotificationEmailAt, at), Ct));
+
+    private Task<(int Failures, DateTime? RetryAt)> RetryAsync(Guid workspaceId) => WithDatabaseAsync(async db =>
+    {
+        var access = await db.WorkspaceAccesses.AsNoTracking().SingleAsync(wa => wa.WorkspaceId == workspaceId, Ct);
+        return ((int)access.FailedEmails, access.RetryEmailAt);
+    });
+
+    /// <summary>As if this much time had passed since the last attempt.</summary>
+    private Task<int> SetRetryBackAsync(Guid workspaceId, TimeSpan time) => WithDatabaseAsync(db => db.WorkspaceAccesses
+        .Where(wa => wa.WorkspaceId == workspaceId)
+        .ExecuteUpdateAsync(s => s.SetProperty(wa => wa.RetryEmailAt, wa => wa.RetryEmailAt - time), Ct));
 
     /// <summary>As if this much time had passed since the last email.</summary>
     private Task<int> SetClockBackAsync(Guid workspaceId, TimeSpan time) => WithDatabaseAsync(db => db.WorkspaceAccesses

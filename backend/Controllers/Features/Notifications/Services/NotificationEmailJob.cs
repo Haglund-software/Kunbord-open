@@ -12,7 +12,9 @@ namespace backend.Features;
 /// several workspaces due at once gets one email about all of them.
 /// <para>
 /// <see cref="WorkspaceAccess.LastNotificationEmailAt"/> only moves once an email is sent, so what could not be sent goes
-/// with a later run. With nothing unread it stays, and the next notification is emailed as soon as it is old enough.
+/// with a later run. That includes an email the server refused: "relay denied" looks like a bad address, but is about the
+/// server's settings. An email that keeps failing is tried less and less often. With nothing unread the time stays, and the
+/// next notification is emailed as soon as it is old enough.
 /// </para>
 /// </summary>
 public sealed class NotificationEmailJob(
@@ -46,8 +48,11 @@ public sealed class NotificationEmailJob(
     /// </summary>
     private static readonly TimeSpan Pause = TimeSpan.FromMilliseconds(200);
 
-    /// <summary>After this many failures in a row the mail server is taken to be down, and the run stops.</summary>
+    /// <summary>After this many failures in a row the mail server is taken to be the problem, and the run stops.</summary>
     internal const int MaxFailuresInARow = 3;
+
+    /// <summary>The wait after an email failed twice. After the first time, the next run tries again.</summary>
+    private static readonly TimeSpan FirstWait = TimeSpan.FromHours(1);
 
     /// <summary>Sends every email that is due, and returns how many were sent.</summary>
     public async Task<int> SendDueAsync(CancellationToken ct)
@@ -76,17 +81,23 @@ public sealed class NotificationEmailJob(
                     due.Access.Workspace.Name,
                     due.Access.Workspace.DataKey,
                     due.Access.LastNotificationEmailAt,
+                    due.Access.FailedEmails,
                     due.Unread))
                 .ToListAsync(ct);
             if (due.Count == 0) continue;
 
-            var delivery = await DeliverAsync(userId, due, ct);
-            if (delivery is Delivery.Sent or Delivery.Refused)
+            if (await TrySendAsync(userId, due, ct) is EmailFailure failure)
+            {
+                await PostponeAsync(userId, due, failure);
+                failuresInARow++;
+            }
+            else
+            {
                 await MoveClockAsync(userId, due, until);
-            if (delivery == Delivery.Sent)
                 sent++;
+                failuresInARow = 0;
+            }
 
-            failuresInARow = delivery == Delivery.Failed ? failuresInARow + 1 : 0;
             if (failuresInARow == MaxFailuresInARow)
                 throw new InvalidOperationException(
                     $"Stopped after {MaxFailuresInARow} notification emails in a row could not be sent. "
@@ -102,19 +113,22 @@ public sealed class NotificationEmailJob(
 
     /// <summary>
     /// The memberships whose interval has passed, with at least one unread notification to email about, of people who got
-    /// no email lately. Unconfirmed addresses get none: they may belong to someone else.
+    /// no email lately and are not waiting for another attempt. Unconfirmed addresses get none: they may belong to someone
+    /// else.
     /// </summary>
     private IQueryable<DueAccess> Due(DateTime until)
     {
         var dueBy = until + Tolerance;
         var lastEmailBy = dueBy - OneEmailPer;
+        var retryBy = DateTime.UtcNow + Tolerance;
         return context.WorkspaceAccesses
             .AsNoTracking()
             .Where(wa => wa.EmailInterval != EmailNotificationInterval.Off
                 && wa.LastNotificationEmailAt!.Value.AddHours((short)wa.EmailInterval) <= dueBy
                 && wa.Workspace.Publicity == WorkspacePublicity.Shared
                 && !context.WorkspaceAccesses.Any(other =>
-                    other.UserId == wa.UserId && other.LastNotificationEmailAt > lastEmailBy)
+                    other.UserId == wa.UserId
+                    && (other.LastNotificationEmailAt > lastEmailBy || other.RetryEmailAt > retryBy))
                 && context.Users.Any(u => u.Id == wa.UserId && u.EmailConfirmed))
             .Select(wa => new DueAccess
             {
@@ -162,23 +176,20 @@ public sealed class NotificationEmailJob(
             recipient.Locale ?? WorkspaceLocale.En);
     }
 
-    /// <summary>Writes and sends one person's email. What goes wrong with it is logged, and never ends the run.</summary>
-    private async Task<Delivery> DeliverAsync(Guid userId, List<DueWorkspace> due, CancellationToken ct)
+    /// <summary>
+    /// Writes and sends one person's email. Null when it was sent. What goes wrong with it is logged, and never ends the run.
+    /// </summary>
+    private async Task<EmailFailure?> TrySendAsync(Guid userId, List<DueWorkspace> due, CancellationToken ct)
     {
         try
         {
             await sender.SendAsync(await WriteAsync(userId, due, ct), ct);
-            return Delivery.Sent;
-        }
-        catch (Exception refusal) when (EmailFailures.Of(refusal) == EmailFailure.Refused)
-        {
-            logger.LogWarning(refusal, "The mail server refused the notification email for user {UserId}", userId);
-            return Delivery.Refused;
+            return null;
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             logger.LogWarning(ex, "Could not send the notification email for user {UserId}", userId);
-            return Delivery.Failed;
+            return EmailFailures.Of(ex);
         }
     }
 
@@ -186,28 +197,45 @@ public sealed class NotificationEmailJob(
     /// Not cancelled with the run: the email is out. Leaves a workspace alone where emails were turned off meanwhile, or off
     /// and on again.
     /// </summary>
-    private Task MoveClockAsync(Guid userId, List<DueWorkspace> due, DateTime until)
+    private async Task MoveClockAsync(Guid userId, List<DueWorkspace> due, DateTime until)
     {
         var workspaceIds = due.Select(w => w.WorkspaceId).ToList();
-        return context.WorkspaceAccesses
+        await context.WorkspaceAccesses
             .Where(wa => wa.UserId == userId
                 && workspaceIds.Contains(wa.WorkspaceId)
                 && wa.LastNotificationEmailAt < until)
             .ExecuteUpdateAsync(s => s.SetProperty(wa => wa.LastNotificationEmailAt, until), CancellationToken.None);
+
+        // In every workspace of theirs, because it is one address, and it works.
+        await context.WorkspaceAccesses
+            .Where(wa => wa.UserId == userId && wa.FailedEmails > 0)
+            .ExecuteUpdateAsync(
+                s => s
+                    .SetProperty(wa => wa.FailedEmails, (short)0)
+                    .SetProperty(wa => wa.RetryEmailAt, (DateTime?)null),
+                CancellationToken.None);
     }
 
-    private enum Delivery
+    /// <summary>
+    /// Counts the failure, and sets when the email may be tried again. Not cancelled with the run either. Leaves a workspace
+    /// alone where emails were turned off meanwhile.
+    /// </summary>
+    private Task PostponeAsync(Guid userId, List<DueWorkspace> due, EmailFailure failure)
     {
-        Sent,
-
-        /// <summary>The server will never take this email. Asking again every run would only hurt the sender's name.</summary>
-        Refused,
-
-        /// <summary>
-        /// Not sent, and a later run tries again: no connection, a quota that is used up, a full mailbox, or a workspace
-        /// name that can't be decrypted.
-        /// </summary>
-        Failed,
+        var workspaceIds = due.Select(w => w.WorkspaceId).ToList();
+        // The highest count: a workspace that became due after the last attempt has none of its own yet.
+        var failures = (short)Math.Min(due.Max(w => w.FailedEmails) + 1, short.MaxValue);
+        var wait = failures == 1 ? TimeSpan.Zero : EmailFailures.WaitAfter(failure, failures - 1, FirstWait);
+        var retryAt = DateTime.UtcNow + wait;
+        return context.WorkspaceAccesses
+            .Where(wa => wa.UserId == userId
+                && workspaceIds.Contains(wa.WorkspaceId)
+                && wa.EmailInterval != EmailNotificationInterval.Off)
+            .ExecuteUpdateAsync(
+                s => s
+                    .SetProperty(wa => wa.FailedEmails, failures)
+                    .SetProperty(wa => wa.RetryEmailAt, retryAt),
+                CancellationToken.None);
     }
 
     private sealed class DueAccess
@@ -218,5 +246,5 @@ public sealed class NotificationEmailJob(
     }
 
     private sealed record DueWorkspace(
-        Guid WorkspaceId, string EncryptedName, byte[] DataKey, DateTime? Since, int Unread);
+        Guid WorkspaceId, string EncryptedName, byte[] DataKey, DateTime? Since, short FailedEmails, int Unread);
 }

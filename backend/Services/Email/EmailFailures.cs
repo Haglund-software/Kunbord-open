@@ -11,11 +11,9 @@ public enum EmailFailure
     /// </summary>
     Temporary,
 
-    /// <summary>The server will never take this email.</summary>
-    Refused,
-
     /// <summary>
-    /// Fails the same way until someone changes something, such as a refused password, sender or API key.
+    /// Fails the same way until someone changes something: the recipient's address, or a setting such as the password, the
+    /// sender or the API key. Servers answer both alike, so it never proves that the address is bad.
     /// </summary>
     Permanent,
 }
@@ -24,19 +22,29 @@ public enum EmailFailure
 public static class EmailFailures
 {
     /// <summary>
-    /// From SMTP, a 4xx answer is temporary, and a 5xx answer about the recipient or the message is a refusal. From an
-    /// HTTP API, 429, 5xx, and 409 while an earlier attempt with the same idempotency key is still running are
-    /// temporary. It never counts as a refusal there: Resend answers a bad address and a wrong setting alike.
+    /// From SMTP, a 4xx answer is temporary. From an HTTP API, 429, 5xx, and 409 while an earlier attempt with the same
+    /// idempotency key is still running are.
     /// </summary>
     public static EmailFailure Of(Exception exception) => exception switch
     {
         SmtpCommandException command when (int)command.StatusCode < 500 => EmailFailure.Temporary,
-        SmtpCommandException { ErrorCode: SmtpErrorCode.RecipientNotAccepted or SmtpErrorCode.MessageNotAccepted } =>
-            EmailFailure.Refused,
         // No status: the request never got an answer.
         HttpRequestException http when (int?)http.StatusCode is null or 409 or 429 or >= 500 => EmailFailure.Temporary,
         SmtpProtocolException or IOException or SocketException or TimeoutException or OperationCanceledException =>
             EmailFailure.Temporary,
         _ => EmailFailure.Permanent,
     };
+
+    /// <summary>
+    /// The wait before the next attempt at an email that failed this many times in a row: <paramref name="first"/>, and twice
+    /// as long each time. At most a day, or an hour when the failure may pass, so that emails don't stay away long after an
+    /// outage is over.
+    /// </summary>
+    public static TimeSpan WaitAfter(EmailFailure failure, int failures, TimeSpan first)
+    {
+        var longest = TimeSpan.FromHours(failure == EmailFailure.Temporary ? 1 : 24);
+        // In hours and not as a TimeSpan, which overflows after enough failures.
+        var hours = first.TotalHours * Math.Pow(2, failures - 1);
+        return hours < longest.TotalHours ? TimeSpan.FromHours(hours) : longest;
+    }
 }

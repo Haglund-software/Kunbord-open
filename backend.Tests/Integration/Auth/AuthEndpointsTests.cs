@@ -154,6 +154,23 @@ public class AuthEndpointsTests(PostgresIntegrationFixture fixture)
             await PostRegisterAsync(client, email.ToUpperInvariant()), HttpStatusCode.BadRequest, "registration_failed");
     }
 
+    /// <summary>
+    /// The address in it gets the emails, so it would be a second account for one mailbox, and whoever signs up would choose
+    /// the name the email is addressed to.
+    /// </summary>
+    [Theory]
+    [InlineData("Your account is locked <{0}>")]
+    [InlineData("<{0}>")]
+    public async Task SignUp_RefusesAnEmailWithMoreAroundTheAddress(string format)
+    {
+        var email = await RegisterSignedOutAsync();
+        using var client = fixture.Factory.CreateClient();
+
+        var response = await PostRegisterAsync(client, string.Format(format, email));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
     [Fact]
     public async Task SignUp_SavesTheUsername_AsTheProfile()
     {
@@ -366,6 +383,18 @@ public class AuthEndpointsTests(PostgresIntegrationFixture fixture)
         var notice = Assert.Single(await Emails(fixture.Factory).WaitForSubjectAsync(oldEmail, EmailChanged));
         Assert.DoesNotContain(newEmail, notice.Text);
         Assert.DoesNotContain(Emails(fixture.Factory).SentTo(newEmail), e => e.Subject == EmailChanged);
+    }
+
+    [Fact]
+    public async Task ChangingTheEmail_RefusesOneWithMoreAroundTheAddress()
+    {
+        var takenEmail = await RegisterSignedOutAsync();
+        using var client = fixture.Factory.CreateClient();
+        await RegisterAsync(client, NewEmail());
+
+        var response = await PostChangeEmailAsync(client, $"Your account is locked <{takenEmail}>", Password);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
     /// <summary>Once the change is done, the owner can't sign in or reset the password with the address they know.</summary>

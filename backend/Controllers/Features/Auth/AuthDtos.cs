@@ -52,6 +52,7 @@ public class RegisterRequest
 {
     [Required]
     [EmailAddress]
+    [BareEmailAddress]
     [MaxLength(256)]
     public string Email { get; set; } = string.Empty;
 
@@ -133,6 +134,7 @@ public class ChangeEmailRequest
 {
     [Required]
     [EmailAddress]
+    [BareEmailAddress]
     [MaxLength(256)]
     public string NewEmail { get; set; } = string.Empty;
 

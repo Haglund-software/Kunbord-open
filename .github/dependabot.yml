@@ -1,0 +1,20 @@
+# Monthly pull requests with new versions of the backend's NuGet packages. GitHub reads this file from main only.
+# Alerts and security updates are turned on in the repository's settings, not here.
+version: 2
+
+updates:
+  - package-ecosystem: nuget
+    directories:
+      - /backend
+      - /backend.Tests
+    schedule:
+      interval: monthly
+    commit-message:
+      # Dependabot adds the colon: "Chore(): Bump ..."
+      prefix: "Chore()"
+    groups:
+      # One pull request for all of these. A major version gets its own.
+      backend-minor-and-patch:
+        update-types:
+          - minor
+          - patch

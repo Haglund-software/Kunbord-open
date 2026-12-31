@@ -6,47 +6,132 @@ using MimeKit;
 
 namespace backend.Services;
 
-/// <summary>Sends through the SMTP server in <see cref="SmtpOptions"/>, one connection per email.</summary>
+/// <summary>
+/// Sends through the SMTP server in <see cref="SmtpOptions"/>. One connection per email, or per batch of them.
+/// </summary>
 public sealed class SmtpEmailSender(IOptions<SmtpOptions> options) : IEmailSender
 {
     /// <summary>How long connecting, or any one exchange with the server, may take before the send fails.</summary>
     private const int TimeoutMilliseconds = 30_000;
 
+    /// <summary>How long the server gets to answer the goodbye. By then the emails are out.</summary>
+    private static readonly TimeSpan DisconnectLimit = TimeSpan.FromSeconds(5);
+
     public bool IsEnabled => true;
 
     public async Task SendAsync(EmailMessage email, CancellationToken ct = default)
     {
-        var smtp = options.Value;
-        // Both are checked at startup whenever a host is set, and this sender is only used then.
-        var host = smtp.Host ?? throw new InvalidOperationException("Smtp:Host is not set.");
-        var from = smtp.From ?? throw new InvalidOperationException("Smtp:From is not set.");
+        await using var batch = StartBatch();
+        await batch.SendAsync(email, ct);
+    }
 
-        using var client = new SmtpClient { Timeout = TimeoutMilliseconds };
-        await client.ConnectAsync(host, smtp.Port, ToSocketOptions(smtp.Security), ct);
-        if (!string.IsNullOrEmpty(smtp.Username))
+    public IEmailBatch StartBatch() => new Batch(options.Value);
+
+    /// <summary>Connects with the first email, and again whenever the server has ended the connection.</summary>
+    private sealed class Batch(SmtpOptions smtp) : IEmailBatch
+    {
+        private SmtpClient? _client;
+
+        public async Task SendAsync(EmailMessage email, CancellationToken ct = default)
         {
-            // Auto carries on unencrypted when the server offers no STARTTLS, which someone in between can arrange.
-            // The password then stays here, unless the settings say the connection is meant to be unencrypted.
-            if (!client.IsSecure && smtp.Security != SmtpSecurity.None)
-                throw new InvalidOperationException(
-                    "The SMTP server offered no encryption, so the password was not sent. Set Smtp:Security to None to allow that.");
-            await client.AuthenticateAsync(smtp.Username, smtp.Password ?? string.Empty, ct);
+            if (_client is not null && await IsOpenAsync(_client, ct))
+            {
+                try
+                {
+                    await SendOverAsync(_client, email, ct);
+                    return;
+                }
+                catch (SmtpCommandException refusal) when (EmailFailures.Of(refusal) == EmailFailure.Temporary)
+                {
+                    // Servers limit how many emails they take over one connection, and answer that it may work later. The
+                    // email was not accepted, so sending it over a new connection can't make it two.
+                }
+            }
+
+            await DisposeAsync();
+            _client = await ConnectAsync(ct);
+            await SendOverAsync(_client, email, ct);
         }
 
-        try
+        public async ValueTask DisposeAsync()
         {
-            await client.SendAsync(new SendRequest(ToMessage(email, from)), ct);
-        }
-        catch (SmtpCommandException refusal)
-        {
-            // Only the codes, never the server's text: it often repeats the recipient's address, which must not be logged.
-            throw new SmtpCommandException(
-                refusal.ErrorCode,
-                refusal.StatusCode,
-                $"The SMTP server answered {(int)refusal.StatusCode} ({refusal.ErrorCode}). Its log shows the details.");
+            if (_client is null)
+                return;
+
+            using var client = _client;
+            _client = null;
+            try
+            {
+                using var limit = new CancellationTokenSource(DisconnectLimit);
+                await client.DisconnectAsync(quit: true, limit.Token);
+            }
+            catch (Exception)
+            {
+                // Whether the emails were accepted is known by now, so a goodbye that fails changes nothing.
+            }
         }
 
-        await client.DisconnectAsync(quit: true, ct);
+        /// <summary>Asks the server, because a connection that it ended still looks open from here.</summary>
+        private static async Task<bool> IsOpenAsync(SmtpClient client, CancellationToken ct)
+        {
+            if (!client.IsConnected)
+                return false;
+
+            try
+            {
+                await client.NoOpAsync(ct);
+                return true;
+            }
+            catch (Exception) when (!ct.IsCancellationRequested)
+            {
+                return false;
+            }
+        }
+
+        private async Task<SmtpClient> ConnectAsync(CancellationToken ct)
+        {
+            // Checked at startup whenever a host is set, and this sender is only used then.
+            var host = smtp.Host ?? throw new InvalidOperationException("Smtp:Host is not set.");
+            var client = new SmtpClient { Timeout = TimeoutMilliseconds };
+            try
+            {
+                await client.ConnectAsync(host, smtp.Port, ToSocketOptions(smtp.Security), ct);
+                if (!string.IsNullOrEmpty(smtp.Username))
+                {
+                    // Auto carries on unencrypted when the server offers no STARTTLS, which someone in between can arrange.
+                    // The password then stays here, unless the settings say the connection is meant to be unencrypted.
+                    if (!client.IsSecure && smtp.Security != SmtpSecurity.None)
+                        throw new InvalidOperationException(
+                            "The SMTP server offered no encryption, so the password was not sent. Set Smtp:Security to None to allow that.");
+                    await client.AuthenticateAsync(smtp.Username, smtp.Password ?? string.Empty, ct);
+                }
+
+                return client;
+            }
+            catch
+            {
+                client.Dispose();
+                throw;
+            }
+        }
+
+        private async Task SendOverAsync(SmtpClient client, EmailMessage email, CancellationToken ct)
+        {
+            // Checked at startup, like the host.
+            var from = smtp.From ?? throw new InvalidOperationException("Smtp:From is not set.");
+            try
+            {
+                await client.SendAsync(new SendRequest(ToMessage(email, from)), ct);
+            }
+            catch (SmtpCommandException refusal)
+            {
+                // Only the codes, never the server's text: it often repeats the recipient's address, which must not be logged.
+                throw new SmtpCommandException(
+                    refusal.ErrorCode,
+                    refusal.StatusCode,
+                    $"The SMTP server answered {(int)refusal.StatusCode} ({refusal.ErrorCode}). Its log shows the details.");
+            }
+        }
     }
 
     private static MimeMessage ToMessage(EmailMessage email, string from)

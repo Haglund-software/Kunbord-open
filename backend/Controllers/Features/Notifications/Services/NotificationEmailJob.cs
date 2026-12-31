@@ -67,6 +67,7 @@ public sealed class NotificationEmailJob(
             .OrderBy(_ => EF.Functions.Random())
             .ToListAsync(ct);
 
+        await using var batch = sender.StartBatch();
         var sent = 0;
         var failuresInARow = 0;
         foreach (var userId in userIds)
@@ -86,7 +87,7 @@ public sealed class NotificationEmailJob(
                 .ToListAsync(ct);
             if (due.Count == 0) continue;
 
-            if (await TrySendAsync(userId, due, ct) is EmailFailure failure)
+            if (await TrySendAsync(batch, userId, due, ct) is EmailFailure failure)
             {
                 await PostponeAsync(userId, due, failure);
                 failuresInARow++;
@@ -195,11 +196,12 @@ public sealed class NotificationEmailJob(
     /// <summary>
     /// Writes and sends one person's email. Null when it was sent. What goes wrong with it is logged, and never ends the run.
     /// </summary>
-    private async Task<EmailFailure?> TrySendAsync(Guid userId, List<DueWorkspace> due, CancellationToken ct)
+    private async Task<EmailFailure?> TrySendAsync(
+        IEmailBatch batch, Guid userId, List<DueWorkspace> due, CancellationToken ct)
     {
         try
         {
-            await sender.SendAsync(await WriteAsync(userId, due, ct), ct);
+            await batch.SendAsync(await WriteAsync(userId, due, ct), ct);
             return null;
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)

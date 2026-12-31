@@ -46,6 +46,26 @@ public interface IEmailSender
     bool IsEnabled { get; }
 
     Task SendAsync(EmailMessage email, CancellationToken ct = default);
+
+    /// <summary>
+    /// For many emails in a row. SMTP then connects and signs in once instead of for every email; a sender that keeps no
+    /// connection sends each one as usual.
+    /// </summary>
+    IEmailBatch StartBatch() => new SeparateEmails(this);
+}
+
+/// <summary>Emails sent one after another, from <see cref="IEmailSender.StartBatch"/>. One that fails doesn't end it.</summary>
+public interface IEmailBatch : IAsyncDisposable
+{
+    Task SendAsync(EmailMessage email, CancellationToken ct = default);
+}
+
+/// <summary>The batch of a sender that has nothing to keep between two emails.</summary>
+internal sealed class SeparateEmails(IEmailSender sender) : IEmailBatch
+{
+    public Task SendAsync(EmailMessage email, CancellationToken ct = default) => sender.SendAsync(email, ct);
+
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }
 
 /// <summary>Development without an email provider: writes each email's link to the console log instead of sending it.</summary>

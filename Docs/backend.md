@@ -416,5 +416,6 @@ in Development, where the emails go to the log.
   out of it: they are encrypted in the database, and an email isn't. A name with a web address in it is replaced by "A
   shared workspace", because mail programs would make it a link and anyone who shares a workspace chooses its name. So is
   a name that can't be decrypted, which is logged.
-- The job sends directly instead of through `EmailOutbox`, which drops what it can't send.
+- The job sends directly instead of through `EmailOutbox`, which drops what it can't send. A run is one batch
+  (`IEmailSender.StartBatch`), so it connects to an SMTP server and signs in once, not for every email.
 - Only notifications with `Data.WorkspaceId` are emailed, so set it for a new kind.

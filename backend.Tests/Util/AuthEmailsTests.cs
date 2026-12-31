@@ -35,7 +35,7 @@ public class AuthEmailsTests
         Assert.StartsWith($"https://kunbord.example.com/{path}?", email.Link);
         Assert.Contains($"\n{email.Link}\n", email.Text);
         Assert.Contains($"href=\"{WebUtility.HtmlEncode(email.Link)}\"", email.Html);
-        var query = QueryHelpers.ParseQuery(new Uri(email.Link).Query);
+        var query = QueryHelpers.ParseQuery(new Uri(email.Link!).Query);
         Assert.Equal(UserId.ToString(), query["userId"].ToString());
         Assert.Equal(Token, AuthEmails.DecodeToken(query["code"].ToString()));
         Assert.Equal(languageInLink, query["language"].ToString());
@@ -53,6 +53,40 @@ public class AuthEmailsTests
         Assert.NotEqual(english.Subject, norwegian.Subject);
         Assert.DoesNotContain("person", norwegian.Link);
         Assert.DoesNotContain("person", english.Link);
+    }
+
+    [Theory]
+    [InlineData(WorkspaceLocale.En, "en")]
+    [InlineData(WorkspaceLocale.No, "no")]
+    public void ThePasswordNotice_LinksToForgotPassword_AndIsNoWayIntoTheAccount(WorkspaceLocale language, string languageInLink)
+    {
+        var email = Emails().PasswordChanged(To, UserId, language);
+
+        Assert.Equal($"https://kunbord.example.com/forgot-password?language={languageInLink}", email.Link);
+        Assert.DoesNotContain(UserId.ToString(), email.Html);
+    }
+
+    [Fact]
+    public void TheEmailNotice_HasNoLink_BecauseItsAddressCannotGetInAnyMore()
+    {
+        var email = Emails().EmailChanged(To, UserId, WorkspaceLocale.En);
+
+        Assert.Null(email.Link);
+        Assert.DoesNotContain("http", email.Text);
+        Assert.DoesNotContain("href", email.Html);
+    }
+
+    [Fact]
+    public void NoticesAboutTwoChanges_AreTwoEmails()
+    {
+        var emails = Emails();
+
+        Assert.NotEqual(
+            emails.PasswordChanged(To, UserId, WorkspaceLocale.En).Id,
+            emails.PasswordChanged(To, UserId, WorkspaceLocale.En).Id);
+        Assert.NotEqual(
+            emails.EmailChanged(To, UserId, WorkspaceLocale.En).Id,
+            emails.EmailChanged(To, UserId, WorkspaceLocale.En).Id);
     }
 
     [Fact]
@@ -73,11 +107,7 @@ public class AuthEmailsTests
 
     private static EmailMessage Write(string kind, WorkspaceLocale language)
     {
-        // A trailing slash on the address must not double the slash in the link.
-        var emails = new AuthEmails(new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { [PublicUrl.Setting] = "https://kunbord.example.com/" })
-            .Build());
-
+        var emails = Emails();
         return kind switch
         {
             "confirm" => emails.ConfirmEmail(To, UserId, Token, language),
@@ -85,4 +115,9 @@ public class AuthEmailsTests
             _ => emails.ConfirmEmailChange(To, UserId, Token, language),
         };
     }
+
+    /// <summary>A trailing slash on the address must not double the slash in the link.</summary>
+    private static AuthEmails Emails() => new(new ConfigurationBuilder()
+        .AddInMemoryCollection(new Dictionary<string, string?> { [PublicUrl.Setting] = "https://kunbord.example.com/" })
+        .Build());
 }

@@ -32,6 +32,16 @@ public class EmailLayoutTests
         Assert.DoesNotContain("<ul", email.Html);
     }
 
+    [Fact]
+    public void WithoutAButton_ThereIsNoLink()
+    {
+        var email = Write(Content with { Button = null });
+
+        Assert.Null(email.Link);
+        Assert.EndsWith("- Two\n\nA footer", email.Text);
+        Assert.DoesNotContain("<a ", email.Html);
+    }
+
     [Theory]
     [InlineData(WorkspaceLocale.En, "en")]
     [InlineData(WorkspaceLocale.No, "no")]

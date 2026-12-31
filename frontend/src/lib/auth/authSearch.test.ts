@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { validateEmailLinkSearch } from "./authSearch";
+import { validateEmailLinkSearch, validateLanguageSearch } from "./authSearch";
 
 describe("validateEmailLinkSearch", () => {
 	it.each(["en", "no"])("keeps the link's language %s", (language) => {
@@ -16,4 +16,18 @@ describe("validateEmailLinkSearch", () => {
 			).toEqual({ userId: "1", code: "abc" });
 		},
 	);
+});
+
+describe("validateLanguageSearch", () => {
+	it("keeps only a language the app has", () => {
+		expect(validateLanguageSearch({ language: "no", userId: "1" })).toEqual({
+			language: "no",
+		});
+	});
+
+	it("overrides a language the app doesn't have, which the router would otherwise pass on", () => {
+		expect(validateLanguageSearch({ language: "sv" })).toStrictEqual({
+			language: undefined,
+		});
+	});
 });

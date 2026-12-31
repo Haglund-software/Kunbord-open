@@ -25,10 +25,21 @@ export interface EmailLinkSearch {
 export function validateEmailLinkSearch(
 	search: Record<string, unknown>,
 ): EmailLinkSearch {
-	const language = VALID_LOCALES.find((locale) => locale === search.language);
 	return {
 		...(typeof search.userId === "string" ? { userId: search.userId } : {}),
 		...(typeof search.code === "string" ? { code: search.code } : {}),
-		...(language ? { language } : {}),
+		...validateLanguageSearch(search),
+	};
+}
+
+/**
+ * For a page an email links to without a token, such as "forgot password": `?language=…`. An unknown language is set to
+ * undefined, not left out: the router gives `beforeLoad` the URL's own value for a key that is missing here.
+ */
+export function validateLanguageSearch(
+	search: Record<string, unknown>,
+): Pick<EmailLinkSearch, "language"> {
+	return {
+		language: VALID_LOCALES.find((locale) => locale === search.language),
 	};
 }

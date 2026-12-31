@@ -29,6 +29,7 @@ public class AuthEndpointsTests(PostgresIntegrationFixture fixture)
     private const string Password = "correct horse battery";
     private const string NewPassword = "another long passphrase";
     private const string WrongPassword = "not the password at all";
+    private const string EmailChanged = "The email address of your Kunbord account was changed";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -341,6 +342,7 @@ public class AuthEndpointsTests(PostgresIntegrationFixture fixture)
         Assert.Equal(HttpStatusCode.OK, requested.StatusCode);
         Assert.True((await requested.Content.ReadFromJsonAsync<ChangeEmailResponse>(Ct))!.ConfirmationSent);
         Assert.Equal(oldEmail, await RevealEmailAsync(client));
+        Assert.DoesNotContain(Emails(fixture.Factory).SentTo(oldEmail), e => e.Subject == EmailChanged);
 
         var (userId, code) = LinkParameters(Assert.Single(await Emails(fixture.Factory).WaitForAsync(newEmail, "confirm-email-change")));
         Assert.Equal(
@@ -356,6 +358,61 @@ public class AuthEndpointsTests(PostgresIntegrationFixture fixture)
             "invalid_link");
         await AssertErrorAsync(await PostLoginAsync(client, oldEmail, Password), HttpStatusCode.BadRequest, "invalid_credentials");
         Assert.Equal(HttpStatusCode.OK, (await PostLoginAsync(client, newEmail, Password)).StatusCode);
+
+        // The old address hears about it, once, and not where the account is now.
+        var notice = Assert.Single(await Emails(fixture.Factory).WaitForSubjectAsync(oldEmail, EmailChanged));
+        Assert.DoesNotContain(newEmail, notice.Text);
+        Assert.DoesNotContain(Emails(fixture.Factory).SentTo(newEmail), e => e.Subject == EmailChanged);
+    }
+
+    [Fact]
+    public async Task ANewPassword_IsReportedToTheAccountsAddress_EveryTime_InItsOwnLanguage()
+    {
+        const string subject = "Passordet ditt for Kunbord er endret";
+        var email = NewEmail();
+        using var client = fixture.Factory.CreateClient();
+        await RegisterAsync(client, email);
+        (await client.PatchAsJsonAsync("/api/userpreferences", new { locale = "no" }, Ct)).EnsureSuccessStatusCode();
+
+        await AssertErrorAsync(await PostChangePasswordAsync(client, WrongPassword), HttpStatusCode.BadRequest, "wrong_password");
+        Assert.Equal(HttpStatusCode.NoContent, (await PostChangePasswordAsync(client, Password)).StatusCode);
+        Assert.EndsWith(
+            "/forgot-password?language=no",
+            Assert.Single(await Emails(fixture.Factory).WaitForSubjectAsync(email, subject)).Link);
+
+        await PostForgotPasswordAsync(client, email);
+        var (userId, code) = LinkParameters(Assert.Single(await Emails(fixture.Factory).WaitForAsync(email, "reset-password")));
+        await AssertErrorAsync(await PostResetPasswordAsync(client, userId, code, "too short"), HttpStatusCode.BadRequest, "invalid_password");
+        Assert.Equal(HttpStatusCode.NoContent, (await PostResetPasswordAsync(client, userId, code, Password)).StatusCode);
+
+        // The same text, but not the same email: Resend and mailboxes would drop the second one otherwise.
+        var notices = await Emails(fixture.Factory).WaitForSubjectAsync(email, subject, count: 2);
+        Assert.Equal(2, notices.Select(notice => notice.Id).Distinct().Count());
+    }
+
+    [Fact]
+    public async Task AnUnconfirmedAddress_HearsNothingAboutTheAccount_WhileConfirmingIsRequired()
+    {
+        await using var factory = fixture.Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.PostConfigure<IdentityOptions>(options => options.SignIn.RequireConfirmedEmail = true)));
+        var email = NewEmail();
+        using var client = factory.CreateClient();
+        await RegisterAsync(client, email);
+        var (userId, code) = LinkParameters(Assert.Single(await Emails(factory).WaitForAsync(email, "confirm-email")));
+        (await client.PostAsJsonAsync("/api/auth/confirm-email", new { userId, code }, Ct)).EnsureSuccessStatusCode();
+        (await PostLoginAsync(client, email, Password)).EnsureSuccessStatusCode();
+
+        // Someone who signed in before email was set up.
+        await using (var scope = factory.Services.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<DataContext>().Users
+                .Where(u => u.Id == userId)
+                .ExecuteUpdateAsync(s => s.SetProperty(u => u.EmailConfirmed, false), Ct);
+        Assert.Equal(HttpStatusCode.NoContent, (await PostChangePasswordAsync(client, Password)).StatusCode);
+
+        // Emails go out in order, so the notice would have arrived before the second confirmation.
+        Assert.Equal(HttpStatusCode.NoContent, (await PostResendOwnConfirmationAsync(client)).StatusCode);
+        await Emails(factory).WaitForAsync(email, "confirm-email", count: 2);
+        Assert.Equal(2, Emails(factory).SentTo(email).Count);
     }
 
     [Fact]
@@ -669,7 +726,9 @@ public class AuthEndpointsTests(PostgresIntegrationFixture fixture)
 
     private static (Guid UserId, string Code) LinkParameters(EmailMessage email)
     {
-        var query = QueryHelpers.ParseQuery(email.Link[email.Link.IndexOf('?')..]);
+        // Not an absolute address: the tests set no PUBLIC_URL.
+        var link = email.Link!;
+        var query = QueryHelpers.ParseQuery(link[link.IndexOf('?')..]);
         return (Guid.Parse(query["userId"].ToString()), query["code"].ToString());
     }
 

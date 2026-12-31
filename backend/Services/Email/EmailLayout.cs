@@ -12,7 +12,7 @@ public static class EmailLayout
 {
     /// <param name="occasion">See <see cref="EmailMessage.Occasion"/>.</param>
     public static EmailMessage Write(Guid userId, string to, EmailContent content, string? occasion = null) =>
-        new(userId, to, content.Subject, Text(content), Html(content), content.Button.Link, occasion);
+        new(userId, to, content.Subject, Text(content), Html(content), content.Button?.Link, occasion);
 
     /// <summary>The language as the frontend writes it, for the <c>lang</c> attribute and in links.</summary>
     public static string LanguageCode(WorkspaceLocale language) => language == WorkspaceLocale.No ? "no" : "en";
@@ -20,7 +20,8 @@ public static class EmailLayout
     private static string Text(EmailContent content)
     {
         var list = string.Join('\n', content.List.Select(line => $"- {line}"));
-        string[] parts = [content.Intro, list, $"{content.Button.Label}:\n{content.Button.Link}", content.Footer];
+        var button = content.Button is null ? string.Empty : $"{content.Button.Label}:\n{content.Button.Link}";
+        string[] parts = [content.Intro, list, button, content.Footer];
         return string.Join("\n\n", parts.Where(part => part.Length > 0));
     }
 
@@ -34,6 +35,17 @@ public static class EmailLayout
               <ul class="text" style="margin:0 0 24px;padding:0 0 0 20px;font-size:16px;line-height:1.6;color:#1a1a1a">
               {string.Join('\n', content.List.Select(line => $"<li>{Encode(line)}</li>"))}
               </ul>
+              """;
+
+        var button = content.Button is null
+            ? string.Empty
+            : $"""
+
+              <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+              <tr><td class="button" style="background:#000000;border-radius:6px">
+              <a href="{Encode(content.Button.Link)}" style="display:inline-block;padding:12px 20px;font-size:16px;font-weight:bold;color:#ffffff;text-decoration:none">{Encode(content.Button.Label)}</a>
+              </td></tr>
+              </table>
               """;
 
         return $$"""
@@ -62,12 +74,7 @@ public static class EmailLayout
             <table role="presentation" class="card" width="520" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:520px;background:#ffffff;border:1px solid #e2e2e2;border-radius:8px">
             <tr><td align="left" style="padding:24px;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif">
             <img src="cid:{{EmailLogo.ContentId}}" width="176" height="48" alt="Kunbord" style="display:block;border:0;border-radius:6px">
-            <p class="text" style="margin:24px 0 16px;font-size:16px;line-height:1.5;color:#1a1a1a">{{Encode(content.Intro)}}</p>{{list}}
-            <table role="presentation" cellpadding="0" cellspacing="0" border="0">
-            <tr><td class="button" style="background:#000000;border-radius:6px">
-            <a href="{{Encode(content.Button.Link)}}" style="display:inline-block;padding:12px 20px;font-size:16px;font-weight:bold;color:#ffffff;text-decoration:none">{{Encode(content.Button.Label)}}</a>
-            </td></tr>
-            </table>
+            <p class="text" style="margin:24px 0 16px;font-size:16px;line-height:1.5;color:#1a1a1a">{{Encode(content.Intro)}}</p>{{list}}{{button}}
             <p class="note" style="margin:24px 0 0;font-size:13px;line-height:1.5;color:#666666">{{Encode(content.Footer)}}</p>
             </td></tr>
             </table>

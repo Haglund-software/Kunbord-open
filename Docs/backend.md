@@ -375,6 +375,8 @@ feature: `AuthEmails` and `NotificationEmails` fill in an `EmailContent` for eac
   `Services/Email/` needs to know which provider is used.
 - An email whose text can be the same twice needs an `Occasion`, or Resend takes the second for a repeat of the first.
 - Links start with `PublicUrl.To(configuration, path)`.
+- A changed password is reported to the account's address, and a changed email to the address it had before. Write such a
+  notice before the change and queue it after (`WriteNoticeAsync` in `AuthEndpoints`).
 - The logo is attached to every email (`kunbord-logo.png`), so an email loads nothing from the internet and works for a
   Kunbord on a home network. The image is `brand-assets/logo-white.svg` on black, 352×96 pixels, shown at half that size.
 - To see the emails, start the `dev` profile and send them to Mailpit

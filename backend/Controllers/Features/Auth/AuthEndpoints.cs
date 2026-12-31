@@ -257,12 +257,7 @@ public class AuthEndpoints(
     public async Task<IActionResult> ForgotPassword([FromBody] EmailLinkRequest request)
     {
         var user = await users.FindByEmailAsync(request.Email.Trim());
-        // An unconfirmed address may not belong to the account's owner, so it gets no reset link while confirming is
-        // required.
-        if (user is not null
-            && outbox.IsEnabled
-            && (user.EmailConfirmed || !identityOptions.Value.SignIn.RequireConfirmedEmail)
-            && await users.GetEmailAsync(user) is string email)
+        if (user is not null && await EmailableAddressAsync(user) is string email)
         {
             var token = await users.GeneratePasswordResetTokenAsync(user);
             outbox.Enqueue(emails.ResetPassword(email, user.Id, token, request.Language));
@@ -271,7 +266,9 @@ public class AuthEndpoints(
         return NoContent();
     }
 
-    /// <summary>Sets a new password from a reset link. Signs out every device and lifts a lockout.</summary>
+    /// <summary>
+    /// Sets a new password from a reset link, and tells the account's address. Signs out every device and lifts a lockout.
+    /// </summary>
     [HttpPost("reset-password")]
     [AllowAnonymous]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -281,19 +278,24 @@ public class AuthEndpoints(
         if (await ReadLinkAsync(request) is not (User user, string token))
             return InvalidLink();
 
+        var notice = await WriteNoticeAsync(user, emails.PasswordChanged);
         var result = await users.ResetPasswordAsync(user, token, request.NewPassword);
         if (HasError(result, nameof(IdentityErrorDescriber.InvalidToken)))
             return InvalidLink();
         if (!result.Succeeded)
             return IdentityErrors(result, "invalid_password");
 
+        Queue(notice);
         await users.ResetAccessFailedCountAsync(user);
         if (await users.GetLockoutEnabledAsync(user))
             await users.SetLockoutEndDateAsync(user, null);
         return NoContent();
     }
 
-    /// <summary>Changes the password. Other devices are signed out within a minute; this one stays signed in.</summary>
+    /// <summary>
+    /// Changes the password, and tells the account's address. Other devices are signed out within a minute; this one stays
+    /// signed in.
+    /// </summary>
     [HttpPost("change-password")]
     [EnableRateLimiting(SignInRateLimitPolicy)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -310,10 +312,12 @@ public class AuthEndpoints(
         if (refused is not null)
             return refused;
 
+        var notice = await WriteNoticeAsync(user, emails.PasswordChanged);
         var result = await users.ChangePasswordAsync(user, request.CurrentPassword, request.NewPassword);
         if (!result.Succeeded)
             return IdentityErrors(result, "invalid_password");
 
+        Queue(notice);
         await signIn.RefreshSignInAsync(user);
         return NoContent();
     }
@@ -365,7 +369,7 @@ public class AuthEndpoints(
         return Ok(new ChangeEmailResponse(ConfirmationSent: false));
     }
 
-    /// <summary>Completes an email change from the link sent to the new address.</summary>
+    /// <summary>Completes an email change from the link sent to the new address, and tells the old one.</summary>
     [HttpPost("confirm-email-change")]
     [AllowAnonymous]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -380,10 +384,13 @@ public class AuthEndpoints(
         if (newEmail is null)
             return InvalidLink();
 
+        // To the address the account has until now.
+        var notice = await WriteNoticeAsync(user, emails.EmailChanged);
         var changed = await SetEmailAsync(user, newEmail, token, ct);
         if (changed.Failure is not null)
             return changed.Failure;
 
+        Queue(notice);
         // The change signs out every device; keep this one signed in if it is the account's.
         if (CurrentUserId == user.Id)
             await signIn.RefreshSignInAsync(changed.Value!);
@@ -499,6 +506,39 @@ public class AuthEndpoints(
 
         var token = await users.GenerateEmailConfirmationTokenAsync(user);
         outbox.Enqueue(emails.ConfirmEmail(email, user.Id, token, language));
+    }
+
+    /// <summary>
+    /// The account's address, or null when it should get no email: email is off, or the address is unconfirmed while
+    /// confirming is required, and so may not belong to the account's owner.
+    /// </summary>
+    private async Task<string?> EmailableAddressAsync(User user) =>
+        outbox.IsEnabled && (user.EmailConfirmed || !identityOptions.Value.SignIn.RequireConfirmedEmail)
+            ? await users.GetEmailAsync(user)
+            : null;
+
+    /// <summary>
+    /// Writes the email that tells someone about a change to their account, in the language of their preferences. Call it
+    /// before the change, and <see cref="Queue"/> after it: the address may be what changes, and once the change is saved
+    /// nothing can fail or be cancelled before the email is queued. Null when the account should get no email.
+    /// </summary>
+    private async Task<EmailMessage?> WriteNoticeAsync(User user, Func<string, Guid, WorkspaceLocale, EmailMessage> write)
+    {
+        if (await EmailableAddressAsync(user) is not string email)
+            return null;
+
+        var language = await context.UserPreferences
+            .AsNoTracking()
+            .Where(p => p.OwnerId == user.Id)
+            .Select(p => (WorkspaceLocale?)p.Locale)
+            .FirstOrDefaultAsync();
+        return write(email, user.Id, language ?? WorkspaceLocale.En);
+    }
+
+    private void Queue(EmailMessage? notice)
+    {
+        if (notice is not null)
+            outbox.Enqueue(notice);
     }
 
     /// <summary>Null when sign-up is allowed for an instance that already has its Owner.</summary>

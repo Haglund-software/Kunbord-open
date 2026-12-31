@@ -8,13 +8,13 @@ namespace backend.Services;
 /// <see cref="EmailLogo"/>, which every sender has to attach.
 /// </summary>
 /// <param name="UserId">The account it is for; logged instead of the address when sending fails.</param>
-/// <param name="Link">Where the button goes. Also in the text and the HTML.</param>
+/// <param name="Link">Where the button goes, if it has one. Also in the text and the HTML.</param>
 /// <param name="Occasion">
 /// Tells apart two emails with the same text, which would otherwise count as one email sent twice. The same for every
 /// attempt at one email. Null when the text itself is never the same twice, as with a token in the link.
 /// </param>
 public sealed record EmailMessage(
-    Guid UserId, string To, string Subject, string Text, string Html, string Link, string? Occasion = null)
+    Guid UserId, string To, string Subject, string Text, string Html, string? Link, string? Occasion = null)
 {
     /// <summary>
     /// Marks the email as sent by a program, so that out-of-office replies don't come back to the sender. The second one
@@ -56,7 +56,7 @@ public sealed class LogEmailSender(ILogger<LogEmailSender> logger) : IEmailSende
     public Task SendAsync(EmailMessage email, CancellationToken ct = default)
     {
         logger.LogInformation(
-            "No email provider configured. Email \"{Subject}\" to {To} not sent; its link: {Link}", email.Subject, email.To, email.Link);
+            "No email provider configured. Email \"{Subject}\" to {To} not sent; its link: {Link}", email.Subject, email.To, email.Link ?? "none");
         return Task.CompletedTask;
     }
 }

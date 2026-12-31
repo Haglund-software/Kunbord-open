@@ -30,16 +30,24 @@ public sealed class FakeEmailSender : IEmailSender
     /// Waits until at least <paramref name="count"/> emails to <paramref name="address"/> link to the frontend page
     /// <paramref name="page"/> (e.g. <c>reset-password</c>), and returns those emails, oldest first.
     /// </summary>
-    public async Task<IReadOnlyList<EmailMessage>> WaitForAsync(string address, string page, int count = 1)
+    public Task<IReadOnlyList<EmailMessage>> WaitForAsync(string address, string page, int count = 1) =>
+        WaitForAsync(address, $"\"{page}\"", e => e.Link?.Contains($"/{page}?") == true, count);
+
+    /// <summary>The same for emails with this <paramref name="subject"/>, for those without a link.</summary>
+    public Task<IReadOnlyList<EmailMessage>> WaitForSubjectAsync(string address, string subject, int count = 1) =>
+        WaitForAsync(address, $"\"{subject}\"", e => e.Subject == subject, count);
+
+    private async Task<IReadOnlyList<EmailMessage>> WaitForAsync(
+        string address, string wanted, Func<EmailMessage, bool> matches, int count)
     {
         var deadline = DateTime.UtcNow + Patience;
         while (true)
         {
-            var matching = SentTo(address).Where(e => e.Link.Contains($"/{page}?")).ToList();
+            var matching = SentTo(address).Where(matches).ToList();
             if (matching.Count >= count)
                 return matching;
             if (DateTime.UtcNow > deadline)
-                throw new TimeoutException($"Expected {count} \"{page}\" emails to {address}; {matching.Count} arrived.");
+                throw new TimeoutException($"Expected {count} {wanted} emails to {address}; {matching.Count} arrived.");
             await Task.Delay(TimeSpan.FromMilliseconds(20));
         }
     }

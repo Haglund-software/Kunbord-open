@@ -17,7 +17,8 @@ public sealed record EmailContent
 
     public IReadOnlyList<string> List { get; init; } = [];
 
-    public required EmailButton Button { get; init; }
+    /// <summary>Null when there is nothing the reader can do in Kunbord.</summary>
+    public EmailButton? Button { get; init; }
 
     /// <summary>The small print, such as why they get the email.</summary>
     public required string Footer { get; init; }

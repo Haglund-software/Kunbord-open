@@ -8,13 +8,15 @@ namespace backend.Features;
 
 /// <summary>
 /// Writes the account emails in English or Norwegian. Their links open frontend pages under <c>PUBLIC_URL</c>, the same
-/// ones for both, and carry the user id, an Identity token and the language to show the page in, never the email address.
+/// ones for both, and carry the language to show the page in, never the email address. The links that confirm something
+/// also carry the user id and an Identity token.
 /// </summary>
 public sealed class AuthEmails(IConfiguration configuration)
 {
     public const string ConfirmEmailPath = "confirm-email";
     public const string ResetPasswordPath = "reset-password";
     public const string ConfirmEmailChangePath = "confirm-email-change";
+    public const string ForgotPasswordPath = "forgot-password";
 
     /// <summary>How long a link works. Identity's token lifetime is set from it, so the emails cannot promise more.</summary>
     public const int LinkLifetimeHours = 24;
@@ -87,6 +89,59 @@ public sealed class AuthEmails(IConfiguration configuration)
                 Footer = $"{EnglishLifetime} If you did not ask for this, you can ignore this email.",
             });
     }
+
+    /// <summary>Tells someone that their password is new, in case it was not them.</summary>
+    public EmailMessage PasswordChanged(string to, Guid userId, WorkspaceLocale language)
+    {
+        // Not a reset link: this email is sent without being asked for, so it should not be a way into the account.
+        var link = QueryHelpers.AddQueryString(
+            PublicUrl.To(configuration, ForgotPasswordPath), "language", EmailLayout.LanguageCode(language));
+        return EmailLayout.Write(userId, to, language == WorkspaceLocale.No
+            ? new EmailContent
+            {
+                Language = language,
+                Subject = "Passordet ditt for Kunbord er endret",
+                Intro = "Passordet til Kunbord-kontoen din ble nettopp endret.",
+                Button = new EmailButton("Tilbakestill passordet", link),
+                Footer = "Hvis det var deg, trenger du ikke å gjøre noe. Hvis det ikke var deg, bør du tilbakestille passordet med en "
+                    + "gang. Da blir alle som er logget inn på kontoen, logget ut.",
+            }
+            : new EmailContent
+            {
+                Language = language,
+                Subject = "Your Kunbord password was changed",
+                Intro = "The password for your Kunbord account was just changed.",
+                Button = new EmailButton("Reset password", link),
+                Footer = "If it was you, you do not have to do anything. If it was not you, reset the password right away. That signs "
+                    + "out everyone who is signed in to the account.",
+            }, NewOccasion());
+    }
+
+    /// <summary>
+    /// Tells the address an account had before that it is no longer the account's, in case it was not its owner who changed
+    /// it. No link: this address cannot get into the account any more.
+    /// </summary>
+    public EmailMessage EmailChanged(string to, Guid userId, WorkspaceLocale language) =>
+        EmailLayout.Write(userId, to, language == WorkspaceLocale.No
+            ? new EmailContent
+            {
+                Language = language,
+                Subject = "E-postadressen til Kunbord-kontoen din er endret",
+                Intro = "Kunbord-kontoen din bruker nå en annen e-postadresse, og du kan ikke lenger logge inn med denne.",
+                Footer = "Hvis det var deg, trenger du ikke å gjøre noe. Hvis det ikke var deg, bør du kontakte den som drifter Kunbord "
+                    + "for dere, med en gang.",
+            }
+            : new EmailContent
+            {
+                Language = language,
+                Subject = "The email address of your Kunbord account was changed",
+                Intro = "Your Kunbord account now uses another email address, and you can no longer sign in with this one.",
+                Footer = "If it was you, you do not have to do anything. If it was not you, contact the person who runs your Kunbord "
+                    + "right away.",
+            }, NewOccasion());
+
+    /// <summary>These emails have no token in them, so two changes on one day would otherwise count as one email.</summary>
+    private static string NewOccasion() => Guid.NewGuid().ToString();
 
     /// <summary>Identity tokens hold characters a URL cannot; the link carries them base64url-encoded.</summary>
     public static string EncodeToken(string token) => WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(token));

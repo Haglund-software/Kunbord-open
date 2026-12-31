@@ -75,6 +75,7 @@ public class AuthSetupTests
     [InlineData("Development", null, CookieSecurePolicy.SameAsRequest)]
     [InlineData("Production", null, CookieSecurePolicy.Always)]
     [InlineData("Production", "not an address", CookieSecurePolicy.Always)]
+    [InlineData("Production", "localhost:3000", CookieSecurePolicy.Always)]
     [InlineData("Production", "https://kunbord.example.com", CookieSecurePolicy.Always)]
     [InlineData("Production", "http://192.168.1.50", CookieSecurePolicy.SameAsRequest)]
     public void SignInCookie_IsHttpOnly_Strict_AndSecureUnlessServedOverHttp(

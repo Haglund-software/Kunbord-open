@@ -28,7 +28,7 @@ public static class EmailSetup
             .ValidateDataAnnotations()
             .Validate<IConfiguration>(
                 (smtp, configuration) => !smtp.IsConfigured || PublicUrl.TryRead(configuration, out _),
-                $"{PublicUrl.Setting} must be the absolute address of the frontend when Smtp:Host is set.")
+                $"{PublicUrl.Setting} must be the address of the frontend, with http:// or https://, when Smtp:Host is set.")
             .ValidateOnStart();
         builder.Services.AddOptions<ResendOptions>()
             .Configure<IConfiguration>((resend, configuration) =>
@@ -39,7 +39,8 @@ public static class EmailSetup
             .ValidateDataAnnotations()
             .Validate<IConfiguration>(
                 (resend, configuration) => !resend.IsConfigured || PublicUrl.TryRead(configuration, out _),
-                $"{PublicUrl.Setting} must be the absolute address of the frontend when {ResendOptions.ApiKeySetting} is set.")
+                $"{PublicUrl.Setting} must be the address of the frontend, with http:// or https://, when "
+                + $"{ResendOptions.ApiKeySetting} is set.")
             .Validate<IOptions<SmtpOptions>>(
                 (resend, smtp) => !resend.IsConfigured || !smtp.Value.IsConfigured,
                 $"Set either Smtp:Host (SMTP_HOST) or {ResendOptions.ApiKeySetting}, not both.")

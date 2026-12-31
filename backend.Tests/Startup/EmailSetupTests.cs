@@ -43,6 +43,10 @@ public class EmailSetupTests
     [InlineData("not an address", "https://kunbord.example.com")]
     [InlineData("kunbord@example.com", null)]
     [InlineData("kunbord@example.com", "not an address")]
+    [InlineData("kunbord@example.com", "kunbord.example.com")]
+    [InlineData("kunbord@example.com", "kunbord.example.com:8080")]
+    [InlineData("kunbord@example.com", "localhost:3000")]
+    [InlineData("kunbord@example.com", "ftp://kunbord.example.com")]
     public void Smtp_NeedsASender_AndThePublicAddress(string? from, string? publicUrl)
     {
         using var app = Build(settings: new()
@@ -53,6 +57,19 @@ public class EmailSetupTests
         });
 
         Assert.Throws<OptionsValidationException>(() => app.Services.GetRequiredService<IOptions<SmtpOptions>>().Value);
+    }
+
+    [Theory]
+    [InlineData("http://localhost")]
+    [InlineData("http://192.168.1.50:8080")]
+    [InlineData("HTTPS://kunbord.example.com/")]
+    public void ThePublicAddress_CanBeAnyWebAddress(string publicUrl)
+    {
+        var settings = Smtp("smtp.example.com");
+        settings[PublicUrl.Setting] = publicUrl;
+        using var app = Build(settings: settings);
+
+        Assert.True(app.Services.GetRequiredService<IOptions<SmtpOptions>>().Value.IsConfigured);
     }
 
     [Theory]
@@ -73,6 +90,7 @@ public class EmailSetupTests
     [InlineData("not an address", "https://kunbord.example.com", null)]
     [InlineData("kunbord@example.com", null, null)]
     [InlineData("kunbord@example.com", "not an address", null)]
+    [InlineData("kunbord@example.com", "localhost:3000", null)]
     [InlineData("kunbord@example.com", "https://kunbord.example.com", "smtp.example.com")]
     public void Resend_NeedsASender_ThePublicAddress_AndNoSmtpServer(string? from, string? publicUrl, string? smtpHost)
     {

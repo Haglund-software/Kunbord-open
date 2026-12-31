@@ -32,8 +32,9 @@ Either way, edit `.env` and fill in:
   until the Owner or an admin turns it on for them in Settings > Users and permissions. Settings > AI has a switch that
   turns AI off for everyone. Accounts from before these settings existed can still use AI
 - **Address** — `PUBLIC_URL`, the address people open Kunbord on (default `http://localhost`). Links in emails
-  point there. Kunbord answers on every address that reaches the machine, such as `http://localhost` and
-  `http://192.168.1.50`. With an `https://` address, signing in needs HTTPS everywhere except on `localhost`.
+  point there, so it must start with `http://` or `https://`. Kunbord answers on every address that reaches the
+  machine, such as `http://localhost` and `http://192.168.1.50`. With an `https://` address, signing in needs HTTPS
+  everywhere except on `localhost`.
   `ALLOWED_ORIGINS` defaults to `PUBLIC_URL` and only needs setting for a frontend that runs on another address than the
   API.
 - **Environment** — leave `ASPNETCORE_ENVIRONMENT` on `Production`. `Development` is for working on Kunbord itself: it

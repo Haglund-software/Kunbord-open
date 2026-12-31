@@ -51,7 +51,8 @@ Not in scope:
   the session: they can ask for the address the same way.
 - **Emails.** An email is not encrypted by Kunbord: your mail provider and anyone with access to the inbox can read it.
   Notification emails, which people turn on themselves, therefore hold only workspace names and the number of unread
-  notifications, not what they are about or who caused them.
+  notifications, not what they are about or who caused them. A workspace name with a web address in it is left out, so
+  that nobody can send you a link that way.
 - **The proxy.** Caddy sends a strict Content-Security-Policy and rate limits each IP address. It only believes a
   forwarded client address from a proxy listed in `TRUSTED_PROXIES`.
 

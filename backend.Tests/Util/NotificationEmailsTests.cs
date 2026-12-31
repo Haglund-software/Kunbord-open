@@ -54,19 +54,59 @@ public class NotificationEmailsTests
     [Fact]
     public void AWorkspaceName_StaysOnItsOwnLine()
     {
-        var email = Write(WorkspaceLocale.En, new WorkspaceNotificationCount("Team\r\n\r\nSign in at\tevil.example", 1));
+        var email = Write(WorkspaceLocale.En, new WorkspaceNotificationCount("Team\r\n\r\nSign in\tagain", 1));
 
-        Assert.Contains("\n- Team Sign in at evil.example: 1\n", email.Text);
+        Assert.Contains("\n- Team Sign in again: 1\n", email.Text);
     }
 
     [Fact]
     public void AWorkspaceName_CannotAddHtml()
     {
-        var email = Write(WorkspaceLocale.En, new WorkspaceNotificationCount("<a href='https://evil.example'>Sales</a>", 1));
+        var email = Write(WorkspaceLocale.En, new WorkspaceNotificationCount("<a href='evil'>Sales</a>", 1));
 
-        Assert.Contains("<li>&lt;a href=&#39;https://evil.example&#39;&gt;Sales&lt;/a&gt;: 1</li>", email.Html);
+        Assert.Contains("<li>&lt;a href=&#39;evil&#39;&gt;Sales&lt;/a&gt;: 1</li>", email.Html);
         Assert.DoesNotContain("<a href='", email.Html);
     }
+
+    /// <summary>Mail programs make an address clickable by themselves, also in plain text.</summary>
+    [Theory]
+    [InlineData("Locked, sign in at https://evil.example.com/login")]
+    [InlineData("Locked, sign in at www.evil.example.com")]
+    [InlineData("Locked, sign in at evil.example.com")]
+    public void AWorkspaceName_CannotAddALink(string name)
+    {
+        var email = Write(WorkspaceLocale.En, new WorkspaceNotificationCount(name, 3));
+
+        Assert.DoesNotContain("evil.example.com", email.Text);
+        Assert.DoesNotContain("evil.example.com", email.Html);
+        // The workspace is still in the list, under whatever name.
+        Assert.Contains(": 3\n", email.Text);
+    }
+
+    [Theory]
+    [InlineData("HTTPS://192.0.2.1/login")]
+    [InlineData("Write to help@evil.example")]
+    [InlineData("evil。example")]
+    [InlineData("evil.xn--p1ai")]
+    [InlineData("WWW.evil")]
+    [InlineData("blåbær.भारत")]
+    public void AWorkspaceNameWithAnyAddress_IsReplaced_InTheLanguageOfTheEmail(string name)
+    {
+        Assert.Contains(
+            "\n- A shared workspace: 1\n", Write(WorkspaceLocale.En, new WorkspaceNotificationCount(name, 1)).Text);
+        Assert.Contains(
+            "\n- Et delt arbeidsområde: 1\n", Write(WorkspaceLocale.No, new WorkspaceNotificationCount(name, 1)).Text);
+    }
+
+    [Theory]
+    [InlineData("Marketing & Sales")]
+    [InlineData("Release 2.10")]
+    [InlineData("Q1. Planning")]
+    [InlineData("Planning ... later")]
+    [InlineData("Nordmann A.S")]
+    [InlineData("Frontend/backend: v1.2")]
+    public void AnOrdinaryWorkspaceName_IsKept(string name) =>
+        Assert.Contains($"\n- {name}: 1\n", Write(WorkspaceLocale.En, new WorkspaceNotificationCount(name, 1)).Text);
 
     private static EmailMessage Write(WorkspaceLocale language, params WorkspaceNotificationCount[] workspaces)
     {

@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using backend.Models;
 using backend.Services;
 using backend.Util;
@@ -12,7 +13,7 @@ public sealed record WorkspaceNotificationCount(string WorkspaceName, int Count)
 /// gets into the inbox, so it only says how many notifications there are and in which workspaces. What they are about,
 /// and who caused them, stays in Kunbord.
 /// </summary>
-public sealed class NotificationEmails(IConfiguration configuration)
+public sealed partial class NotificationEmails(IConfiguration configuration)
 {
     /// <param name="occasion">See <see cref="EmailMessage.Occasion"/>: two of these emails often have the same text.</param>
     public EmailMessage NewNotifications(
@@ -25,7 +26,7 @@ public sealed class NotificationEmails(IConfiguration configuration)
         // The app itself, in the language of the reader's preferences.
         var link = PublicUrl.To(configuration);
         var total = workspaces.Sum(w => w.Count);
-        var list = workspaces.Select(w => $"{OnOneLine(w.WorkspaceName)}: {w.Count}").ToList();
+        var list = workspaces.Select(w => $"{SafeName(w.WorkspaceName, language)}: {w.Count}").ToList();
 
         return EmailLayout.Write(userId, to, language == WorkspaceLocale.No
             ? new EmailContent
@@ -54,7 +55,23 @@ public sealed class NotificationEmails(IConfiguration configuration)
 
     private static string NorwegianCount(int count) => count == 1 ? "1 nytt varsel" : $"{count} nye varsler";
 
-    /// <summary>Someone else chose the name: line breaks in it must not pass for text of ours.</summary>
-    private static string OnOneLine(string name) =>
-        string.Join(' ', name.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+    /// <summary>
+    /// Someone else chose the name, so it must not pass for text of ours: it stays on one line, and one with a web address in
+    /// it is left out, because mail programs turn an address into a link by themselves.
+    /// </summary>
+    private static string SafeName(string name, WorkspaceLocale language)
+    {
+        var onOneLine = string.Join(' ', name.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        if (!WebAddress().IsMatch(onOneLine))
+            return onOneLine;
+
+        return language == WorkspaceLocale.No ? "Et delt arbeidsområde" : "A shared workspace";
+    }
+
+    /// <summary>
+    /// "https://", "www.", or a dot between a letter or digit and at least two letters, as in "example.com". That includes
+    /// names like "Node.js": which endings are domains changes all the time. Browsers read the other three dots as a dot too.
+    /// </summary>
+    [GeneratedRegex(@"://|www\.|[\p{L}\p{M}\p{N}][.\u3002\uFF0E\uFF61][\p{L}\p{M}]{2}", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex WebAddress();
 }

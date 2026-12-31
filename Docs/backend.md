@@ -413,6 +413,7 @@ in Development, where the emails go to the log.
   `FailedEmails` and `RetryEmailAt` in `WorkspaceAccesses` keep track. The wait covers all of the person's workspaces,
   and ends when an email is sent or emails are turned off.
 - The email has the workspace names, the number of notifications and a link to the app. Names of items and people stay
-  out of it: they are encrypted in the database, and an email isn't.
+  out of it: they are encrypted in the database, and an email isn't. A name with a web address in it is replaced by "A
+  shared workspace", because mail programs would make it a link and anyone who shares a workspace chooses its name.
 - The job sends directly instead of through `EmailOutbox`, which drops what it can't send.
 - Only notifications with `Data.WorkspaceId` are emailed, so set it for a new kind.

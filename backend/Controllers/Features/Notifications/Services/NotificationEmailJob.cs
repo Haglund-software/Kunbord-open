@@ -15,8 +15,9 @@ namespace backend.Features;
 /// <para>
 /// <see cref="WorkspaceAccess.LastNotificationEmailAt"/> only moves once an email is sent, so what could not be sent goes
 /// with a later run. That includes an email the server refused: "relay denied" looks like a bad address, but is about the
-/// server's settings. An email that keeps failing is tried less and less often. With nothing unread the time stays, and the
-/// next notification is emailed as soon as it is old enough.
+/// server's settings. An email that keeps failing is tried less and less often, until the person changes their address or
+/// the backend restarts. With nothing unread the time stays, and the next notification is emailed as soon as it is old
+/// enough.
 /// </para>
 /// </summary>
 public sealed class NotificationEmailJob(
@@ -24,6 +25,7 @@ public sealed class NotificationEmailJob(
     ICryptoService crypto,
     NotificationEmails emails,
     IEmailSender sender,
+    NotificationEmailRestart restart,
     ILogger<NotificationEmailJob> logger)
 {
     /// <summary>
@@ -69,6 +71,8 @@ public sealed class NotificationEmailJob(
     public async Task<int> SendDueAsync(CancellationToken ct)
     {
         var running = Stopwatch.StartNew();
+        await EndWaitsAfterRestartAsync(ct);
+
         // Every email of this run covers the notifications up to this moment, and the next one starts after it.
         var until = DateTime.UtcNow - GracePeriod;
         // In random order, so that a run after one that stopped early starts with other people. In a fixed order, a few whose
@@ -129,6 +133,22 @@ public sealed class NotificationEmailJob(
         if (sent > 0)
             logger.LogInformation("Sent {Count} notification email(s)", sent);
         return sent;
+    }
+
+    /// <summary>
+    /// In the first run since the backend started, makes every email that waits for another attempt due: a restart is how a
+    /// wrong setting gets corrected. The failures still count, so an address that is bad goes back to its long wait after
+    /// one more attempt.
+    /// </summary>
+    private async Task EndWaitsAfterRestartAsync(CancellationToken ct)
+    {
+        if (restart.IsHandled)
+            return;
+
+        await context.WorkspaceAccesses
+            .Where(wa => wa.RetryEmailAt != null)
+            .ExecuteUpdateAsync(s => s.SetProperty(wa => wa.RetryEmailAt, (DateTime?)null), ct);
+        restart.IsHandled = true;
     }
 
     /// <summary>
@@ -243,15 +263,22 @@ public sealed class NotificationEmailJob(
                 && wa.LastNotificationEmailAt < until)
             .ExecuteUpdateAsync(s => s.SetProperty(wa => wa.LastNotificationEmailAt, until), CancellationToken.None);
 
-        // In every workspace of theirs, because it is one address, and it works.
-        await context.WorkspaceAccesses
+        // The address works.
+        await ForgetFailuresAsync(context, userId, CancellationToken.None);
+    }
+
+    /// <summary>
+    /// Ends the person's wait for another attempt, and counts the next failure as the first. In every workspace of theirs,
+    /// because the emails all go to one address. Also for when that address changes.
+    /// </summary>
+    public static Task ForgetFailuresAsync(DataContext context, Guid userId, CancellationToken ct) =>
+        context.WorkspaceAccesses
             .Where(wa => wa.UserId == userId && wa.FailedEmails > 0)
             .ExecuteUpdateAsync(
                 s => s
                     .SetProperty(wa => wa.FailedEmails, (short)0)
                     .SetProperty(wa => wa.RetryEmailAt, (DateTime?)null),
-                CancellationToken.None);
-    }
+                ct);
 
     /// <summary>
     /// Counts the failure, and sets when the email may be tried again. Not cancelled with the run either. Leaves a workspace
@@ -284,4 +311,13 @@ public sealed class NotificationEmailJob(
 
     private sealed record DueWorkspace(
         Guid WorkspaceId, string EncryptedName, byte[] DataKey, DateTime? Since, short FailedEmails, int Unread);
+}
+
+/// <summary>
+/// Remembers whether <see cref="NotificationEmailJob"/> has run since the backend started. A singleton, because each run
+/// gets a new job.
+/// </summary>
+public sealed class NotificationEmailRestart
+{
+    public bool IsHandled { get; set; }
 }

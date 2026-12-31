@@ -49,6 +49,7 @@ public static class ServiceSetup
         // Notifications
         services.AddScoped<INotificationService, NotificationService>();
         services.AddSingleton<NotificationEmails>();
+        services.AddSingleton<NotificationEmailRestart>();
         services.AddScoped<NotificationEmailJob>();
 
         // AI suggestions (Neon AI Gateway). The gateway client and its resilience live in HttpClientSetup.

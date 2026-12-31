@@ -508,6 +508,48 @@ public class NotificationEmailJobTests(PostgresIntegrationFixture fixture) : IAs
         Assert.Contains("\n\n- Other: 1\n\n", Assert.Single(_outbox.Sent).Text);
     }
 
+    /// <summary>
+    /// A wrong setting is corrected with a restart, so nobody should wait for up to a day after it. An address that is bad
+    /// gets a single attempt out of that.
+    /// </summary>
+    [Fact]
+    public async Task TheFirstRunAfterARestart_TriesEveryoneAgain_ButABadAddressGoesBackToItsLongWait()
+    {
+        using var working = await NewPersonAsync();
+        var workingWorkspace = await NewWorkspaceAsync(working, "Working", "hourly", clock: Ago(hours: 30));
+        using var bad = await NewPersonAsync();
+        var badWorkspace = await NewWorkspaceAsync(bad, "Bad", "hourly", clock: Ago(hours: 30));
+        await AddNotificationsAsync(working, workingWorkspace, Ago(hours: 1));
+        await AddNotificationsAsync(bad, badWorkspace, Ago(hours: 1));
+        await WithDatabaseAsync(db => db.WorkspaceAccesses
+            .Where(wa => wa.WorkspaceId == workingWorkspace || wa.WorkspaceId == badWorkspace)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(wa => wa.FailedEmails, (short)7)
+                .SetProperty(wa => wa.RetryEmailAt, DateTime.UtcNow.AddHours(23)), Ct));
+        var attempts = 0;
+        _outbox.OnSend = email =>
+        {
+            attempts++;
+            return email.UserId == working.Id
+                ? Task.CompletedTask
+                : Task.FromException(new SmtpCommandException(
+                    SmtpErrorCode.RecipientNotAccepted, SmtpStatusCode.MailboxUnavailable, "No such user"));
+        };
+        Assert.Equal((0, 0), (await RunAsync(), attempts));
+
+        var restart = new NotificationEmailRestart();
+        Assert.Equal((1, 2), (await RunAsync(TimeSpan.FromMinutes(1), restart), attempts));
+
+        Assert.Equal(working.Id, Assert.Single(_outbox.Sent).UserId);
+        Assert.Equal((0, null), await RetryAsync(workingWorkspace));
+        var (failures, retryAt) = await RetryAsync(badWorkspace);
+        Assert.Equal(8, failures);
+        Assert.InRange((retryAt!.Value - DateTime.UtcNow).TotalHours, 23.9, 24);
+
+        // The runs after it wait as usual.
+        Assert.Equal((0, 2), (await RunAsync(TimeSpan.FromMinutes(1), restart), attempts));
+    }
+
     [Fact]
     public async Task TurningEmailsOffWhileOneIsSent_KeepsThemOff()
     {
@@ -525,7 +567,8 @@ public class NotificationEmailJobTests(PostgresIntegrationFixture fixture) : IAs
 
     private Task<int> RunAsync() => RunAsync(stopAfter: TimeSpan.FromMinutes(1));
 
-    private async Task<int> RunAsync(TimeSpan stopAfter)
+    /// <param name="restart">A new one makes it the first run after a restart. By default it is a later one.</param>
+    private async Task<int> RunAsync(TimeSpan stopAfter, NotificationEmailRestart? restart = null)
     {
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
         var services = scope.ServiceProvider;
@@ -534,6 +577,7 @@ public class NotificationEmailJobTests(PostgresIntegrationFixture fixture) : IAs
             services.GetRequiredService<ICryptoService>(),
             services.GetRequiredService<NotificationEmails>(),
             _outbox,
+            restart ?? new NotificationEmailRestart { IsHandled = true },
             services.GetRequiredService<ILogger<NotificationEmailJob>>())
         {
             StopAfter = stopAfter,

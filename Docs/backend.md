@@ -412,7 +412,9 @@ in Development, where the emails go to the log.
 - An email that failed is tried again at the next run, then after an hour, and then after twice as long each time, up to a
   day. When the failure may pass, such as no connection or a full mailbox, it never waits more than an hour.
   `FailedEmails` and `RetryEmailAt` in `WorkspaceAccesses` keep track. The wait covers all of the person's workspaces,
-  and ends when an email is sent or emails are turned off.
+  and ends when an email is sent, the person changes their address or emails are turned off. Restarting the backend ends it
+  for everyone, so a corrected setting works from the next run. An address that is bad then gets one attempt and goes back
+  to its long wait.
 - The email has the workspace names, the number of notifications and a link to the app. Names of items and people stay
   out of it: they are encrypted in the database, and an email isn't. A name with a web address in it is replaced by "A
   shared workspace", because mail programs would make it a link and anyone who shares a workspace chooses its name. So is

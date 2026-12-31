@@ -399,9 +399,9 @@ public class AuthEndpoints(
     }
 
     /// <summary>
-    /// Sets the email, clears the pending change and saves the <paramref name="notice"/> about it, in one Serializable
-    /// transaction. With a token, it must be the change-email token for <paramref name="newEmail"/>, and the email then
-    /// counts as confirmed.
+    /// Sets the email, clears the pending change, saves the <paramref name="notice"/> about it and lets notification emails
+    /// go to the new address without a wait, in one Serializable transaction. With a token, it must be the change-email
+    /// token for <paramref name="newEmail"/>, and the email then counts as confirmed.
     /// </summary>
     /// <returns>
     /// The account as saved, or the error to answer with. Use the returned account from then on, not
@@ -436,6 +436,8 @@ public class AuthEndpoints(
                 return TxOutcome<User>.Fail(IdentityErrors(result, "email_change_failed"));
 
             await SaveNoticeAsync(account, notice);
+            // Notification emails that failed did so at the old address.
+            await NotificationEmailJob.ForgetFailuresAsync(context, account.Id, ct);
             return TxOutcome<User>.Ok(account);
         }, ct);
         if (outcome?.Value is not null)

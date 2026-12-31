@@ -385,6 +385,57 @@ public class AuthEndpointsTests(PostgresIntegrationFixture fixture)
         Assert.DoesNotContain(Emails(fixture.Factory).SentTo(newEmail), e => e.Subject == EmailChanged);
     }
 
+    /// <summary>The failures were at the old address, and the wait after them can be a day.</summary>
+    [Fact]
+    public async Task ChangingTheEmail_EndsThatPersonsWaitForNotificationEmails()
+    {
+        using var client = fixture.Factory.CreateClient();
+        using var someoneElse = fixture.Factory.CreateClient();
+        await RegisterAsync(client, NewEmail());
+        await RegisterAsync(someoneElse, NewEmail());
+        Guid[] own = [await NewWaitingWorkspaceAsync(client, "First"), await NewWaitingWorkspaceAsync(client, "Second")];
+        var other = await NewWaitingWorkspaceAsync(someoneElse, "Other");
+
+        var newEmail = NewEmail();
+        Assert.Equal(HttpStatusCode.OK, (await PostChangeEmailAsync(client, newEmail, Password)).StatusCode);
+        // Until the link is opened, the emails still go to the old address.
+        Assert.Equal([own[0], own[1], other], await WaitingAsync());
+
+        var (userId, code) = LinkParameters(Assert.Single(await Emails(fixture.Factory).WaitForAsync(newEmail, "confirm-email-change")));
+        Assert.Equal(
+            HttpStatusCode.NoContent,
+            (await client.PostAsJsonAsync("/api/auth/confirm-email-change", new { userId, code }, Ct)).StatusCode);
+        Assert.Equal([other], await WaitingAsync());
+
+        async Task<Guid> NewWaitingWorkspaceAsync(HttpClient person, string name)
+        {
+            var created = await person.PostAsJsonAsync(
+                "/api/workspace", new CreateWorkspaceRequest { Name = name, Publicity = WorkspacePublicity.Shared }, Ct);
+            created.EnsureSuccessStatusCode();
+            var workspaceId = (await created.Content.ReadFromJsonAsync<WorkspaceDto>(Ct))!.Id;
+            await using var scope = fixture.Factory.Services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<DataContext>().WorkspaceAccesses
+                .Where(wa => wa.WorkspaceId == workspaceId)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(wa => wa.EmailInterval, EmailNotificationInterval.Hourly)
+                    .SetProperty(wa => wa.LastNotificationEmailAt, DateTime.UtcNow)
+                    .SetProperty(wa => wa.FailedEmails, (short)7)
+                    .SetProperty(wa => wa.RetryEmailAt, DateTime.UtcNow.AddHours(23)), Ct);
+            return workspaceId;
+        }
+
+        async Task<List<Guid>> WaitingAsync()
+        {
+            Guid[] all = [.. own, other];
+            await using var scope = fixture.Factory.Services.CreateAsyncScope();
+            var waiting = await scope.ServiceProvider.GetRequiredService<DataContext>().WorkspaceAccesses
+                .Where(wa => all.Contains(wa.WorkspaceId) && (wa.FailedEmails > 0 || wa.RetryEmailAt != null))
+                .Select(wa => wa.WorkspaceId)
+                .ToListAsync(Ct);
+            return [.. all.Where(waiting.Contains)];
+        }
+    }
+
     [Fact]
     public async Task ChangingTheEmail_RefusesOneWithMoreAroundTheAddress()
     {

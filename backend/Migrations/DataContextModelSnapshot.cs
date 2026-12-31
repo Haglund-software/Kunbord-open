@@ -16,7 +16,7 @@ partial class DataContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261231121717_AddPendingEmails";
+    public override string LastMigrationId => "20261231160138_AddEmailsOnIndex";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -904,6 +904,9 @@ partial class DataContextModelSnapshot : ModelSnapshot
                 b.HasKey("UserId", "WorkspaceId");
 
                 b.HasIndex("WorkspaceId", "UserId");
+
+                b.HasIndex(new[] { "UserId" }, "IX_WorkspaceAccesses_EmailsOn")
+                    .HasFilter("\"EmailInterval\" <> 0");
 
                 b.ToTable("WorkspaceAccesses", t =>
                     {

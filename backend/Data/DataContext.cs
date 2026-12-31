@@ -206,6 +206,11 @@ public class DataContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>, ID
         modelBuilder.Entity<WorkspaceAccess>()
             .HasIndex(wa => new { wa.WorkspaceId, wa.UserId });
 
+        // For NotificationEmailJob, which looks for the few who have emails turned on every 15 minutes.
+        modelBuilder.Entity<WorkspaceAccess>()
+            .HasIndex(wa => wa.UserId, "IX_WorkspaceAccesses_EmailsOn")
+            .HasFilter("\"EmailInterval\" <> 0");
+
         modelBuilder.Entity<WorkspaceAccess>()
             .Property(wa => wa.JoinedAt)
             .HasDefaultValueSql("now()");

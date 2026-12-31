@@ -235,7 +235,7 @@ public class AuthEndpointsTests(PostgresIntegrationFixture fixture)
 
         Assert.Equal(HttpStatusCode.NoContent, (await PostForgotPasswordAsync(client, email, "no")).StatusCode);
         var sent = Assert.Single(await Emails(fixture.Factory).WaitForAsync(email, "reset-password"));
-        Assert.Contains("/no/reset-password?", sent.Link);
+        Assert.EndsWith("&language=no", sent.Link);
         Assert.DoesNotContain(email.Split('@')[0], sent.Link);
         var (userId, code) = LinkParameters(sent);
 

@@ -6,12 +6,13 @@ import {
 	Portal,
 	useBreakpointValue,
 } from "@chakra-ui/react";
-import { useAtomValue } from "jotai";
+import { useAtomValue, useSetAtom } from "jotai";
 import { lazy, Suspense } from "react";
 import type { SettingsTabId } from "@/components/settings/settingsTabIds";
 import { SimpleLoader } from "@/components/ui/common/SimpleLoader";
 import { translations } from "@/i18n/translations";
 import { LocaleAtom } from "@/utils/jotai/Locale";
+import { leavePageAtom } from "@/utils/jotai/UnsavedChanges";
 import { WorkspaceCombobox } from "../ui/workspace/WorkspaceCombobox";
 
 const SettingsTab = lazy(() =>
@@ -27,9 +28,10 @@ interface SettingsMenuOverlayDialogProps {
 }
 
 const dialog = createOverlay<SettingsMenuOverlayDialogProps>((props) => {
-	const { initialTab, ...overlayProps } = props;
+	const { initialTab, onOpenChange, ...overlayProps } = props;
 	const locale = useAtomValue(LocaleAtom);
 	const t = translations[locale].common.nav;
+	const leavePage = useSetAtom(leavePageAtom);
 	const isMobileViewport =
 		useBreakpointValue({ base: true, md: false }) ?? false;
 	return (
@@ -37,6 +39,7 @@ const dialog = createOverlay<SettingsMenuOverlayDialogProps>((props) => {
 			unmountOnExit={true}
 			id={dialogId}
 			{...overlayProps}
+			onOpenChange={(details) => leavePage(() => onOpenChange?.(details))}
 			role="dialog"
 			lazyMount={true}
 			size={{ mdDown: "full", md: "cover" }}

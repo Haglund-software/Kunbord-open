@@ -11,6 +11,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { useAtom, useAtomValue } from "jotai";
 import { Check, ChevronDown } from "lucide-react";
+import { WorkspaceIconTile } from "@/components/ui/workspace/WorkspaceIconTile";
 import { WorkspaceStatusBadges } from "@/components/ui/workspace/WorkspaceStatusBadges";
 import { translations } from "@/i18n/translations";
 import { useAuth } from "@/lib/auth/session";
@@ -34,6 +35,7 @@ function WorkspaceMenuItem({
 			<Box w="3.5" flexShrink={0} display="flex" alignItems="center" pt="0.5">
 				{isCurrent && <Check size={13} />}
 			</Box>
+			<WorkspaceIconTile workspace={workspace} size="xs" />
 			<Text
 				fontSize="sm"
 				flex="1"
@@ -121,6 +123,7 @@ export function WorkspaceCombobox({ isMobile }: { isMobile: boolean }) {
 				maxW={isMobile ? "full" : "48"}
 				w={isMobile ? "auto" : "full"}
 			>
+				<WorkspaceIconTile workspace={effective} size="xs" />
 				<Text
 					fontSize={isMobile ? "xs" : "small"}
 					fontWeight="600"
@@ -180,6 +183,7 @@ export function WorkspaceCombobox({ isMobile }: { isMobile: boolean }) {
 								}}
 								css={{ WebkitTapHighlightColor: "transparent" }}
 							>
+								<WorkspaceIconTile workspace={effective} size="xs" />
 								<Text
 									alignSelf="center"
 									truncate

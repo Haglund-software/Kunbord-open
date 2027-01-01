@@ -55,6 +55,7 @@ import { Tooltip } from "@/components/ui/common/tooltip";
 import { CustomColorSwatch } from "@/components/ui/settings/CustomColorSwatch";
 import { STATIC_BOARD_COLORS } from "@/data/staticColors";
 import { translations } from "@/i18n/translations";
+import { colorLabel } from "@/lib/colorLabel";
 import type { BoardSummary } from "@/lib/types/board";
 import type { Item } from "@/lib/types/item";
 import {
@@ -269,7 +270,7 @@ function NewBoardDialog() {
 								<Text fontSize="sm" color="fg.muted" mb="3">
 									{t.createDialog.colorHint}
 								</Text>
-								<SimpleGrid gap={2} columns={3}>
+								<SimpleGrid gap={2} columns={{ base: 2, sm: 3 }}>
 									{boardColors.length === 0 ? (
 										<Text fontSize="sm" color="fg.muted" px={1}>
 											{t.createDialog.noColors}
@@ -490,7 +491,7 @@ function EditBoardDialog({
 								<Text fontSize="sm" fontWeight="medium" mb="3">
 									{t.editDialog.colorLabel}
 								</Text>
-								<SimpleGrid gap={2} columns={3}>
+								<SimpleGrid gap={2} columns={{ base: 2, sm: 3 }}>
 									{boardColors.length === 0 ? (
 										<Text fontSize="sm" color="fg.muted" px={1}>
 											{t.editDialog.noColors}
@@ -1011,7 +1012,7 @@ function BoardActions({
 									<ColorSwatch
 										value={board.boardColor.hexCode}
 										// The search looks for this name too.
-										title={board.boardColor.name}
+										title={colorLabel(board.boardColor.name, locale)}
 										boxSize="4"
 										me="2"
 										rounded="sm"

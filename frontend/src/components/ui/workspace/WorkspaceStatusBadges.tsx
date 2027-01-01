@@ -18,14 +18,16 @@ type BadgeSize = "xs" | "sm";
 function WorkspacePlanPublicityBadge({
 	workspace,
 	size = "xs",
+	showLabel,
 	...rest
 }: {
 	workspace: Workspace;
 	size?: BadgeSize;
+	showLabel: boolean;
 } & Omit<BadgeProps, "size">) {
 	const locale = useAtomValue(LocaleAtom);
 	const publicityMeta = getWorkspacePublicityMeta(workspace.publicity);
-	const isPrivate = !isSharedWorkspace(workspace.publicity);
+	const hasLabel = showLabel || !isSharedWorkspace(workspace.publicity);
 	const publicityLabel =
 		translations[locale].publicity.badge[publicityMeta.labelKey];
 	const PublicityIcon = publicityMeta.Icon;
@@ -45,9 +47,9 @@ function WorkspacePlanPublicityBadge({
 			<Icon mx="-0.5" size="sm" color="inherit">
 				<PublicityIcon />
 			</Icon>
-			{isPrivate && (
+			{hasLabel && (
 				<Text ml="1" fontSize="xs" whiteSpace="nowrap">
-					{translations[locale].publicity.badge.private}
+					{publicityLabel}
 				</Text>
 			)}
 		</Badge>
@@ -62,17 +64,24 @@ export function WorkspaceStatusBadges({
 	workspace,
 	size = "xs",
 	liveStatus = false,
+	showLabel = false,
 }: {
 	workspace: Workspace;
 	size?: BadgeSize;
 	/** Mobile: swap the shared badge for the live presence / connection icon. */
 	liveStatus?: boolean;
+	/** Where there is room: "Shared" in words too, not only its icon. */
+	showLabel?: boolean;
 }) {
 	const { permission, isShared, isAccessPending } =
 		useWorkspaceUserAccess(workspace);
 
 	const publicity = (
-		<WorkspacePlanPublicityBadge workspace={workspace} size={size} />
+		<WorkspacePlanPublicityBadge
+			workspace={workspace}
+			size={size}
+			showLabel={showLabel}
+		/>
 	);
 	const lead = liveStatus ? (
 		<WorkspaceLiveStatusIcon workspace={workspace} fallback={publicity} />

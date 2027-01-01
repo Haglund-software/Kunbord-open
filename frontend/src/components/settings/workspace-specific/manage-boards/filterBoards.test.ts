@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { Locale } from "@/i18n/translations";
 import type { BoardSummary } from "@/lib/types/board";
 import { filterBoards } from "./filterBoards";
 
@@ -22,14 +23,15 @@ const boards = [
 	board("Later"),
 ];
 
-const found = (query: string) =>
-	filterBoards(boards, query, "no").map((b) => b.name);
+const found = (query: string, locale: Locale = "no") =>
+	filterBoards(boards, query, locale).map((b) => b.name);
 
 describe("filterBoards", () => {
 	it("finds boards by name, description and colour", () => {
 		expect(found("review")).toEqual(["Review"]);
 		expect(found("pick up")).toEqual(["To do"]);
-		expect(found("purple")).toEqual(["Review"]);
+		expect(found("lilla")).toEqual(["Review"]);
+		expect(found("purple", "en")).toEqual(["Review"]);
 	});
 
 	it("ignores case and the spaces around the query", () => {

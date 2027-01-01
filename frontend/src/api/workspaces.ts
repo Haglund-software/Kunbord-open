@@ -1,4 +1,9 @@
-import type { Workspace, WorkspacePublicity } from "@/lib/types/workspace";
+import type {
+	Workspace,
+	WorkspaceAppearance,
+	WorkspaceItemCount,
+	WorkspacePublicity,
+} from "@/lib/types/workspace";
 import type {
 	EmailInterval,
 	WorkspaceAccess,
@@ -10,8 +15,22 @@ import { api, ignoringNotFound } from "./client";
 export const getUserWorkspaces = () =>
 	api.get("api/workspace").json<Array<Workspace>>();
 
-export const createWorkspace = (name: string) =>
-	api.post("api/workspace", { json: { name } }).json<Workspace>();
+/** How many items are on the boards of each of the signed-in user's workspaces. */
+export const getWorkspaceItemCounts = () =>
+	api.get("api/workspace/item-counts").json<Array<WorkspaceItemCount>>();
+
+export const createWorkspace = (
+	workspace: { name: string } & WorkspaceAppearance,
+) => api.post("api/workspace", { json: workspace }).json<Workspace>();
+
+/** Replaces both the icon and the colour. */
+export const setWorkspaceAppearance = (
+	id: string,
+	{ icon, colorId }: WorkspaceAppearance,
+) =>
+	api
+		.put(`api/workspace/${id}/appearance`, { json: { icon, colorId } })
+		.json<Workspace>();
 
 export const renameWorkspace = (id: string, name: string) => {
 	const trimmed = name.trim();

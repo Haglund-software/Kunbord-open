@@ -84,21 +84,8 @@ describe("the settings pages, with item counts off on the boards", () => {
 				access: "owner",
 			},
 		]);
-		queryClient.setQueryData(queryKeys.boardSummaries(WORKSPACE), [
-			{
-				id: "a",
-				name: "A",
-				previousBoard: null,
-				boardColor: null,
-				itemCount: 40,
-			},
-			{
-				id: "b",
-				name: "B",
-				previousBoard: "a",
-				boardColor: null,
-				itemCount: 2,
-			},
+		queryClient.setQueryData(queryKeys.workspaceItemCounts, [
+			{ workspaceId: WORKSPACE, itemCount: 42 },
 		]);
 		renderPage(<WorkspaceSettingsTab />);
 		expect(screen.getByText("42")).toBeTruthy();

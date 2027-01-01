@@ -8,7 +8,7 @@ import {
 	Tabs,
 	Text,
 } from "@chakra-ui/react";
-import { useAtomValue } from "jotai";
+import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
@@ -28,11 +28,14 @@ import {
 	WORKSPACE_SETTINGS_NAV,
 } from "@/components/settings/settingsNavConfig";
 import type { SettingsTabId } from "@/components/settings/settingsTabIds";
+import { UnsavedChangesDialog } from "@/components/settings/UnsavedChangesDialog";
 import { SimpleLoader } from "@/components/ui/common/SimpleLoader";
 import type { ISettingsLayout } from "@/i18n/ITranslations";
 import { translations } from "@/i18n/translations";
 import { useAuth } from "@/lib/auth/session";
 import { LocaleAtom } from "@/utils/jotai/Locale";
+import { OpenWorkspacePageAtom } from "@/utils/jotai/OpenWorkspacePage";
+import { leavePageAtom } from "@/utils/jotai/UnsavedChanges";
 
 function NavLabel({ children }: { children: string }) {
 	return (
@@ -161,24 +164,37 @@ export function SettingTabs({ initialTab }: { initialTab?: SettingsTabId }) {
 	const [showPage, setShowPage] = useState(initialTab != null);
 	const topRef = useRef<HTMLDivElement>(null);
 	const Content = TAB_CONTENT[value];
+	const [openWorkspacePage, setOpenWorkspacePage] = useAtom(
+		OpenWorkspacePageAtom,
+	);
+	const leavePage = useSetAtom(leavePageAtom);
 
 	const toggleMobilePage = (open: boolean) => {
 		setShowPage(open);
 		topRef.current?.scrollIntoView({ block: "start" });
 	};
 
+	const openSection = () =>
+		leavePage(() => {
+			// Clicking Workspaces in the menu leads back to all of them.
+			setOpenWorkspacePage(null);
+			toggleMobilePage(true);
+		});
+
 	useEffect(() => {
 		const handler = (event: Event) => {
 			const tab = (event as CustomEvent<{ tab: SettingsTabId }>).detail.tab;
 			if (!isValidSettingsTabId(tab)) return;
-			setValue(tab);
-			setShowPage(true);
-			// The link may be far down a long page, and the new page would open at the same scroll position.
-			topRef.current?.scrollIntoView({ block: "start" });
+			leavePage(() => {
+				setValue(tab);
+				setShowPage(true);
+				// The link may be far down a long page, and the new page would open at the same scroll position.
+				topRef.current?.scrollIntoView({ block: "start" });
+			});
 		};
 		window.addEventListener(SETTINGS_TAB_NAV_EVENT, handler);
 		return () => window.removeEventListener(SETTINGS_TAB_NAV_EVENT, handler);
-	}, []);
+	}, [leavePage]);
 
 	if (!isLoaded) {
 		return <SimpleLoader text={tWorkspace.loading} />;
@@ -196,9 +212,12 @@ export function SettingTabs({ initialTab }: { initialTab?: SettingsTabId }) {
 			orientation="vertical"
 			value={value}
 			onValueChange={(e) => {
-				if (!e.value || !isValidSettingsTabId(e.value)) return;
-				setValue(e.value);
-				persistSettingsTab(e.value);
+				const tab = e.value;
+				if (!tab || !isValidSettingsTabId(tab)) return;
+				leavePage(() => {
+					setValue(tab);
+					persistSettingsTab(tab);
+				});
 			}}
 		>
 			<Flex
@@ -227,14 +246,14 @@ export function SettingTabs({ initialTab }: { initialTab?: SettingsTabId }) {
 							<SettingsNavItems
 								items={GLOBAL_SETTINGS_NAV}
 								t={t}
-								onOpen={() => toggleMobilePage(true)}
+								onOpen={openSection}
 							/>
 						</SettingsNavCard>
 						<SettingsNavCard title={t.workspaceSpecific}>
 							<SettingsNavItems
 								items={WORKSPACE_SETTINGS_NAV}
 								t={t}
-								onOpen={() => toggleMobilePage(true)}
+								onOpen={openSection}
 							/>
 						</SettingsNavCard>
 					</Tabs.List>
@@ -246,22 +265,26 @@ export function SettingTabs({ initialTab }: { initialTab?: SettingsTabId }) {
 					minW={0}
 					display={{ base: showPage ? "block" : "none", md: "block" }}
 				>
-					<Button
-						hideFrom="md"
-						variant="ghost"
-						size="sm"
-						ms="-2"
-						mb="2"
-						onClick={() => toggleMobilePage(false)}
-					>
-						<ChevronLeft />
-						{t.allSettings}
-					</Button>
+					{/* A workspace's page has its own way back, to all the workspaces. */}
+					{openWorkspacePage === null ? (
+						<Button
+							hideFrom="md"
+							variant="ghost"
+							size="sm"
+							ms="-2"
+							mb="2"
+							onClick={() => toggleMobilePage(false)}
+						>
+							<ChevronLeft />
+							{t.allSettings}
+						</Button>
+					) : null}
 					<Tabs.Content mx="0" px="0" value={value}>
 						<Content />
 					</Tabs.Content>
 				</Box>
 			</Flex>
+			<UnsavedChangesDialog />
 		</Tabs.Root>
 	);
 }

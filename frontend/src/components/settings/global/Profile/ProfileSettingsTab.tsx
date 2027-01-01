@@ -174,7 +174,7 @@ function ProfileForm({ userInfo }: { userInfo: UserInfo | undefined }) {
 						<ProfileFieldLabel icon={<Palette />}>
 							{t.colorLabel}
 						</ProfileFieldLabel>
-						<SimpleGrid gap={2} columns={3}>
+						<SimpleGrid gap={2} columns={{ base: 2, sm: 3 }}>
 							{boardColors.map((color) => (
 								<CustomColorSwatch
 									isActive={color.id === selectedColor}

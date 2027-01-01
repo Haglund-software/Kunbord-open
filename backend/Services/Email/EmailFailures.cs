@@ -23,13 +23,15 @@ public enum EmailFailure
 public static class EmailFailures
 {
     /// <summary>
-    /// From SMTP, a 4xx answer is temporary, also to the login. From an HTTP API, 429, 5xx, and 409 while an earlier attempt with the same
-    /// idempotency key is still running are.
+    /// From SMTP, a 4xx answer is temporary, also to the login, and so is a connection that breaks during the TLS handshake.
+    /// From an HTTP API, 429, 5xx, and 409 while an earlier attempt with the same idempotency key is still running are.
     /// </summary>
     public static EmailFailure Of(Exception exception) => exception switch
     {
         SmtpCommandException command when (int)command.StatusCode < 500 => EmailFailure.Temporary,
         AuthenticationException { InnerException: SmtpCommandException answer } => Of(answer),
+        // Wraps whatever went wrong in the handshake: a broken connection may pass, an untrusted certificate doesn't.
+        SslHandshakeException { InnerException: Exception inner } => Of(inner),
         // No status: the request never got an answer.
         HttpRequestException http when (int?)http.StatusCode is null or 409 or 429 or >= 500 => EmailFailure.Temporary,
         SmtpProtocolException or IOException or SocketException or TimeoutException or OperationCanceledException =>

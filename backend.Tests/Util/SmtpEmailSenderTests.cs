@@ -84,6 +84,29 @@ public class SmtpEmailSenderTests
         }
     }
 
+    /// <summary>A mail server that restarts or has too much to do hangs up halfway, and takes the email a moment later.</summary>
+    [Fact]
+    public async Task AConnectionThatBreaksDuringTheTlsHandshake_IsWorthAnotherAttempt()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var listener = Listen();
+        var server = HangUpAsync();
+
+        var failure = await Record.ExceptionAsync(
+            () => Sender(listener, security: SmtpSecurity.SslOnConnect).SendAsync(Email, ct));
+
+        await server;
+        Assert.NotNull(failure);
+        Assert.Equal(EmailFailure.Temporary, EmailFailures.Of(failure));
+
+        async Task HangUpAsync()
+        {
+            using var client = await listener.AcceptTcpClientAsync(ct);
+            // Once something arrives, the client has started the handshake.
+            Assert.NotEqual(0, await client.GetStream().ReadAsync(new byte[1024], ct));
+        }
+    }
+
     [Fact]
     public async Task ABatch_ConnectsAndSignsInOnce()
     {
@@ -165,12 +188,15 @@ public class SmtpEmailSenderTests
         return listener;
     }
 
-    private static SmtpEmailSender Sender(TcpListener listener, string? username = null) => new(Options.Create(new SmtpOptions
+    private static SmtpEmailSender Sender(
+        TcpListener listener,
+        string? username = null,
+        SmtpSecurity security = SmtpSecurity.None) => new(Options.Create(new SmtpOptions
     {
         Host = IPAddress.Loopback.ToString(),
         Port = ((IPEndPoint)listener.LocalEndpoint).Port,
         From = "Kunbord <kunbord@example.com>",
-        Security = SmtpSecurity.None,
+        Security = security,
         Username = username,
         Password = "password",
     }));

@@ -3,6 +3,7 @@ using System.Net.Sockets;
 using backend.Services;
 using backend.Tests.Integration.Fixtures;
 using MailKit.Net.Smtp;
+using MailKit.Security;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -76,6 +77,9 @@ public class EmailDeliveryTests
         { new IOException(), EmailFailure.Temporary },
         { new SocketException(), EmailFailure.Temporary },
         { new TimeoutException(), EmailFailure.Temporary },
+        { new SslHandshakeException("Connection broke", new IOException()), EmailFailure.Temporary },
+        { new SslHandshakeException("Out of time", new TaskCanceledException()), EmailFailure.Temporary },
+        { new SslHandshakeException("Untrusted certificate", new System.Security.Authentication.AuthenticationException()), EmailFailure.Permanent },
         { new InvalidOperationException("No encryption offered"), EmailFailure.Permanent },
         { new FormatException(), EmailFailure.Permanent },
         { new HttpRequestException("No connection"), EmailFailure.Temporary },

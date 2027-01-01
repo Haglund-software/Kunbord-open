@@ -174,7 +174,6 @@ export const en: ITranslations = {
 			allSettings: "All settings",
 			groupAccount:
 				"Profile, account, AI usage, workspaces, preferences, and users",
-			groupBoards: "Boards, layout, and categories",
 			groupCollaboration: "Collaboration",
 			profile: "Profile",
 			account: "Account",

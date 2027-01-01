@@ -24,9 +24,6 @@ import { makeWorkspace } from "@/test/fixtures/workspace";
 vi.mock("@/lib/auth/session", () => ({
 	useAuth: () => ({ isLoaded: true, isSignedIn: true, userId: "user-1" }),
 }));
-vi.mock("@/components/ui/workspace/WorkspaceCombobox", () => ({
-	WorkspaceCombobox: () => null,
-}));
 
 const t = en.settings.workspace.manager;
 const unsaved = en.settings.unsavedChanges;
@@ -89,6 +86,9 @@ const closeMenu = () =>
 
 it("closes at once when everything is saved", async () => {
 	await openGardenPage();
+	expect(
+		screen.getByRole("dialog", { name: en.common.nav.settings }),
+	).toBeTruthy();
 	await closeMenu();
 	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 	expect(screen.queryByText(unsaved.title)).toBeNull();

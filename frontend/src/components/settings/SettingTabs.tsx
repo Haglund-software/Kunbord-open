@@ -3,6 +3,7 @@ import {
 	Button,
 	Card,
 	Flex,
+	Heading,
 	Icon,
 	Separator,
 	Tabs,
@@ -13,6 +14,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { AppVersion } from "@/components/settings/AppVersion";
+import { SettingsWorkspaceSelector } from "@/components/settings/SettingsWorkspaceSelector";
 import type {
 	NavItem,
 	SettingsTab,
@@ -21,6 +23,7 @@ import {
 	GLOBAL_SETTINGS_NAV,
 	getInitialSettingsTab,
 	isValidSettingsTabId,
+	isWorkspaceSpecificTab,
 	persistSettingsTab,
 	SETTINGS_TAB_NAV_EVENT,
 	SETTINGS_TABS,
@@ -60,7 +63,8 @@ function GroupLabel({
 }) {
 	return (
 		<Box w="full" pt={showSeparator ? "3" : "1"} pb="1">
-			{showSeparator && <Separator mb="2" />}
+			{/* A list of tabs holds nothing but tabs, so the line is only for the eye. */}
+			{showSeparator && <Separator mb="2" role="presentation" />}
 			<Text
 				fontSize="xs"
 				fontWeight="medium"
@@ -106,9 +110,12 @@ function SettingsNavItems({
 
 function SettingsNavCard({
 	title,
+	beforeTabs,
 	children,
 }: {
 	title: string;
+	/** Goes above the list of tabs, not in it. */
+	beforeTabs?: ReactNode;
 	children: ReactNode;
 }) {
 	return (
@@ -116,8 +123,86 @@ function SettingsNavCard({
 			<Card.Header px="3" py="2">
 				<NavLabel>{title}</NavLabel>
 			</Card.Header>
-			<Card.Body p="0">{children}</Card.Body>
+			<Card.Body p="0">
+				{beforeTabs}
+				<Flex
+					role="tablist"
+					aria-label={title}
+					aria-orientation="vertical"
+					direction="column"
+				>
+					{children}
+				</Flex>
+			</Card.Body>
 		</Card.Root>
+	);
+}
+
+function SettingsTitle() {
+	const locale = useAtomValue(LocaleAtom);
+	return (
+		<Heading as="h2" textStyle="lg" fontWeight="semibold">
+			{translations[locale].common.nav.settings}
+		</Heading>
+	);
+}
+
+/**
+ * The bar at the top on phones, where the menu and the page are never shown together: the way back to the menu, and
+ * which workspace the page is for. The dialog's close button sits at its end.
+ */
+function PhoneBar({
+	onBack,
+	showWorkspace,
+}: {
+	/** Left out where the bar has nothing to go back to. */
+	onBack?: () => void;
+	showWorkspace: boolean;
+}) {
+	const locale = useAtomValue(LocaleAtom);
+	return (
+		<Flex
+			hideFrom="md"
+			flexShrink={0}
+			align="center"
+			gap="2"
+			minH="52px"
+			ps="4"
+			pe="14"
+			borderBottomWidth="1px"
+		>
+			{onBack ? (
+				<Button
+					variant="ghost"
+					size="sm"
+					ms="-2"
+					px="2"
+					gap="1"
+					flexShrink={0}
+					onClick={onBack}
+				>
+					<ChevronLeft />
+					<Text
+						as="span"
+						// The smallest phones have room for this or for the workspace's name.
+						css={
+							showWorkspace
+								? { "@media (max-width: 359px)": { srOnly: true } }
+								: undefined
+						}
+					>
+						{translations[locale].settings.layout.allSettings}
+					</Text>
+				</Button>
+			) : (
+				<SettingsTitle />
+			)}
+			{showWorkspace ? (
+				<Box ms="auto" minW={0}>
+					<SettingsWorkspaceSelector compact />
+				</Box>
+			) : null}
+		</Flex>
 	);
 }
 
@@ -162,16 +247,22 @@ export function SettingTabs({ initialTab }: { initialTab?: SettingsTabId }) {
 	// fold, so tapping a section seemed to do nothing. Opened at a given tab (a link from elsewhere), they
 	// go straight to it. Wider screens always show both.
 	const [showPage, setShowPage] = useState(initialTab != null);
-	const topRef = useRef<HTMLDivElement>(null);
+	const pageRef = useRef<HTMLDivElement>(null);
 	const Content = TAB_CONTENT[value];
 	const [openWorkspacePage, setOpenWorkspacePage] = useAtom(
 		OpenWorkspacePageAtom,
 	);
 	const leavePage = useSetAtom(leavePageAtom);
 
+	// Every page is shown in the same scrolling box, so the next one would open where this one was scrolled to.
+	const scrollPageToTop = () => {
+		if (pageRef.current) pageRef.current.scrollTop = 0;
+	};
+
 	const toggleMobilePage = (open: boolean) => {
+		// Before it is hidden: a hidden box can't be scrolled.
+		scrollPageToTop();
 		setShowPage(open);
-		topRef.current?.scrollIntoView({ block: "start" });
 	};
 
 	const openSection = () =>
@@ -188,8 +279,7 @@ export function SettingTabs({ initialTab }: { initialTab?: SettingsTabId }) {
 			leavePage(() => {
 				setValue(tab);
 				setShowPage(true);
-				// The link may be far down a long page, and the new page would open at the same scroll position.
-				topRef.current?.scrollIntoView({ block: "start" });
+				if (pageRef.current) pageRef.current.scrollTop = 0;
 			});
 		};
 		window.addEventListener(SETTINGS_TAB_NAV_EVENT, handler);
@@ -197,7 +287,7 @@ export function SettingTabs({ initialTab }: { initialTab?: SettingsTabId }) {
 	}, [leavePage]);
 
 	if (!isLoaded) {
-		return <SimpleLoader text={tWorkspace.loading} />;
+		return <SimpleLoader text={tWorkspace.loading} flex="1" />;
 	}
 
 	if (!isSignedIn) {
@@ -217,73 +307,96 @@ export function SettingTabs({ initialTab }: { initialTab?: SettingsTabId }) {
 				leavePage(() => {
 					setValue(tab);
 					persistSettingsTab(tab);
+					scrollPageToTop();
 				});
 			}}
+			flex="1"
+			minW={0}
+			minH={0}
+			flexDirection={{ base: "column", md: "row" }}
 		>
-			<Flex
-				ref={topRef}
-				direction={{ base: "column", md: "row" }}
-				gap="4"
-				align="stretch"
-				w="full"
-				scrollMarginTop="4"
-			>
-				<Flex
-					display={{ base: showPage ? "none" : "flex", md: "flex" }}
-					direction="column"
-					gap="3"
-					w={{ md: "240px" }}
-					flexShrink={0}
-				>
-					<Tabs.List
-						display="flex"
-						flexDirection="column"
-						gap="3"
-						alignItems="stretch"
-						bg="transparent"
-					>
-						<SettingsNavCard title={t.global}>
-							<SettingsNavItems
-								items={GLOBAL_SETTINGS_NAV}
-								t={t}
-								onOpen={openSection}
-							/>
-						</SettingsNavCard>
-						<SettingsNavCard title={t.workspaceSpecific}>
-							<SettingsNavItems
-								items={WORKSPACE_SETTINGS_NAV}
-								t={t}
-								onOpen={openSection}
-							/>
-						</SettingsNavCard>
-					</Tabs.List>
-					<AppVersion />
-				</Flex>
+			<PhoneBar
+				// A workspace's page has its own way back, to all the workspaces.
+				onBack={
+					showPage && openWorkspacePage === null
+						? () => toggleMobilePage(false)
+						: undefined
+				}
+				showWorkspace={showPage && isWorkspaceSpecificTab(value)}
+			/>
 
-				<Box
-					flex="1"
-					minW={0}
-					display={{ base: showPage ? "block" : "none", md: "block" }}
-				>
-					{/* A workspace's page has its own way back, to all the workspaces. */}
-					{openWorkspacePage === null ? (
-						<Button
-							hideFrom="md"
-							variant="ghost"
-							size="sm"
-							ms="-2"
-							mb="2"
-							onClick={() => toggleMobilePage(false)}
-						>
-							<ChevronLeft />
-							{t.allSettings}
-						</Button>
-					) : null}
-					<Tabs.Content mx="0" px="0" value={value}>
-						<Content />
-					</Tabs.Content>
+			{/* The menu and the page scroll on their own, so the workspace stays in view while the page is scrolled. */}
+			<Flex
+				display={{ base: showPage ? "none" : "flex", md: "flex" }}
+				direction="column"
+				gap="3"
+				flex={{ base: "1", md: "none" }}
+				minH={0}
+				w={{ md: "272px" }}
+				overflowY="auto"
+				scrollbarWidth="thin"
+				ps={{ base: "4", md: "5" }}
+				pe={{ base: "4", md: "3" }}
+				py="4"
+			>
+				<Box hideBelow="md" px="1">
+					<SettingsTitle />
 				</Box>
+				{/* Handles the arrow keys across both cards. Each card names its own list of tabs, because the workspace
+				selector between them isn't a tab. */}
+				<Tabs.List
+					role="presentation"
+					flexShrink={0}
+					display="flex"
+					flexDirection="column"
+					gap="3"
+					alignItems="stretch"
+					bg="transparent"
+				>
+					<SettingsNavCard title={t.global}>
+						<SettingsNavItems
+							items={GLOBAL_SETTINGS_NAV}
+							t={t}
+							onOpen={openSection}
+						/>
+					</SettingsNavCard>
+					<SettingsNavCard
+						title={t.workspaceSpecific}
+						beforeTabs={
+							// Keys pressed here are for the selector, not for the tabs around it.
+							<Box px="2" pb="2" onKeyDown={(e) => e.stopPropagation()}>
+								<SettingsWorkspaceSelector />
+							</Box>
+						}
+					>
+						<SettingsNavItems
+							items={WORKSPACE_SETTINGS_NAV}
+							t={t}
+							onOpen={openSection}
+						/>
+					</SettingsNavCard>
+				</Tabs.List>
+				<AppVersion />
 			</Flex>
+
+			<Box
+				ref={pageRef}
+				display={{ base: showPage ? "block" : "none", md: "block" }}
+				flex="1"
+				minW={0}
+				minH={0}
+				overflowY="auto"
+				scrollbarWidth="thin"
+				ps="4"
+				// Wider screens have no bar, so this keeps the page clear of the dialog's close button.
+				pe={{ base: "4", md: "14" }}
+				pt="4"
+				pb="6"
+			>
+				<Tabs.Content h="auto" mx="0" px="0" value={value}>
+					<Content />
+				</Tabs.Content>
+			</Box>
 			<UnsavedChangesDialog />
 		</Tabs.Root>
 	);

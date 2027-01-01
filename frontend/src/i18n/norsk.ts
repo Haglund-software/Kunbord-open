@@ -171,11 +171,10 @@ export const no: ITranslations = {
 		layout: {
 			users: "Brukere og tilganger",
 			global: "Global",
-			workspaceSpecific: "Arbeidsområdespesifikt",
+			workspaceSpecific: "Arbeidsområde",
 			allSettings: "Alle innstillinger",
 			groupAccount:
 				"Profil, konto, KI-bruk, arbeidsområder, preferanser og brukere",
-			groupBoards: "Tavler, oppsett og kategorier",
 			groupCollaboration: "Samarbeid",
 			profile: "Profil",
 			account: "Konto",

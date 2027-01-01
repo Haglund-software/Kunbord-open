@@ -250,7 +250,6 @@ export interface ISettingsLayout {
 	/** On phones, back from a settings page to the list of them. */
 	allSettings: string;
 	groupAccount: string;
-	groupBoards: string;
 	groupCollaboration: string;
 	profile: string;
 	/** Sign-in email and password. */

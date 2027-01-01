@@ -100,8 +100,11 @@ function renderTab(workspaces: Array<Workspace> = [CLUB, GARDEN, LAUNCH]) {
 }
 
 const button = (name: string) => screen.getByRole("button", { name });
+/** Not any text with the name: the menu shows the selected workspace too. */
 const card = (name: string) => {
-	const article = screen.getByText(name).closest("article");
+	const article = screen
+		.getByText(name, { selector: "article *" })
+		.closest("article");
 	if (!article) throw new Error(`No card for ${name}`);
 	return article;
 };
@@ -218,7 +221,7 @@ describe("a workspace's page", () => {
 		expect(document.activeElement).toBe(
 			screen.getByRole("heading", { name: "Garden" }),
 		);
-		expect(screen.queryByText("Coffee club")).toBeNull();
+		expect(screen.queryByRole("article")).toBeNull();
 
 		fireEvent.click(button(t.backToGrid));
 		expect(document.activeElement).toBe(button(t.editCardLabel("Garden")));
@@ -247,7 +250,7 @@ describe("a workspace's page", () => {
 		act(() => {
 			queryClient.setQueryData(queryKeys.userWorkspaces, [CLUB, LAUNCH]);
 		});
-		expect(await screen.findByText("Coffee club")).toBeTruthy();
+		await waitFor(() => expect(card("Coffee club")).toBeTruthy());
 		expect(screen.getByText(layout.allSettings)).toBeTruthy();
 	});
 
@@ -412,7 +415,7 @@ describe("unsaved changes on a workspace's page", () => {
 		typeName("Park");
 		typeName("Garden ");
 		fireEvent.click(button(t.backToGrid));
-		expect(await screen.findByText("Coffee club")).toBeTruthy();
+		await waitFor(() => expect(card("Coffee club")).toBeTruthy());
 		expect(question()).toBeNull();
 	});
 

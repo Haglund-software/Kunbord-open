@@ -9,6 +9,7 @@ import {
 
 const SIZES = {
 	xs: { boxSize: "5", fontSize: "xs", icon: 14, rounded: "sm" },
+	sm: { boxSize: "7", fontSize: "sm", icon: 18, rounded: "md" },
 	md: { boxSize: "9", fontSize: "md", icon: 22, rounded: "md" },
 	lg: { boxSize: "16", fontSize: "3xl", icon: 38, rounded: "xl" },
 } as const;

@@ -9,8 +9,9 @@ import {
 	Text,
 } from "@chakra-ui/react";
 import { useQuery } from "@tanstack/react-query";
-import { useAtom, useAtomValue } from "jotai";
+import { useAtomValue, useSetAtom } from "jotai";
 import { Check, ChevronDown } from "lucide-react";
+import type { ReactElement } from "react";
 import { WorkspaceIconTile } from "@/components/ui/workspace/WorkspaceIconTile";
 import { WorkspaceStatusBadges } from "@/components/ui/workspace/WorkspaceStatusBadges";
 import { translations } from "@/i18n/translations";
@@ -87,9 +88,10 @@ function WorkspaceMenuContent({
 	);
 }
 
-export function WorkspaceCombobox({ isMobile }: { isMobile: boolean }) {
+/** The user's workspaces, the selected one, and what a screen reader calls a selector for them. */
+export function useWorkspaceChoice() {
 	const { isSignedIn } = useAuth();
-	const [selectedId, setSelectedId] = useAtom(SelectedWorkspaceIdAtom);
+	const selectedId = useAtomValue(SelectedWorkspaceIdAtom);
 	const locale = useAtomValue(LocaleAtom);
 	const t = translations[locale].common.nav;
 
@@ -99,11 +101,56 @@ export function WorkspaceCombobox({ isMobile }: { isMobile: boolean }) {
 
 	const current =
 		workspaces?.find((w) => w.id === selectedId) ?? workspaces?.[0];
-	const effective = workspaces?.length === 1 ? workspaces[0] : current;
 
-	const workspaceAriaLabel = useWorkspaceStatusAriaLabel(effective, {
-		namePrefix: effective ? `${t.workspace}: ${effective.name}` : undefined,
+	const ariaLabel = useWorkspaceStatusAriaLabel(current, {
+		namePrefix: current ? `${t.workspace}: ${current.name}` : undefined,
 	});
+
+	return { workspaces, current, isPending, ariaLabel };
+}
+
+/** The list of workspaces to switch to, opened by the button that `children` gives. */
+export function WorkspaceMenu({
+	workspaces,
+	current,
+	placement,
+	children,
+}: {
+	workspaces: Array<Workspace>;
+	current: Workspace;
+	placement?: "bottom-start";
+	children: (isOpen: boolean) => ReactElement;
+}) {
+	const setSelectedId = useSetAtom(SelectedWorkspaceIdAtom);
+
+	return (
+		<Menu.Root
+			lazyMount
+			positioning={placement ? { placement } : undefined}
+			onSelect={(details) => {
+				const w = workspaces.find((ws) => ws.id === details.value);
+				if (w) setSelectedId(w.id);
+			}}
+		>
+			<Menu.Context>
+				{(api) => (
+					<>
+						<Menu.Trigger asChild>{children(api.open)}</Menu.Trigger>
+						<WorkspaceMenuContent workspaces={workspaces} current={current} />
+					</>
+				)}
+			</Menu.Context>
+		</Menu.Root>
+	);
+}
+
+export function WorkspaceCombobox({ isMobile }: { isMobile: boolean }) {
+	const {
+		workspaces,
+		current: effective,
+		isPending,
+		ariaLabel: workspaceAriaLabel,
+	} = useWorkspaceChoice();
 
 	if (isPending) {
 		return <Skeleton h="5" w="20" rounded="sm" />;
@@ -144,88 +191,75 @@ export function WorkspaceCombobox({ isMobile }: { isMobile: boolean }) {
 	}
 
 	return (
-		<Menu.Root
-			lazyMount
-			positioning={isMobile ? { placement: "bottom-start" } : undefined}
-			onSelect={(details) => {
-				const w = workspaces.find((ws) => ws.id === details.value);
-				if (w) setSelectedId(w.id);
-			}}
+		<WorkspaceMenu
+			workspaces={workspaces}
+			current={effective}
+			placement={isMobile ? "bottom-start" : undefined}
 		>
-			<Menu.Context>
-				{(api) => (
-					<>
-						<Menu.Trigger asChild>
-							<Button
-								variant="ghost"
-								size="xs"
-								color="fg.muted"
-								gap="1"
-								px="2"
-								h="auto"
-								minW={0}
-								maxW={isMobile ? "full" : "72"}
-								alignItems="center"
-								justifyContent={isMobile ? "start" : "end"}
-								w={isMobile ? "auto" : "full"}
-								minH={isMobile ? "9" : "10"}
-								py={isMobile ? "0.5" : undefined}
-								fontSize="xs"
-								fontWeight="500"
-								whiteSpace="normal"
-								aria-label={workspaceAriaLabel}
-								_hover={{ color: "fg", bg: "bg.muted" }}
-								_focus={{ boxShadow: "none", outline: "none" }}
-								_focusVisible={{
-									outline: "2px solid",
-									outlineColor: "border.inverted",
-									outlineOffset: "2px",
-								}}
-								css={{ WebkitTapHighlightColor: "transparent" }}
-							>
-								<WorkspaceIconTile workspace={effective} size="xs" />
-								<Text
-									alignSelf="center"
-									truncate
-									overflow="hidden"
-									fontSize={isMobile ? "xs" : "small"}
-									fontWeight="600"
-									color="fg/90"
-									lineClamp={nameLineClamp}
-									whiteSpace="nowrap"
-									flex={nameFlex}
-									minW={0}
-									textAlign="start"
-									title={effective.name}
-								>
-									{effective.name}
-								</Text>
-								<WorkspaceStatusBadges
-									workspace={effective}
-									liveStatus={isMobile}
-								/>
-								<Box
-									flexShrink={0}
-									color="fg/90"
-									alignSelf={isMobile ? "center" : undefined}
-								>
-									<Icon
-										size="sm"
-										display="inline-flex"
-										flexShrink={0}
-										color="fg/90"
-										transition="transform 0.1s ease"
-										transform={api.open ? "rotate(0deg)" : "rotate(-180deg)"}
-									>
-										<ChevronDown />
-									</Icon>
-								</Box>
-							</Button>
-						</Menu.Trigger>
-						<WorkspaceMenuContent workspaces={workspaces} current={effective} />
-					</>
-				)}
-			</Menu.Context>
-		</Menu.Root>
+			{(isOpen) => (
+				<Button
+					variant="ghost"
+					size="xs"
+					color="fg.muted"
+					gap="1"
+					px="2"
+					h="auto"
+					minW={0}
+					maxW={isMobile ? "full" : "72"}
+					alignItems="center"
+					justifyContent={isMobile ? "start" : "end"}
+					w={isMobile ? "auto" : "full"}
+					minH={isMobile ? "9" : "10"}
+					py={isMobile ? "0.5" : undefined}
+					fontSize="xs"
+					fontWeight="500"
+					whiteSpace="normal"
+					aria-label={workspaceAriaLabel}
+					_hover={{ color: "fg", bg: "bg.muted" }}
+					_focus={{ boxShadow: "none", outline: "none" }}
+					_focusVisible={{
+						outline: "2px solid",
+						outlineColor: "border.inverted",
+						outlineOffset: "2px",
+					}}
+					css={{ WebkitTapHighlightColor: "transparent" }}
+				>
+					<WorkspaceIconTile workspace={effective} size="xs" />
+					<Text
+						alignSelf="center"
+						truncate
+						overflow="hidden"
+						fontSize={isMobile ? "xs" : "small"}
+						fontWeight="600"
+						color="fg/90"
+						lineClamp={nameLineClamp}
+						whiteSpace="nowrap"
+						flex={nameFlex}
+						minW={0}
+						textAlign="start"
+						title={effective.name}
+					>
+						{effective.name}
+					</Text>
+					<WorkspaceStatusBadges workspace={effective} liveStatus={isMobile} />
+					<Box
+						flexShrink={0}
+						color="fg/90"
+						alignSelf={isMobile ? "center" : undefined}
+					>
+						<Icon
+							size="sm"
+							display="inline-flex"
+							flexShrink={0}
+							color="fg/90"
+							transition="transform 0.1s ease"
+							transform={isOpen ? "rotate(0deg)" : "rotate(-180deg)"}
+						>
+							<ChevronDown />
+						</Icon>
+					</Box>
+				</Button>
+			)}
+		</WorkspaceMenu>
 	);
 }

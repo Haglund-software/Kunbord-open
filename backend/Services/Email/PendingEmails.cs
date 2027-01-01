@@ -45,7 +45,8 @@ public sealed class PendingEmails(ICryptoService crypto)
 /// <summary>
 /// Sends the <see cref="PendingEmails"/>: what is left when the backend starts, and new ones right away. One that fails is
 /// tried again after a wait that grows (<see cref="EmailFailures.WaitAfter"/>), whatever the failure was, because a wrong
-/// setting can be corrected. In between the service sleeps instead of polling, so a serverless database can suspend.
+/// setting can be corrected. In between the service sleeps, so a serverless database can suspend, and looks once an hour for
+/// emails from a backend that stopped before it sent them.
 /// </summary>
 public sealed class PendingEmailDelivery(
     PendingEmails pending,
@@ -68,6 +69,12 @@ public sealed class PendingEmailDelivery(
 
     /// <summary>Longer than an attempt can take, so that no other backend sends the same email meanwhile.</summary>
     private static readonly TimeSpan ClaimFor = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// The service looks again at least this often. Only the backend that saved an email is woken for it, so when that one
+    /// stops before sending it, the others have to find it themselves.
+    /// </summary>
+    internal TimeSpan LongestSleep { get; init; } = TimeSpan.FromHours(1);
 
     /// <summary>Ends only when the backend stops. An exception from here would shut the whole backend down.</summary>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -101,7 +108,7 @@ public sealed class PendingEmailDelivery(
 
     /// <summary>Tries every email that is due once, oldest first.</summary>
     /// <param name="everything">Also those whose next attempt is later.</param>
-    /// <returns>How long until the next one is due; infinite when none is left.</returns>
+    /// <returns>How long until the next one is due, and never more than <see cref="LongestSleep"/>.</returns>
     internal async Task<TimeSpan> SendDueAsync(bool everything, CancellationToken ct)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
@@ -117,11 +124,13 @@ public sealed class PendingEmailDelivery(
             await SendAsync(context, id, everything, ct);
 
         if (await context.PendingEmails.MinAsync(e => (DateTime?)e.NextAttemptAt, ct) is not DateTime next)
-            return Timeout.InfiniteTimeSpan;
+            return LongestSleep;
 
         // Never at once: an email that is due now is with another backend.
         var wait = next - DateTime.UtcNow;
-        return wait > FirstWait ? wait : FirstWait;
+        if (wait < FirstWait)
+            wait = FirstWait;
+        return wait < LongestSleep ? wait : LongestSleep;
     }
 
     private static IQueryable<PendingEmail> Due(DataContext context, bool everything)

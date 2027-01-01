@@ -37,7 +37,8 @@ public class PendingEmailDeliveryTests(PostgresIntegrationFixture fixture) : IAs
         Assert.DoesNotContain(email.To, stored.Content);
         Assert.DoesNotContain(email.Subject, stored.Content);
 
-        Assert.Equal(Timeout.InfiniteTimeSpan, await SendDueAsync());
+        // With none left it still looks again: another backend may leave one behind.
+        Assert.Equal(TimeSpan.FromHours(1), await SendDueAsync());
         await SendDueAsync();
 
         var sent = Assert.Single(_sender.SentTo(email.To));
@@ -104,7 +105,11 @@ public class PendingEmailDeliveryTests(PostgresIntegrationFixture fixture) : IAs
         Assert.Equal((3, 3), (attempts, (await StoredAsync(failing)).FailedAttempts));
         Assert.Single(_sender.SentTo(other.To));
 
+        // A longer wait doesn't keep it from looking for other emails.
         await UpdateAsync(failing, e => e.NextAttemptAt = DateTime.UtcNow.AddHours(5));
+        Assert.Equal(TimeSpan.FromHours(1), await SendDueAsync());
+        Assert.Equal(3, attempts);
+
         _sender.OnSend = null;
         await SendDueAsync(everything: true);
         Assert.Single(_sender.SentTo(failing.To));
@@ -136,6 +141,33 @@ public class PendingEmailDeliveryTests(PostgresIntegrationFixture fixture) : IAs
         await UpdateAsync(email, e => e.ClaimedUntil = DateTime.UtcNow.AddSeconds(-1));
         await SendDueAsync();
         Assert.Single(_sender.SentTo(email.To));
+    }
+
+    [Fact]
+    public async Task AnEmailFromABackendThatStopped_IsSentByAnother_WithoutBeingWoken()
+    {
+        var services = fixture.Factory.Services;
+        // With its own PendingEmails, like another backend: nothing here can wake it.
+        using var other = new PendingEmailDelivery(
+            new PendingEmails(services.GetRequiredService<ICryptoService>()),
+            _sender,
+            services.GetRequiredService<IServiceScopeFactory>(),
+            services.GetRequiredService<StartupReadiness>(),
+            NullLogger<PendingEmailDelivery>.Instance)
+        {
+            LongestSleep = TimeSpan.FromMilliseconds(100),
+        };
+        // Once this one is gone, the first pass is over, and the next email isn't part of it.
+        var first = await AddAsync();
+        await other.StartAsync(Ct);
+        await _sender.WaitForSubjectAsync(first.To, first.Subject);
+        while ((await AllAsync()).Count > 0)
+            await Task.Delay(10, Ct);
+
+        var left = await AddAsync();
+
+        await _sender.WaitForSubjectAsync(left.To, left.Subject);
+        await other.StopAsync(Ct);
     }
 
     [Fact]

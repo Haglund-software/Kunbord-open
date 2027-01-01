@@ -179,6 +179,13 @@ public class DataContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>, ID
             .HasDefaultValue(WorkspacePublicity.Private);
 
         AllowOnlyDefinedValues(modelBuilder.Entity<Workspace>(), w => w.Publicity);
+        AllowOnlyDefinedValues(modelBuilder.Entity<Workspace>(), w => w.Icon);
+
+        modelBuilder.Entity<Workspace>()
+            .HasOne(w => w.Color)
+            .WithMany(c => c.Workspaces)
+            .HasForeignKey(w => w.ColorId)
+            .OnDelete(DeleteBehavior.SetNull);
 
         // Rejects anything but a wrapped data key, such as an old 32-byte salt or an unset (empty) key.
         modelBuilder.Entity<Workspace>()
@@ -557,12 +564,26 @@ public class DataContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>, ID
         Expression<Func<TEntity, TEnum>> property,
         TEnum? except = null)
         where TEntity : class
+        where TEnum : struct, Enum =>
+        AllowOnly(entity, entity.Property(property).Metadata.Name,
+            Enum.GetValues<TEnum>().Where(value => !value.Equals(except)));
+
+    /// <summary>For a nullable column. Null passes a check constraint, so it stays allowed.</summary>
+    private static void AllowOnlyDefinedValues<TEntity, TEnum>(
+        EntityTypeBuilder<TEntity> entity,
+        Expression<Func<TEntity, TEnum?>> property)
+        where TEntity : class
+        where TEnum : struct, Enum =>
+        AllowOnly(entity, entity.Property(property).Metadata.Name, Enum.GetValues<TEnum>());
+
+    private static void AllowOnly<TEntity, TEnum>(
+        EntityTypeBuilder<TEntity> entity,
+        string column,
+        IEnumerable<TEnum> allowed)
+        where TEntity : class
         where TEnum : struct, Enum
     {
-        var column = entity.Property(property).Metadata.Name;
-        var values = string.Join(", ", Enum.GetValues<TEnum>()
-            .Where(value => !value.Equals(except))
-            .Select(value => value.ToString("D")));
+        var values = string.Join(", ", allowed.Select(value => value.ToString("D")));
 
         entity.ToTable(t => t.HasCheckConstraint(
             $"CK_{entity.Metadata.GetTableName()}_{column}",

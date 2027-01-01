@@ -20,4 +20,6 @@ public class Color
     public ICollection<Board>? Boards { get; set; }
 
     public ICollection<User>? AvatarUsers { get; set; }
+
+    public ICollection<Workspace>? Workspaces { get; set; }
 }

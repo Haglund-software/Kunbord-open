@@ -53,8 +53,8 @@ public sealed class WorkspaceQuery(
         cache.RemoveAsync(WorkspacesKey(userId), token: ct).AsTask();
 
     /// <summary>
-    /// The cached workspace list is per user and carries workspace-level fields (name, board count,
-    /// member count), so a change to the workspace must evict it for every member, not only the caller.
+    /// The cached workspace list is per user and carries workspace-level fields (name, icon, board
+    /// count, member count), so a change to the workspace must evict it for every member, not only the caller.
     /// </summary>
     public async Task InvalidateWorkspaceListsForMembersAsync(Guid workspaceId, CancellationToken ct = default)
     {
@@ -85,6 +85,13 @@ public sealed class WorkspaceQuery(
                     intervals.GetValueOrDefault(w.Id, EmailNotificationInterval.Off)))
         ];
     }
+
+    /// <summary>
+    /// How many items are on the boards of each of this user's workspaces. Not cached: every item that is added, archived or
+    /// deleted would have to evict it for all members, and only the workspace settings ask for it.
+    /// </summary>
+    public Task<List<WorkspaceItemCountDto>> GetItemCountsAsync(Guid userId, CancellationToken ct = default) =>
+        _db.FetchItemCountsFromDbAsync(userId, ct);
 
     // ---- Access list and membership, per workspace ----
 
@@ -235,6 +242,8 @@ public sealed class WorkspaceQuery(
                     wa.Workspace.Name,
                     wa.Workspace.DataKey,
                     wa.Workspace.Publicity,
+                    wa.Workspace.Icon,
+                    wa.Workspace.ColorId,
                     wa.Workspace.OwnerId,
                     wa.Permission,
                     BoardCount = wa.Workspace.Boards!.Count,
@@ -252,6 +261,8 @@ public sealed class WorkspaceQuery(
                     Id = w.Id,
                     Name = crypto.Decrypt(w.Name, w.DataKey),
                     Publicity = w.Publicity,
+                    Icon = w.Icon,
+                    ColorId = w.ColorId,
                     Access = WorkspaceRules.EffectivePermission(userId, w.OwnerId, w.Permission),
                     BoardCount = w.BoardCount,
                     NumberOfMembers = w.NumberOfMembers,
@@ -260,6 +271,15 @@ public sealed class WorkspaceQuery(
                 })
             ];
         }
+
+        public Task<List<WorkspaceItemCountDto>> FetchItemCountsFromDbAsync(Guid userId, CancellationToken ct) =>
+            context.WorkspaceAccesses
+                .AsNoTracking()
+                .Where(wa => wa.UserId == userId)
+                .Select(wa => new WorkspaceItemCountDto(
+                    wa.WorkspaceId,
+                    context.Items.Count(i => i.Board.WorkspaceId == wa.WorkspaceId)))
+                .ToListAsync(ct);
 
         public async Task<Dictionary<Guid, EmailNotificationInterval>> FetchEmailIntervalsFromDbAsync(
             Guid userId,

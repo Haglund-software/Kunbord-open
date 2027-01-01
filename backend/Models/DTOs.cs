@@ -161,10 +161,19 @@ public class WorkspaceDto
 
     [JsonConverter(typeof(JsonStringEnumConverter))]
     public WorkspacePublicity Publicity { get; set; } = WorkspacePublicity.Private;
+
+    /// <summary>See <see cref="Workspace.Icon"/>.</summary>
+    public WorkspaceIcon? Icon { get; set; }
+
+    /// <summary>See <see cref="Workspace.ColorId"/>.</summary>
+    public Guid? ColorId { get; set; }
+
     public int BoardCount { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 }
+
+public sealed record WorkspaceItemCountDto(Guid WorkspaceId, int ItemCount);
 
 public class ColorDto
 {

@@ -1,3 +1,4 @@
+using backend.Features;
 using backend.Jobs;
 
 namespace backend.Startup;
@@ -26,6 +27,12 @@ public static class JobSetup
             "purge-invites", JobInterval.OneDay, (purge, ct) => purge.DeleteInvitesAsync(ct));
         services.NewTimedJob<RetentionPurge>(
             "purge-ai-usage", JobInterval.OneDay, (purge, ct) => purge.DeleteAiUsageAsync(ct));
+
+        // Notification emails. The service is registered in ServiceSetup. Without a way to send email there is no job:
+        // every run would wake a suspended database for nothing.
+        if (EmailSetup.ProviderFor(builder.Configuration, builder.Environment) != EmailProvider.None)
+            services.NewTimedJob<NotificationEmailJob>(
+                "notification-emails", JobInterval.FifteenMinutes, (job, ct) => job.SendDueAsync(ct));
 
         services.AddHostedService<TimedJobService>();
         return builder;

@@ -465,8 +465,11 @@ public class MigrateCommandTests(PostgresIntegrationFixture fixture)
         await context.Database.MigrateAsync(BeforeOwnerMemberships, ct);
         Assert.Equal(
             new HashSet<(Guid, Guid)> { (personal, owner), (odd, owner), (normal, owner), (other, member) },
-            (await context.WorkspaceAccesses.AsNoTracking()
-                .Where(a => a.Permission == WorkspacePermission.Owner).ToListAsync(ct))
+            // Only these columns: the table doesn't have the ones of later migrations.
+            (await context.WorkspaceAccesses
+                .Where(a => a.Permission == WorkspacePermission.Owner)
+                .Select(a => new { a.WorkspaceId, a.UserId })
+                .ToListAsync(ct))
                 .Select(a => (a.WorkspaceId, a.UserId)).ToHashSet());
         Assert.Equal(0, await MigrateCommand.RunAsync(services, NullLogger.Instance, ct));
         Assert.False(await context.WorkspaceAccesses.AnyAsync(a => a.Permission == WorkspacePermission.Owner, ct));

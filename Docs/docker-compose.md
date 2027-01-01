@@ -31,9 +31,10 @@ Either way, edit `.env` and fill in:
   Gateway. Without them everything else works, and asking for a suggestion returns an error. New accounts can't use AI
   until the Owner or an admin turns it on for them in Settings > Users and permissions. Settings > AI has a switch that
   turns AI off for everyone. Accounts from before these settings existed can still use AI
-- **Address** — `PUBLIC_URL`, the address people open Kunbord on (default `http://localhost`). Links in account emails
-  point there. Kunbord answers on every address that reaches the machine, such as `http://localhost` and
-  `http://192.168.1.50`. With an `https://` address, signing in needs HTTPS everywhere except on `localhost`.
+- **Address** — `PUBLIC_URL`, the address people open Kunbord on (default `http://localhost`). Links in emails
+  point there, so it must start with `http://` or `https://`. Kunbord answers on every address that reaches the
+  machine, such as `http://localhost` and `http://192.168.1.50`. With an `https://` address, signing in needs HTTPS
+  everywhere except on `localhost`.
   `ALLOWED_ORIGINS` defaults to `PUBLIC_URL` and only needs setting for a frontend that runs on another address than the
   API.
 - **Environment** — leave `ASPNETCORE_ENVIRONMENT` on `Production`. `Development` is for working on Kunbord itself: it
@@ -44,7 +45,9 @@ Either way, edit `.env` and fill in:
   be created, and becomes the Owner.
 - **Email** (optional) — `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` and `SMTP_SECURITY`.
   Or `RESEND_API_KEY` and `EMAIL_FROM` to send through [Resend](https://resend.com). Without either, accounts work
-  unconfirmed and nobody can reset a forgotten password.
+  unconfirmed and nobody can reset a forgotten password. With one of them, people can also turn on emails about unread
+  notifications, in Settings > Preferences. Those are at most one an hour per person, and count towards your provider's
+  sending limit together with the password resets.
 - **Usage statistics** (optional) — `VITE_UMAMI_URL` and `VITE_UMAMI_WEBSITE_ID` for Umami, self-hosted or Umami
   Cloud. Off unless both are set. Also set `UMAMI_CSP_ORIGINS`, the origins Caddy allows in the CSP, or the browser
   blocks the tracker.
@@ -177,6 +180,8 @@ periods can be changed in `.env`:
 | `RETENTION_INVITE_DAYS` | 7 | 0–3650 | Invite links this many days after they expired, used or not |
 | `RETENTION_AI_USAGE_MONTHS` | 1 | 0–120 | AI usage totals older than this many months before the current one. The current month is always kept |
 
+- People can choose a notification email every 30 days. With `RETENTION_NOTIFICATION_DAYS` below 31, some notifications
+  are deleted before that email is sent.
 - The activity log has no setting here. Each workspace chooses how long to keep its own in the workspace settings, and
   the same daily run deletes older entries.
 - Data can stay up to a day past its period, until the next daily run. A run that fails is logged and tried again a day

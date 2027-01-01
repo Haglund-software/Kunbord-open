@@ -86,7 +86,9 @@ public class FormerMemberMaskingTests(PostgresIntegrationFixture fixture)
         Assert.Contains(assigneeChanges, c => c.GetProperty("assignee")[1].GetProperty("userId").GetString() == memberId.ToString());
 
         var notifications = await GetJsonAsync(memberClient, "/api/notifications", adminId);
-        var notification = Assert.Single(notifications.GetProperty("items").EnumerateArray());
+        var notification = Assert.Single(
+            notifications.GetProperty("items").EnumerateArray(),
+            n => n.GetProperty("kind").GetString() == nameof(NotificationKind.ItemAssigned));
         Assert.Equal(JsonValueKind.Null, notification.GetProperty("actorUserId").ValueKind);
     }
 

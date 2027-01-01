@@ -89,8 +89,8 @@ public class KunbordWebApplicationFactory : WebApplicationFactory<Program>
                 options.SignInRequestsPerMinute = 100_000;
                 options.EmailRequestsPerHour = 100_000;
             });
-            services.RemoveAll<IAuthEmailSender>();
-            services.AddSingleton<IAuthEmailSender, FakeAuthEmailSender>();
+            services.RemoveAll<IEmailSender>();
+            services.AddSingleton<IEmailSender, FakeEmailSender>();
             services.RemoveAll<ICallNeonAi>();
             services.AddSingleton<ICallNeonAi, FakeNeonAi>();
             services.RemoveAll<IWorkspaceRealtimeNotifier>();

@@ -232,13 +232,6 @@ public class WorkspaceSettingsEndpoints : WorkspaceScopedController
 
         var recipients = await _workspaceQuery.GetCurrentMemberIdsAsync(actor.WorkspaceId, ct);
 
-        var encryptedName = await _context.Workspaces
-            .AsNoTracking()
-            .Where(w => w.Id == actor.WorkspaceId)
-            .Select(w => w.Name)
-            .FirstOrDefaultAsync(ct);
-        var dataKey = await _workspaceQuery.GetWorkspaceDataKeyAsync(actor.WorkspaceId, ct);
-
         // Plain text here; the notification service encrypts the name with the workspace data key.
         await _notifications.CreateAsync(
             recipients,
@@ -248,7 +241,7 @@ public class WorkspaceSettingsEndpoints : WorkspaceScopedController
             data: new NotificationData
             {
                 WorkspaceId = actor.WorkspaceId,
-                WorkspaceName = encryptedName is null || dataKey is null ? null : _crypto.Decrypt(encryptedName, dataKey),
+                WorkspaceName = await _workspaceQuery.GetWorkspaceNameAsync(actor.WorkspaceId, ct),
                 From = fromDays.ToString(CultureInfo.InvariantCulture),
                 To = toDays.ToString(CultureInfo.InvariantCulture),
             },

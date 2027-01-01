@@ -81,7 +81,8 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
 });
 
 function RootDocument({ children }: { children: ReactNode }) {
-	// The language is English until the signed-in user's preference loads; useApplyAppDocumentPrefs then sets it.
+	// The language is English until the signed-in user's preference loads; useApplyAppDocumentPrefs then sets it. The
+	// pages email links open are in the email's language instead (applyEmailLinkLanguage).
 	return (
 		<html lang="en" suppressHydrationWarning>
 			<head>

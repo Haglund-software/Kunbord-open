@@ -60,9 +60,9 @@ Instead of the six `Database:*` connection keys, you can set `DATABASE_URL`
 | `REDIS_URL`                | Redis host and port (e.g. `localhost:6379`) — unset = in-memory cache only              |
 | `REDIS_PASSWORD`           | Redis password (omit if Redis has no auth)                                              |
 | `REDIS_USERNAME`           | Redis username (only if your instance requires it)                                      |
-| `Smtp:Host`, `Smtp:Port`, `Smtp:Username`, `Smtp:Password`, `Smtp:From`, `Smtp:Security` | SMTP server for account emails. With neither this nor `RESEND_API_KEY`, Development writes each email's link to the log, and other environments send nothing |
-| `RESEND_API_KEY`, `EMAIL_FROM` | Account emails through [Resend](https://resend.com) instead of SMTP; set one or the other |
-| `PUBLIC_URL`               | Address the links in account emails point to, e.g. `http://localhost:3000`. Required with `Smtp:Host` or `RESEND_API_KEY` |
+| `Smtp:Host`, `Smtp:Port`, `Smtp:Username`, `Smtp:Password`, `Smtp:From`, `Smtp:Security` | SMTP server for account and notification emails. With neither this nor `RESEND_API_KEY`, Development writes each email's link to the log, and other environments send nothing |
+| `RESEND_API_KEY`, `EMAIL_FROM` | The same emails through [Resend](https://resend.com) instead of SMTP; set one or the other |
+| `PUBLIC_URL`               | Address the links in emails point to, with `http://` or `https://`, e.g. `http://localhost:3000`. Required with `Smtp:Host` or `RESEND_API_KEY` |
 | `Auth:Registration`        | Who can sign up after the first account, which becomes the Owner: `InviteOnly` (default), `Open` or `Closed` |
 | `AiQuota:MonthlyTokenLimitPerOwner` | AI tokens per workspace owner per month, shared with their collaborators (unset = no limit) |
 | `RETENTION_NOTIFICATION_DAYS`, `RETENTION_DISMISSED_NOTIFICATION_DAYS`, `RETENTION_INVITE_DAYS`, `RETENTION_AI_USAGE_MONTHS` | How long data is kept: 90, 7 and 7 days and 1 month by default. The name is the same in every kind of configuration. See [Data retention](./docker-compose.md#data-retention) |
@@ -231,10 +231,10 @@ Accounts are ASP.NET Core Identity users in `AspNetUsers`. Every other table and
 `AspNetUsers.Id`, a random uuid.
 
 - Every column with a user id has a foreign key (`Data/DataContext.cs`). Deleting an account also deletes its
-  memberships, invite links, notifications, preferences and sign-in data, and clears its id from other people's items,
-  archives, notifications and activity logs. A workspace stops the deletion, so `UserQuery.DeleteUserAccountAsync`
-  deletes the account's own workspaces first. Only `AiUsageCounters.ActorUserId` has no key: it can also hold a fixed id
-  that stands for all deleted accounts.
+  memberships, invite links, notifications, preferences, sign-in data and emails that wait to be sent, and clears its id
+  from other people's items, archives, notifications and activity logs. A workspace stops the deletion, so
+  `UserQuery.DeleteUserAccountAsync` deletes the account's own workspaces first. Only `AiUsageCounters.ActorUserId` has
+  no key: it can also hold a fixed id that stands for all deleted accounts.
 - Items refer to the account, not the membership, so someone who leaves a workspace stays on their items as a former
   member.
 - If a database already had a workspace whose owner was gone when the keys were added, the workspace is kept,
@@ -362,3 +362,66 @@ The `purge-*` jobs delete data past its retention period (`Jobs/RetentionPurge.c
 `Jobs/RetentionOptions.cs`. [Data retention](./docker-compose.md#data-retention) lists the settings. The activity log
 follows each workspace's `LogRetentionDays` instead. For a new kind of data, add a method and a job, and a setting if the
 period isn't the workspace's choice.
+
+## Emails
+
+What sends emails is shared and lives in `Services/Email/`, set up in `Startup/EmailSetup.cs`. What they say belongs to the
+feature: `AuthEmails` and `NotificationEmails` fill in an `EmailContent` for each email, in English and Norwegian.
+`EmailLayout` makes the plain text and the HTML from it.
+
+- Endpoints never wait on the mail server. An email that people can ask for again, such as one with a link, goes in
+  `EmailOutbox`. That queue is in memory: a restart empties it. An email that fails for a reason that may pass is tried
+  five times over about 13 minutes and then dropped; any other failure drops it at once. The others go out while one
+  waits for its next attempt.
+- An email that nobody can ask for again, such as "your password was changed", goes in the table `PendingEmails`, saved in
+  the same transaction as the change (`ChangeAndTellAsync` in `AuthEndpoints`). `PendingEmailDelivery` sends it right
+  after the commit, and deletes the row. After a failure it tries again after 30 seconds, then after twice as long each
+  time, up to an hour, or a day when the failure won't pass by itself. A restart tries everything at once, and after 7
+  days it gives up and logs an error. Every backend also looks once an hour, so with several of them an email isn't left
+  behind when the one that saved it stops. The whole email is encrypted with the account's data key. It is stored as JSON,
+  so the properties of `EmailMessage` keep their names: after an update, emails that the old version stored are still sent.
+- A job that has to know whether the email was sent calls `IEmailSender` itself.
+- `EmailFailures.Of` says whether a failure may pass or needs someone to change something. It can't tell a bad address
+  from a wrong setting, because servers answer both alike. Nothing outside `Services/Email/` needs to know which provider
+  is used.
+- An email whose text can be the same twice needs an `Occasion`, or Resend takes the second for a repeat of the first.
+- Links start with `PublicUrl.To(configuration, path)`.
+- A changed password is reported to the account's address. So is a request to change the email, while a new password still
+  stops it (the new security stamp makes the link invalid), and the address is told again once it has changed. Write such a
+  notice before the change (`WriteNoticeAsync` in `AuthEndpoints`). It can arrive days later, so it must not say "just now".
+- The logo is attached to every email (`kunbord-logo.png`), so an email loads nothing from the internet and works for a
+  Kunbord on a home network. The image is `brand-assets/logo-white.svg` on black, 352×96 pixels, shown at half that size.
+- To see the emails, start the `dev` profile and send them to Mailpit
+  ([docker-compose.yml](../docker-compose.yml) has the settings).
+
+## Notification emails
+
+Each member chooses per shared workspace how often they are emailed about new notifications
+(`WorkspaceAccesses.EmailInterval`, off by default). The job `notification-emails` sends them every 15 minutes
+(`NotificationEmailJob` in `Controllers/Features/Notifications/Services/`). It only exists when SMTP or Resend is set up, or
+in Development, where the emails go to the log.
+
+- A notification is emailed when it is still unread after 30 minutes, so someone who is using Kunbord has time to read or
+  dismiss it. Dismissing marks it as read. Opening the bell doesn't.
+- `LastNotificationEmailAt` is the newest moment the last email covered, which is 30 minutes before it was sent. The next
+  email takes only notifications after it, so none is repeated and none falls between two emails.
+- With nothing unread nothing is sent, and the time doesn't move. Once the interval has passed, the next notification is
+  therefore emailed as soon as it is 30 minutes old.
+- Nobody gets more than one email an hour: workspaces that are due share it, and one that is due sooner waits. Turning
+  emails on for a workspace starts that hour too, so it can delay the next email once. Unconfirmed addresses get none.
+- The time moves only after the email was sent, so an email the server refused isn't lost: the refusal can be about the
+  server's settings or a quota. After three failures of any kind in a row the run stops, and a later run sends the rest.
+- An email that failed is tried again at the next run, then after an hour, and then after twice as long each time, up to a
+  day. When the failure may pass, such as no connection or a full mailbox, it never waits more than an hour.
+  `FailedEmails` and `RetryEmailAt` in `WorkspaceAccesses` keep track. The wait covers all of the person's workspaces,
+  and ends when an email is sent, the person changes their address or emails are turned off. Restarting the backend ends it
+  for everyone, so a corrected setting works from the next run. An address that is bad then gets one attempt and goes back
+  to its long wait.
+- The email has the workspace names, the number of notifications and a link to the app. Names of items and people stay
+  out of it: they are encrypted in the database, and an email isn't. A name with a web address in it is replaced by "A
+  shared workspace", because mail programs would make it a link and anyone who shares a workspace chooses its name. So is
+  a name that can't be decrypted, which is logged.
+- The job sends directly instead of through `EmailOutbox`, which drops what it can't send. A run is one batch
+  (`IEmailSender.StartBatch`), so it connects to an SMTP server and signs in once, not for every email. After 8
+  minutes it starts no more emails and logs how many people are left for the next run.
+- Only notifications with `Data.WorkspaceId` are emailed, so set it for a new kind.

@@ -39,6 +39,7 @@ public class DataContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>, ID
     public DbSet<AiUsageCounter> AiUsageCounters { get; set; }
     public DbSet<AiTokenAllocation> AiTokenAllocations { get; set; }
     public DbSet<JobRun> JobRuns { get; set; }
+    public DbSet<PendingEmail> PendingEmails { get; set; }
     public DbSet<InstanceSettings> InstanceSettings { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -205,9 +206,19 @@ public class DataContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>, ID
         modelBuilder.Entity<WorkspaceAccess>()
             .HasIndex(wa => new { wa.WorkspaceId, wa.UserId });
 
+        // For NotificationEmailJob, which looks for the few who have emails turned on every 15 minutes.
+        modelBuilder.Entity<WorkspaceAccess>()
+            .HasIndex(wa => wa.UserId, "IX_WorkspaceAccesses_EmailsOn")
+            .HasFilter("\"EmailInterval\" <> 0");
+
         modelBuilder.Entity<WorkspaceAccess>()
             .Property(wa => wa.JoinedAt)
             .HasDefaultValueSql("now()");
+
+        // A default in the database too, so an insert from the release before the column still works.
+        modelBuilder.Entity<WorkspaceAccess>()
+            .Property(wa => wa.FailedEmails)
+            .HasDefaultValue((short)0);
 
         // Who owns a workspace is only in Workspace.OwnerId.
         AllowOnlyDefinedValues(
@@ -496,6 +507,20 @@ public class DataContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>, ID
         modelBuilder.Entity<AiTokenAllocation>()
             .Property(a => a.UpdatedAt)
             .HasDefaultValueSql("now()");
+
+        // ---------- Emails that wait to be sent -------------
+
+        modelBuilder.Entity<PendingEmail>()
+            .HasOne<User>()
+            .WithMany()
+            .HasForeignKey(e => e.UserId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        // The content holds an address, and base64 has no @. See EmailEncryptedConstraint.
+        modelBuilder.Entity<PendingEmail>()
+            .ToTable(t => t.HasCheckConstraint(
+                "CK_PendingEmails_Content_Encrypted",
+                "\"Content\" <> '' AND strpos(\"Content\", '@') = 0"));
 
         // ---------- Timed jobs -------------
 

@@ -16,7 +16,7 @@ partial class DataContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227172214_AddOwnerMemberships";
+    public override string LastMigrationId => "20261231160138_AddEmailsOnIndex";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -620,6 +620,41 @@ partial class DataContextModelSnapshot : ModelSnapshot
                 b.ToTable("Notifications");
             });
 
+        modelBuilder.Entity("backend.Models.PendingEmail", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid");
+
+                b.Property<DateTime?>("ClaimedUntil")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("Content")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<DateTime>("CreatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<short>("FailedAttempts")
+                    .HasColumnType("smallint");
+
+                b.Property<DateTime>("NextAttemptAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uuid");
+
+                b.HasKey("Id");
+
+                b.HasIndex("UserId");
+
+                b.ToTable("PendingEmails", t =>
+                    {
+                        t.HasCheckConstraint("CK_PendingEmails_Content_Encrypted", "\"Content\" <> '' AND strpos(\"Content\", '@') = 0");
+                    });
+            });
+
         modelBuilder.Entity("backend.Models.User", b =>
             {
                 b.Property<Guid>("Id")
@@ -847,6 +882,11 @@ partial class DataContextModelSnapshot : ModelSnapshot
                 b.Property<short>("EmailInterval")
                     .HasColumnType("smallint");
 
+                b.Property<short>("FailedEmails")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("smallint")
+                    .HasDefaultValue((short)0);
+
                 b.Property<DateTime>("JoinedAt")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("timestamp with time zone")
@@ -858,9 +898,15 @@ partial class DataContextModelSnapshot : ModelSnapshot
                 b.Property<int>("Permission")
                     .HasColumnType("integer");
 
+                b.Property<DateTime?>("RetryEmailAt")
+                    .HasColumnType("timestamp with time zone");
+
                 b.HasKey("UserId", "WorkspaceId");
 
                 b.HasIndex("WorkspaceId", "UserId");
+
+                b.HasIndex(new[] { "UserId" }, "IX_WorkspaceAccesses_EmailsOn")
+                    .HasFilter("\"EmailInterval\" <> 0");
 
                 b.ToTable("WorkspaceAccesses", t =>
                     {
@@ -1251,6 +1297,15 @@ partial class DataContextModelSnapshot : ModelSnapshot
                     });
 
                 b.Navigation("Data");
+            });
+
+        modelBuilder.Entity("backend.Models.PendingEmail", b =>
+            {
+                b.HasOne("backend.Models.User", null)
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("backend.Models.User", b =>

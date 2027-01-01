@@ -19,12 +19,16 @@ import {
 } from "@/components/ui/auth/AuthPageLayout";
 import { translations } from "@/i18n/translations";
 import { authErrorMessage, readAuthError } from "@/lib/auth/authErrors";
+import { validateLanguageSearch } from "@/lib/auth/authSearch";
+import { applyEmailLinkLanguage } from "@/lib/auth/emailLinkLanguage";
 import { authConfigQuery } from "@/queries";
 import { LocaleAtom } from "@/utils/jotai/Locale";
 import { authPageMeta } from "@/utils/siteSeo";
 
 export const Route = createFileRoute("/forgot-password")({
 	ssr: false,
+	validateSearch: validateLanguageSearch,
+	beforeLoad: ({ context, search }) => applyEmailLinkLanguage(context, search),
 	head: () => {
 		const t = translations.en;
 		return {

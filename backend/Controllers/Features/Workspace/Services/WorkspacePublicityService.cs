@@ -116,7 +116,9 @@ public class WorkspacePublicityService(DataContext context) : IWorkspacePublicit
                 .Where(wa => wa.WorkspaceId == workspaceId && wa.UserId == ownerId)
                 .ExecuteUpdateAsync(s => s
                     .SetProperty(wa => wa.EmailInterval, EmailNotificationInterval.Off)
-                    .SetProperty(wa => wa.LastNotificationEmailAt, (DateTime?)null), ct);
+                    .SetProperty(wa => wa.LastNotificationEmailAt, (DateTime?)null)
+                    .SetProperty(wa => wa.FailedEmails, (short)0)
+                    .SetProperty(wa => wa.RetryEmailAt, (DateTime?)null), ct);
 
             await context.WorkspaceInvites
                 .Where(i => i.WorkspaceId == workspaceId)

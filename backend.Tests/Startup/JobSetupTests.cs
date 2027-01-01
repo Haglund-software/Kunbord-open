@@ -3,12 +3,16 @@ using backend.Startup;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Xunit;
 
 namespace backend.Tests.Startup;
 
-/// <summary>The timed jobs <see cref="JobSetup"/> registers, and the retention periods it reads from the settings.</summary>
+/// <summary>
+/// The timed jobs <see cref="JobSetup"/> registers, with and without a way to send email, and the retention periods it reads
+/// from the settings.
+/// </summary>
 public class JobSetupTests
 {
     [Fact]
@@ -19,6 +23,28 @@ public class JobSetupTests
 
         Assert.Equal(["purge-ai-usage", "purge-invites", "purge-logs", "purge-notifications"], jobs.Select(j => j.Name).Order());
         Assert.All(jobs, job => Assert.Equal(JobInterval.OneDay, job.Interval));
+    }
+
+    [Theory]
+    [InlineData("Smtp:Host", "smtp.example.com")]
+    [InlineData("RESEND_API_KEY", "re_key")]
+    public void NotificationEmails_RunEveryFifteenMinutes_WhenThereIsAWayToSendThem(string setting, string value)
+    {
+        using var app = Build(new() { [setting] = value });
+
+        Assert.Equal(JobInterval.FifteenMinutes, EmailJob(app)?.Interval);
+    }
+
+    /// <summary>Development without a provider writes the emails to the log. Compose passes a blank setting on.</summary>
+    [Fact]
+    public void WithoutAProvider_NotificationEmailsOnlyRunInDevelopment()
+    {
+        var blank = new Dictionary<string, string?> { ["Smtp:Host"] = "", ["RESEND_API_KEY"] = "" };
+        using var production = Build(blank);
+        using var development = Build(blank, Environments.Development);
+
+        Assert.Null(EmailJob(production));
+        Assert.NotNull(EmailJob(development));
     }
 
     [Fact]
@@ -94,14 +120,20 @@ public class JobSetupTests
         Assert.Contains("RETENTION_INVITE_DAYS", failure.Message);
     }
 
-    private static WebApplication Build(Dictionary<string, string?>? settings = null)
+    private static TimedJob? EmailJob(WebApplication app) =>
+        app.Services.GetServices<TimedJob>().SingleOrDefault(job => job.Name == "notification-emails");
+
+    private static WebApplication Build(Dictionary<string, string?>? settings = null, string? environment = null)
     {
-        var builder = WebApplication.CreateBuilder();
+        var builder = WebApplication.CreateBuilder(
+            new WebApplicationOptions { EnvironmentName = environment ?? Environments.Production });
         // Only what the test sets, not this machine's own settings.
         builder.Configuration.Sources.Clear();
         builder.Configuration.AddInMemoryCollection(settings ?? new());
         // Only TimedJobService needs it, and nothing here starts that.
         builder.Services.AddSingleton<StartupReadiness>();
+        // Development would check that every job's service can be created, but this app has no database or email.
+        builder.Host.UseDefaultServiceProvider(provider => provider.ValidateOnBuild = false);
         builder.AddKunbordJobs();
         return builder.Build();
     }

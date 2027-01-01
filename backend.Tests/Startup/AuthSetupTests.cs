@@ -3,6 +3,7 @@ using backend.Features;
 using backend.Models;
 using backend.Services;
 using backend.Startup;
+using backend.Util;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
@@ -46,90 +47,6 @@ public class AuthSetupTests
         Assert.True(options.Lockout.AllowedForNewUsers);
     }
 
-    [Theory]
-    [InlineData(null, false)]
-    [InlineData("smtp.example.com", true)]
-    public void EmailConfirmation_IsRequired_OnlyWhenSmtpIsConfigured(string? smtpHost, bool required)
-    {
-        using var app = Build(settings: Smtp(smtpHost));
-
-        Assert.Equal(required, app.Services.GetRequiredService<IOptions<IdentityOptions>>().Value.SignIn.RequireConfirmedEmail);
-    }
-
-    [Theory]
-    [InlineData("Development", null, typeof(LogAuthEmailSender))]
-    [InlineData("Production", null, typeof(DisabledAuthEmailSender))]
-    [InlineData("Development", "smtp.example.com", typeof(SmtpAuthEmailSender))]
-    [InlineData("Production", "smtp.example.com", typeof(SmtpAuthEmailSender))]
-    public void Emails_GoThroughSmtp_OnlyWhenItIsConfigured(string environment, string? smtpHost, Type sender)
-    {
-        using var app = Build(environment, Smtp(smtpHost));
-
-        Assert.IsType(sender, app.Services.GetRequiredService<IAuthEmailSender>());
-    }
-
-    [Theory]
-    [InlineData(null, "https://kunbord.example.com")]
-    [InlineData("kunbord", "https://kunbord.example.com")]
-    [InlineData("not an address", "https://kunbord.example.com")]
-    [InlineData("kunbord@example.com", null)]
-    [InlineData("kunbord@example.com", "not an address")]
-    public void Smtp_NeedsASender_AndThePublicAddress(string? from, string? publicUrl)
-    {
-        using var app = Build(settings: new()
-        {
-            ["Smtp:Host"] = "smtp.example.com",
-            ["Smtp:From"] = from,
-            [AuthEmails.PublicUrlKey] = publicUrl,
-        });
-
-        Assert.Throws<OptionsValidationException>(() => app.Services.GetRequiredService<IOptions<SmtpOptions>>().Value);
-    }
-
-    [Theory]
-    [InlineData("Development", "re_key", typeof(ResendAuthEmailSender), true)]
-    [InlineData("Production", "re_key", typeof(ResendAuthEmailSender), true)]
-    [InlineData("Development", " ", typeof(LogAuthEmailSender), false)]
-    [InlineData("Production", "", typeof(DisabledAuthEmailSender), false)]
-    public void Resend_SendsAndRequiresConfirmation_OnlyWithAKey(string environment, string apiKey, Type sender, bool required)
-    {
-        using var app = Build(environment, Resend(apiKey));
-
-        Assert.IsType(sender, app.Services.GetRequiredService<IAuthEmailSender>());
-        Assert.Equal(required, app.Services.GetRequiredService<IOptions<IdentityOptions>>().Value.SignIn.RequireConfirmedEmail);
-    }
-
-    [Theory]
-    [InlineData(null, "https://kunbord.example.com", null)]
-    [InlineData("not an address", "https://kunbord.example.com", null)]
-    [InlineData("kunbord@example.com", null, null)]
-    [InlineData("kunbord@example.com", "not an address", null)]
-    [InlineData("kunbord@example.com", "https://kunbord.example.com", "smtp.example.com")]
-    public void Resend_NeedsASender_ThePublicAddress_AndNoSmtpServer(string? from, string? publicUrl, string? smtpHost)
-    {
-        using var app = Build(settings: new()
-        {
-            [ResendOptions.ApiKeySetting] = "re_key",
-            [ResendOptions.FromSetting] = from,
-            [AuthEmails.PublicUrlKey] = publicUrl,
-            ["Smtp:Host"] = smtpHost,
-            ["Smtp:From"] = "Kunbord <kunbord@example.com>",
-        });
-
-        Assert.Throws<OptionsValidationException>(() => app.Services.GetRequiredService<IOptions<ResendOptions>>().Value);
-    }
-
-    [Fact]
-    public void ResendClient_NamesItself_WhichResendRequires()
-    {
-        using var app = Build(settings: Resend("re_key"));
-
-        using var client = app.Services.GetRequiredService<IHttpClientFactory>().CreateClient(ResendAuthEmailSender.ClientName);
-
-        Assert.Equal(new Uri("https://api.resend.com/"), client.BaseAddress);
-        Assert.NotEmpty(client.DefaultRequestHeaders.UserAgent);
-    }
-
     [Fact]
     public void SignUp_IsInviteOnly_UnlessConfigured()
     {
@@ -158,12 +75,13 @@ public class AuthSetupTests
     [InlineData("Development", null, CookieSecurePolicy.SameAsRequest)]
     [InlineData("Production", null, CookieSecurePolicy.Always)]
     [InlineData("Production", "not an address", CookieSecurePolicy.Always)]
+    [InlineData("Production", "localhost:3000", CookieSecurePolicy.Always)]
     [InlineData("Production", "https://kunbord.example.com", CookieSecurePolicy.Always)]
     [InlineData("Production", "http://192.168.1.50", CookieSecurePolicy.SameAsRequest)]
     public void SignInCookie_IsHttpOnly_Strict_AndSecureUnlessServedOverHttp(
         string environment, string? publicUrl, CookieSecurePolicy secure)
     {
-        using var app = Build(environment, new() { [AuthEmails.PublicUrlKey] = publicUrl });
+        using var app = Build(environment, new() { [PublicUrl.Setting] = publicUrl });
         var cookie = Cookie(app);
 
         Assert.Equal(AuthSetup.CookieName, cookie.Cookie.Name);
@@ -218,24 +136,6 @@ public class AuthSetupTests
         builder.AddKunbordAuth();
         return builder.Build();
     }
-
-    /// <summary>A complete SMTP setup with <paramref name="host"/>, or none.</summary>
-    private static Dictionary<string, string?> Smtp(string? host) => host is null
-        ? new()
-        : new()
-        {
-            ["Smtp:Host"] = host,
-            ["Smtp:From"] = "Kunbord <kunbord@example.com>",
-            [AuthEmails.PublicUrlKey] = "https://kunbord.example.com",
-        };
-
-    /// <summary>A complete Resend setup with <paramref name="apiKey"/>; a blank key leaves it off.</summary>
-    private static Dictionary<string, string?> Resend(string apiKey) => new()
-    {
-        [ResendOptions.ApiKeySetting] = apiKey,
-        [ResendOptions.FromSetting] = "Kunbord <kunbord@example.com>",
-        [AuthEmails.PublicUrlKey] = "https://kunbord.example.com",
-    };
 
     private static CookieAuthenticationOptions Cookie(WebApplication app) =>
         app.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()

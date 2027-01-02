@@ -3,7 +3,6 @@
 import { ChakraProvider, defaultSystem } from "@chakra-ui/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
-	act,
 	cleanup,
 	fireEvent,
 	render,
@@ -147,14 +146,8 @@ function renderEditor(
 const toggle = (name: string) =>
 	screen.getByRole<HTMLInputElement>("checkbox", { name });
 
-/** Queries and mutations tell the screen in a timeout. */
-const settle = () =>
-	act(() => new Promise<void>((resolve) => setTimeout(resolve, 5)));
-
-async function click(name: string) {
-	fireEvent.click(toggle(name));
-	await settle();
-}
+/** A change reaches the screen and the "server" some timeouts later, so wait for what it does. */
+const click = (name: string) => fireEvent.click(toggle(name));
 
 describe("the user's own view in Manage boards", () => {
 	it.each([
@@ -167,21 +160,21 @@ describe("the user's own view in Manage boards", () => {
 			renderEditor();
 			expect(screen.getByText(on)).toBeTruthy();
 
-			await click(name);
+			click(name);
 
-			expect(screen.queryByText(on)).toBeNull();
+			await waitFor(() => expect(screen.queryByText(on)).toBeNull());
 			if (off !== null) expect(screen.getByText(off)).toBeTruthy();
 			expect(requests).toHaveLength(1);
 
-			await click(name);
-			expect(screen.getByText(on)).toBeTruthy();
+			click(name);
+			expect(await screen.findByText(on)).toBeTruthy();
 		},
 	);
 
 	it("switches back when the change can't be saved", async () => {
 		renderEditor();
-		await click(controls.stripedBoards);
-		expect(screen.getByText("plain cards")).toBeTruthy();
+		click(controls.stripedBoards);
+		expect(await screen.findByText("plain cards")).toBeTruthy();
 		expect(toggle(controls.stripedBoards).checked).toBe(false);
 
 		requests[0].reject(new Error("offline"));
@@ -194,7 +187,8 @@ describe("the user's own view in Manage boards", () => {
 
 	it("saves only what changed, and keeps what the server answers", async () => {
 		renderEditor();
-		await click(controls.boardTableSwitch);
+		click(controls.boardTableSwitch);
+		await waitFor(() => expect(requests).toHaveLength(1));
 		expect(requests[0].change).toEqual({ showBoardTableSwitch: true });
 		expect(vi.mocked(updateUserWorkspaceSettings).mock.calls[0][1]).toBe(
 			WORKSPACE,
@@ -223,7 +217,8 @@ describe("the user's own view in Manage boards", () => {
 			expect(toggle(name).disabled).toBe(false);
 		}
 
-		await click(controls.itemCount);
+		click(controls.itemCount);
+		await waitFor(() => expect(requests).toHaveLength(1));
 		expect(requests[0].change).toEqual({ showItemCount: false });
 		expect(updateWorkspacePreferences).not.toHaveBeenCalled();
 	});

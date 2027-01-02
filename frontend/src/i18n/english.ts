@@ -211,22 +211,23 @@ export const en: ITranslations = {
 			saveFailed: "Failed to save profile.",
 			tryAgain: "Please try again.",
 			save: "Save profile",
-			usernameLabel: "Username",
+			usernameLabel: "Display name",
 			usernameHelper:
 				"Required and must be unique. Collaborators see this in shared workspaces.",
-			usernameRequired: "Username is required.",
-			usernameTaken: "Username is already taken",
-			usernameTakenDescription: "Choose a different username and try again.",
+			usernameRequired: "Display name is required.",
+			usernameTaken: "Display name is already taken",
+			usernameTakenDescription:
+				"Choose a different display name and try again.",
 			colorLabel: "Profile color",
 			colorHelper: "Shown on your profile picture in shared workspaces.",
 			previewLabel: "Shown as",
-			previewEmpty: "Enter a username or name to preview how you appear.",
-			sectionTitle: "Display name",
+			previewEmpty: "Enter a display name to preview how you appear.",
+			sectionTitle: "How others see you",
 		},
 		account: {
 			title: "Account",
 			description:
-				"The email and password you sign in with. They're separate from your username.",
+				"The email and password you sign in with. They're separate from your display name.",
 			signOut: "Sign out",
 			manageAccount: "Manage account",
 			userMenuLabel: "Account menu",
@@ -1385,6 +1386,13 @@ export const en: ITranslations = {
 		hidePassword: "Hide password",
 		passwordHint: (minLength) => `At least ${minLength} characters.`,
 		passwordTooShort: (minLength) => `Use at least ${minLength} characters.`,
+		passwordStrengthLabel: "Password strength:",
+		passwordStrength: {
+			weak: "Weak",
+			medium: "Medium",
+			strong: "Strong",
+			"very-strong": "Very strong",
+		},
 		unreachable:
 			"Could not reach Kunbord. Check your connection and try again.",
 		retry: "Try again",
@@ -1409,7 +1417,7 @@ export const en: ITranslations = {
 		signUp: {
 			title: "Create your account",
 			description:
-				"Choose a username, and sign up with your email and a password.",
+				"Choose a display name, and sign up with your email and a password.",
 			ownerTitle: "Create the owner account",
 			ownerDescription:
 				"This is the first account on this Kunbord. It becomes the owner, who runs the instance.",

@@ -19,7 +19,7 @@ import {
 	AuthPageLayout,
 } from "@/components/ui/auth/AuthPageLayout";
 import { GoTo } from "@/components/ui/auth/GoTo";
-import { PasswordInput } from "@/components/ui/auth/PasswordInput";
+import { PasswordInput } from "@/components/ui/password-input";
 import type { IAuthPages } from "@/i18n/ITranslations";
 import { translations } from "@/i18n/translations";
 import { authErrorMessage, readAuthError } from "@/lib/auth/authErrors";
@@ -128,7 +128,8 @@ function SignInPage() {
 						<Field.Label>{t.email}</Field.Label>
 						<Input
 							type="email"
-							autoComplete="email"
+							name="email"
+							autoComplete="username"
 							maxLength={256}
 							value={email}
 							onChange={(event) => setEmail(event.currentTarget.value)}
@@ -145,6 +146,7 @@ function SignInPage() {
 							) : null}
 						</HStack>
 						<PasswordInput
+							name="password"
 							autoComplete="current-password"
 							maxLength={128}
 							value={password}

@@ -211,23 +211,22 @@ export const no: ITranslations = {
 			saveFailed: "Kunne ikke lagre profil.",
 			tryAgain: "Prøv igjen.",
 			save: "Lagre profil",
-			usernameLabel: "Brukernavn",
+			usernameLabel: "Visningsnavn",
 			usernameHelper:
 				"Påkrevd og må være unikt. Samarbeidspartnere ser dette i delte arbeidsområder.",
-			usernameRequired: "Brukernavn er påkrevd.",
-			usernameTaken: "Brukernavnet er allerede tatt",
-			usernameTakenDescription: "Velg et annet brukernavn og prøv igjen.",
+			usernameRequired: "Visningsnavn er påkrevd.",
+			usernameTaken: "Visningsnavnet er allerede tatt",
+			usernameTakenDescription: "Velg et annet visningsnavn og prøv igjen.",
 			colorLabel: "Profilfarge",
 			colorHelper: "Vises på profilbildet ditt i delte arbeidsområder.",
 			previewLabel: "Vises som",
-			previewEmpty:
-				"Skriv inn brukernavn eller navn for å forhåndsvise visningen.",
-			sectionTitle: "Visningsnavn",
+			previewEmpty: "Skriv inn et visningsnavn for å forhåndsvise visningen.",
+			sectionTitle: "Slik ser andre deg",
 		},
 		account: {
 			title: "Konto",
 			description:
-				"E-posten og passordet du logger inn med. De er atskilt fra brukernavnet ditt.",
+				"E-posten og passordet du logger inn med. De er atskilt fra visningsnavnet ditt.",
 			signOut: "Logg ut",
 			manageAccount: "Administrer konto",
 			userMenuLabel: "Kontomeny",
@@ -1398,6 +1397,13 @@ export const no: ITranslations = {
 		hidePassword: "Skjul passord",
 		passwordHint: (minLength) => `Minst ${minLength} tegn.`,
 		passwordTooShort: (minLength) => `Bruk minst ${minLength} tegn.`,
+		passwordStrengthLabel: "Passordstyrke:",
+		passwordStrength: {
+			weak: "Svakt",
+			medium: "Middels",
+			strong: "Sterkt",
+			"very-strong": "Veldig sterkt",
+		},
 		unreachable:
 			"Fikk ikke kontakt med Kunbord. Sjekk tilkoblingen og prøv igjen.",
 		retry: "Prøv igjen",
@@ -1422,7 +1428,7 @@ export const no: ITranslations = {
 		signUp: {
 			title: "Opprett konto",
 			description:
-				"Velg et brukernavn, og registrer deg med e-post og et passord.",
+				"Velg et visningsnavn, og registrer deg med e-post og et passord.",
 			ownerTitle: "Opprett eierkontoen",
 			ownerDescription:
 				"Dette er den første kontoen på denne Kunbord-en. Den blir eier og driver instansen.",

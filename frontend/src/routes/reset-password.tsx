@@ -9,7 +9,10 @@ import {
 	AuthCard,
 	AuthPageLayout,
 } from "@/components/ui/auth/AuthPageLayout";
-import { PasswordInput } from "@/components/ui/auth/PasswordInput";
+import {
+	PasswordInput,
+	PasswordStrengthMeter,
+} from "@/components/ui/password-input";
 import { translations } from "@/i18n/translations";
 import type { AuthError } from "@/lib/auth/authErrors";
 import {
@@ -125,11 +128,18 @@ function ResetPasswordPage() {
 								if (passwordTooShort) setError(null);
 							}}
 						/>
-						{passwordTooShort ? (
-							<Field.ErrorText>{t.passwordTooShort(minLength)}</Field.ErrorText>
-						) : minLength ? (
-							<Field.HelperText>{t.passwordHint(minLength)}</Field.HelperText>
-						) : null}
+						<PasswordStrengthMeter
+							password={password}
+							requiredLength={minLength}
+						>
+							{passwordTooShort ? (
+								<Field.ErrorText>
+									{t.passwordTooShort(minLength)}
+								</Field.ErrorText>
+							) : minLength ? (
+								<Field.HelperText>{t.passwordHint(minLength)}</Field.HelperText>
+							) : null}
+						</PasswordStrengthMeter>
 					</Field.Root>
 					<Button type="submit" w="full" loading={reset.isPending}>
 						{t.resetPassword.submit}

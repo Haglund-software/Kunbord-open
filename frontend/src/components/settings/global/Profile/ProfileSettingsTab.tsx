@@ -146,7 +146,8 @@ function ProfileForm({ userInfo }: { userInfo: UserInfo | undefined }) {
 						<Input
 							value={username}
 							maxLength={USER_INFO_FIELD_MAX_LENGTH}
-							autoComplete="username"
+							name="displayName"
+							autoComplete="nickname"
 							disabled={mutation.isPending}
 							onChange={(e) => {
 								setUsername(e.currentTarget.value);

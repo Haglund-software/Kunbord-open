@@ -83,6 +83,9 @@ bun run dev
 
 Open http://localhost:3000.
 
+In dev mode, http://localhost:3000/sign-up always shows the form, so you can work on it. The backend still decides who can
+create an account: see `Auth:Registration` in [backend.md](./backend.md#optional-secrets).
+
 ## Other scripts
 
 ```bash

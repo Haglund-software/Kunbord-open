@@ -23,7 +23,10 @@ import { DeleteAccountSection } from "@/components/settings/global/Account/Delet
 import { closeSettingsMenu } from "@/components/settings/SettingsMenuOverlayViewport";
 import { SettingsWorkspacePage } from "@/components/settings/SettingsWorkspacePage";
 import { AuthAlert } from "@/components/ui/auth/AuthPageLayout";
-import { PasswordInput } from "@/components/ui/auth/PasswordInput";
+import {
+	PasswordInput,
+	PasswordStrengthMeter,
+} from "@/components/ui/password-input";
 import { translations } from "@/i18n/translations";
 import type { AuthError } from "@/lib/auth/authErrors";
 import {
@@ -330,15 +333,17 @@ function PasswordSection() {
 							if (tooShort) setError(null);
 						}}
 					/>
-					{tooShort ? (
-						<Field.ErrorText>
-							{tPages.passwordTooShort(minLength)}
-						</Field.ErrorText>
-					) : minLength ? (
-						<Field.HelperText>
-							{tPages.passwordHint(minLength)}
-						</Field.HelperText>
-					) : null}
+					<PasswordStrengthMeter password={next} requiredLength={minLength}>
+						{tooShort ? (
+							<Field.ErrorText>
+								{tPages.passwordTooShort(minLength)}
+							</Field.ErrorText>
+						) : minLength ? (
+							<Field.HelperText>
+								{tPages.passwordHint(minLength)}
+							</Field.HelperText>
+						) : null}
+					</PasswordStrengthMeter>
 				</Field.Root>
 				<Button
 					type="submit"

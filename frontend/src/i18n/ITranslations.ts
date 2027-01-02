@@ -1,4 +1,5 @@
 import type { InstanceRole } from "@/api/auth";
+import type { PasswordStrength } from "@/lib/auth/passwordStrength";
 import type { ColorName } from "@/lib/types/board";
 import type { WorkspaceIconName } from "@/lib/types/workspace";
 import type { EmailInterval } from "@/lib/types/workspaceAccess";
@@ -67,6 +68,9 @@ export interface IAuthPages {
 	hidePassword: string;
 	passwordHint: (minLength: number) => string;
 	passwordTooShort: (minLength: number) => string;
+	/** Read out before the strength, which is shown on its own. */
+	passwordStrengthLabel: string;
+	passwordStrength: Record<PasswordStrength, string>;
 	/** The API could not be reached. */
 	unreachable: string;
 	retry: string;

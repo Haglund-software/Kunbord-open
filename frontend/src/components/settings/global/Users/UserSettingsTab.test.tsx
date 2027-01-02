@@ -356,6 +356,24 @@ describe("UserSettingsTab", () => {
 		expect(successToast).toHaveBeenCalledExactlyOnceWith(t.roleUpdated);
 	});
 
+	it("keeps a saved role when the users can't be refetched", async () => {
+		renderAsOwner();
+
+		const roles = await openRoles("Bo");
+		vi.mocked(getAllUsers).mockRejectedValue(new Error("down"));
+		fireEvent.click(roles.getByRole("option", { name: t.roles.Admin }));
+
+		await waitFor(() =>
+			expect(successToast).toHaveBeenCalledExactlyOnceWith(t.roleUpdated),
+		);
+		await waitFor(() => expect(getAllUsers).toHaveBeenCalledTimes(2));
+		const trigger = await roleSelectOf("Bo");
+		await waitFor(() =>
+			expect(trigger.getAttribute("aria-busy")).toBe("false"),
+		);
+		expect(trigger.textContent).toBe(t.roles.Admin);
+	});
+
 	it("goes back to the saved role when saving fails", async () => {
 		vi.mocked(setInstanceRole).mockRejectedValue(new Error("down"));
 		renderAsOwner();

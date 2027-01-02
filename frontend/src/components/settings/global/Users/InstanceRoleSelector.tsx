@@ -28,7 +28,10 @@ export function InstanceRoleSelector({
 	const t = translations[locale].settings.users;
 	const mutation = useMutation({
 		...setInstanceRoleMutation,
-		onSuccess: () => successToast(t.roleUpdated),
+		onSuccess: async (...args) => {
+			await setInstanceRoleMutation.onSuccess?.(...args);
+			successToast(t.roleUpdated);
+		},
 		onError: () => errorToast(t.saveFailed, t.saveFailedDescription, locale),
 	});
 

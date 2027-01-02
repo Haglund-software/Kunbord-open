@@ -7,6 +7,7 @@ import {
 	updateInstancePermissions,
 } from "@/api/instance";
 import type { InstancePermissions } from "@/lib/types/instance";
+import type { InstanceUser } from "@/lib/types/userInfo";
 import { queryKeys } from "./keys";
 
 /** What every account may do. Always stale: other admins' changes send no realtime event. */
@@ -47,6 +48,13 @@ export const updateInstancePermissionsMutation = mutationOptions({
 export const setInstanceRoleMutation = mutationOptions({
 	mutationKey: ["setInstanceRole"],
 	mutationFn: setInstanceRole,
+	// Written here too, so the old role doesn't come back when the refetch fails.
+	onSuccess: async (_result, { userId, role }, _onMutateResult, { client }) => {
+		await client.cancelQueries({ queryKey: queryKeys.allUsers });
+		client.setQueryData<Array<InstanceUser>>(queryKeys.allUsers, (all) =>
+			all?.map((user) => (user.id === userId ? { ...user, role } : user)),
+		);
+	},
 	onSettled: (_result, _error, _change, _onMutateResult, { client }) =>
 		refetchInstance(client),
 });

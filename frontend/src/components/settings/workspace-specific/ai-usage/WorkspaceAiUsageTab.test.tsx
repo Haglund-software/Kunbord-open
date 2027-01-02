@@ -146,7 +146,8 @@ beforeEach(() => {
 	);
 	vi.resetAllMocks();
 	queryClient = new QueryClient({
-		defaultOptions: { queries: { retry: false } },
+		// The usage query sets its own number of retries.
+		defaultOptions: { queries: { retry: false, retryDelay: 0 } },
 	});
 	queryClient.setQueryData<Session>(queryKeys.session, {
 		signedIn: true,
@@ -245,6 +246,23 @@ describe("a member's AI limit", () => {
 			expect(trigger.getAttribute("aria-busy")).toBe("false"),
 		);
 		expect(trigger.textContent).toBe(t.limitUnlimited);
+	});
+
+	it("stays when it is saved but the usage can't be refetched", async () => {
+		renderTab();
+
+		const limits = await openLimits("Cy");
+		vi.mocked(getWorkspaceAiUsage).mockRejectedValue(new Error("down"));
+		fireEvent.click(limits.getByRole("option", { name: TEN_K }));
+
+		await waitFor(() =>
+			expect(successToast).toHaveBeenCalledExactlyOnceWith(t.limitUpdated),
+		);
+		const trigger = await selectOf("Cy");
+		await waitFor(() =>
+			expect(trigger.getAttribute("aria-busy")).toBe("false"),
+		);
+		expect(trigger.textContent).toBe(short(10_000));
 	});
 
 	it("goes back to the saved limit when saving fails", async () => {

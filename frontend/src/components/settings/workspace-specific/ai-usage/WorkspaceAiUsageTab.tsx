@@ -241,9 +241,13 @@ function MemberLimitControl({
 	const locale = useAtomValue(LocaleAtom);
 	const t = translations[locale].settings.aiUsage;
 	const workspaceId = useAtomValue(SelectedWorkspaceIdAtom) ?? undefined;
+	const saveLimit = setAiLimitMutation(workspaceId);
 	const mutation = useMutation({
-		...setAiLimitMutation(workspaceId),
-		onSuccess: () => successToast(t.limitUpdated),
+		...saveLimit,
+		onSuccess: async (...args) => {
+			await saveLimit.onSuccess?.(...args);
+			successToast(t.limitUpdated);
+		},
 		onError: () =>
 			toaster.create({
 				title: t.limitSaveFailed,

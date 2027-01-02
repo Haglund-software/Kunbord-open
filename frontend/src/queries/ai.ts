@@ -18,6 +18,7 @@ import {
 	AI_INSTANCE_DISABLED_CODE,
 	AI_NOT_PERMITTED_CODE,
 } from "@/lib/aiUsage";
+import type { AiWorkspaceUsage } from "@/lib/types/aiUsage";
 import type { GeneratedCategory, GeneratedItem } from "@/lib/types/category";
 import { queryKeys } from "./keys";
 import { requireWorkspaceId } from "./shared";
@@ -103,6 +104,28 @@ export const setAiLimitMutation = (workspaceId: string | undefined) =>
 			monthlyTokenLimit: number | null;
 		}) =>
 			setAiLimit(requireWorkspaceId(workspaceId), userId, monthlyTokenLimit),
+		// Written here too, so the old limit doesn't come back when the refetch fails.
+		onSuccess: async (
+			_result,
+			{ userId, monthlyTokenLimit },
+			_onMutateResult,
+			{ client },
+		) => {
+			const queryKey = queryKeys.workspaceAiUsage(workspaceId);
+			await client.cancelQueries({ queryKey });
+			client.setQueryData<AiWorkspaceUsage>(
+				queryKey,
+				(usage) =>
+					usage && {
+						...usage,
+						members: usage.members.map((member) =>
+							member.userId === userId
+								? { ...member, monthlyTokenLimit }
+								: member,
+						),
+					},
+			);
+		},
 		// Refetch after a refusal too: the member's level, and so who can change it, may have changed.
 		onSettled: async (
 			_result,

@@ -13,12 +13,15 @@ import { LocaleAtom } from "@/utils/jotai/Locale";
 interface ColorSwatchProps {
 	color: BoardColor;
 	isActive: boolean;
+	/** Without the "Active" badge a border marks the colour, for a form that says itself whether it is saved. */
+	showActiveBadge?: boolean;
 	onSelect: () => void;
 }
 
 export function CustomColorSwatch({
 	color,
 	isActive,
+	showActiveBadge = true,
 	onSelect,
 }: ColorSwatchProps) {
 	const locale = useAtomValue(LocaleAtom);
@@ -29,6 +32,8 @@ export function CustomColorSwatch({
 			h="10"
 			variant="outline"
 			color={color.hexCode}
+			aria-pressed={isActive}
+			borderColor={isActive && !showActiveBadge ? color.hexCode : undefined}
 			bg={isActive ? `${color.hexCode}25` : "transparent"}
 			_hover={{
 				bg: `${color.hexCode}25`,
@@ -51,7 +56,7 @@ export function CustomColorSwatch({
 				<Text fontSize="sm" color="fg">
 					{colorLabel(color.name, locale)}
 				</Text>
-				{isActive && (
+				{isActive && showActiveBadge && (
 					<Float offsetX="5" offsetY="1">
 						<Badge colorPalette="green">
 							{translations[locale].common.activeColorBadge}

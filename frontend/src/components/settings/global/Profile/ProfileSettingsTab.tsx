@@ -179,6 +179,8 @@ function ProfileForm({ userInfo }: { userInfo: UserInfo | undefined }) {
 							{boardColors.map((color) => (
 								<CustomColorSwatch
 									isActive={color.id === selectedColor}
+									// The picked colour isn't in use until it is saved, and the save button shows whether it is.
+									showActiveBadge={false}
 									key={color.id}
 									color={color}
 									onSelect={() => setSelectedColor(color.id)}

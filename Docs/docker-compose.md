@@ -15,6 +15,8 @@ curl -fL -o .env https://github.com/Haglund-software/Kunbord-open/releases/lates
 
 In Windows PowerShell, write `curl.exe` instead of `curl`. Compose then pulls the images from
 [Docker Hub](https://hub.docker.com/r/vegdak/kunbord). They are for x64 (amd64) machines.
+The same images are on GitHub Container Registry. To pull them from there, replace `vegdak/kunbord` with
+`ghcr.io/haglund-software/kunbord` in `docker-compose.yml`, and again each time you download a new one.
 
 **To build it from the code**, clone the repository and run this in its root. `docker-compose.override.yml`, which
 Compose reads on its own, makes it build the images instead of pulling them:

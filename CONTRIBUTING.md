@@ -62,14 +62,16 @@ git push origin v0.0.2
 ```
 
 `.github/workflows/release.yml` then runs the checks, builds the images and starts them with only the files a user
-downloads. If that works, it pushes them to [Docker Hub](https://hub.docker.com/r/vegdak/kunbord) as
-`backend-`, `frontend-` and `caddy-<version>`, plus `-latest`, and creates the GitHub release with
-`docker-compose.yml` and `env.example`.
+downloads. If that works, it pushes them to [Docker Hub](https://hub.docker.com/r/vegdak/kunbord) and to
+GitHub Container Registry (`ghcr.io/haglund-software/kunbord`) as `backend-`, `frontend-` and `caddy-<version>`, plus
+`-latest`, and creates the GitHub release with `docker-compose.yml` and `env.example`.
 
 - The tag is `v` and three numbers. A pre-release such as `v0.1.0-rc.1` is published without moving `latest`.
 - The build puts the version in the backend and frontend images, and the settings menu shows it. Images built any other
   way say `dev`, unless `KUNBORD_VERSION` is set when they are built.
 - It needs the repository secret `DOCKERHUB_TOKEN`, a Docker Hub access token with read and write access.
+- GitHub Container Registry uses the workflow's own token. After the first push there, check in the package's settings
+  on GitHub that it is public.
 - Say in the release notes when an update needs a new setting.
 - Make a patch release now and then without code changes too, so the images get security fixes from their base images.
 

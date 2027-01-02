@@ -8,18 +8,27 @@ import {
 	render,
 	screen,
 	waitFor,
+	within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { updateWorkspacePreferences } from "@/api";
 import { getAiUsage } from "@/api/ai";
 import type { InstanceRole, Session } from "@/api/auth";
 import { getSession } from "@/api/auth";
 import { setInstanceAi } from "@/api/instance";
 import { en } from "@/i18n/english";
+import type { AiUsageSummary } from "@/lib/types/aiUsage";
 import type { Workspace } from "@/lib/types/workspace";
 import type { WorkspaceSettings } from "@/lib/types/workspaceSettings";
 import { DEFAULT_WORKSPACE_PREFERENCES } from "@/lib/types/workspaceSettings";
 import { queryKeys } from "@/queries/keys";
+import { makeWorkspace } from "@/test/fixtures/workspace";
 import { AiUsageSettingsTab } from "./AiUsageSettingsTab";
+
+vi.mock("@/api", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/api")>()),
+	updateWorkspacePreferences: vi.fn(),
+}));
 
 vi.mock("@/api/ai", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/api/ai")>()),
@@ -37,7 +46,19 @@ vi.mock("@/api/instance", async (importOriginal) => ({
 }));
 
 const t = en.settings.aiUsage;
-const WORKSPACE = { id: "ws-1", name: "Mine", access: "owner" } as Workspace;
+const WORKSPACE = makeWorkspace({ id: "ws-1", name: "Mine" });
+const SHARED = makeWorkspace({
+	id: "ws-2",
+	name: "Ours",
+	publicity: "shared",
+	numberOfMembers: 5,
+});
+const NOT_OWNED = makeWorkspace({
+	id: "ws-3",
+	name: "Theirs",
+	publicity: "shared",
+	access: "admin",
+});
 
 let queryClient: QueryClient;
 
@@ -54,6 +75,38 @@ const sessionOf = (
 	canUseAi,
 	canCreateWorkspaces: true,
 });
+
+function usageOf(
+	tokens: Array<[workspaceId: string | null, totalTokens: number]>,
+	limit: number | null = 100_000,
+): AiUsageSummary {
+	return {
+		periodStart: "2027-01-01",
+		pool: {
+			limit,
+			used: tokens.reduce((sum, [, total]) => sum + total, 0),
+			workspaces: tokens.map(([workspaceId, totalTokens]) => ({
+				workspaceId,
+				inputTokens: totalTokens,
+				outputTokens: 0,
+				totalTokens,
+			})),
+		},
+		sharedPools: [],
+	};
+}
+
+function setWorkspaces(...workspaces: Array<Workspace>) {
+	queryClient.setQueryData(queryKeys.userWorkspaces, workspaces);
+	for (const { id } of workspaces) {
+		queryClient.setQueryData(queryKeys.workspaceSettings(id), {
+			preferences: {
+				...DEFAULT_WORKSPACE_PREFERENCES,
+				isAiTextSuggestionsEnabled: true,
+			},
+		} as WorkspaceSettings);
+	}
+}
 
 function renderTab(session: Session) {
 	vi.mocked(getSession).mockResolvedValue(session);
@@ -74,15 +127,12 @@ beforeEach(() => {
 	vi.resetAllMocks();
 	vi.mocked(getAiUsage).mockReturnValue(new Promise(() => {}));
 	queryClient = new QueryClient({
-		defaultOptions: { queries: { retry: false, staleTime: 60_000 } },
-	});
-	queryClient.setQueryData(queryKeys.userWorkspaces, [WORKSPACE]);
-	queryClient.setQueryData(queryKeys.workspaceSettings(WORKSPACE.id), {
-		preferences: {
-			...DEFAULT_WORKSPACE_PREFERENCES,
-			isAiTextSuggestionsEnabled: true,
+		// The usage query sets its own number of retries.
+		defaultOptions: {
+			queries: { retry: false, retryDelay: 0, staleTime: 60_000 },
 		},
-	} as WorkspaceSettings);
+	});
+	setWorkspaces(WORKSPACE);
 });
 
 afterEach(() => {
@@ -141,5 +191,105 @@ describe("AiUsageSettingsTab", () => {
 
 		expect(screen.getByText(t.notPermitted)).toBeTruthy();
 		expect(switchFor(t.toggleAriaLabel(WORKSPACE.name))?.disabled).toBe(false);
+	});
+
+	it("lists each owned workspace once, with its tokens, who is in it and its switch", async () => {
+		setWorkspaces(WORKSPACE, SHARED, NOT_OWNED);
+		vi.mocked(getAiUsage).mockResolvedValue(
+			usageOf([
+				[SHARED.id, 42_000],
+				[WORKSPACE.id, 1_000],
+			]),
+		);
+		renderTab(sessionOf("Member"));
+
+		expect(await screen.findByText(t.memberUsage("42,000"))).toBeTruthy();
+		expect(screen.getByText(t.memberUsage("1,000"))).toBeTruthy();
+		for (const { name } of [WORKSPACE, SHARED]) {
+			expect(screen.getAllByText(name)).toHaveLength(1);
+			expect(screen.getByRole("progressbar", { name })).toBeTruthy();
+			expect(switchFor(t.toggleAriaLabel(name))).toBeTruthy();
+		}
+		expect(screen.getByText(t.collaborators(5))).toBeTruthy();
+		expect(screen.queryByText(NOT_OWNED.name)).toBeNull();
+		// In the order of the workspace menu, not by tokens.
+		expect(
+			screen
+				.getByText(WORKSPACE.name)
+				.compareDocumentPosition(screen.getByText(SHARED.name)),
+		).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+	});
+
+	it("shows no tokens for a workspace that used none, and no bars without a monthly limit", async () => {
+		vi.mocked(getAiUsage).mockResolvedValue(usageOf([], null));
+		renderTab(sessionOf("Member"));
+
+		expect(await screen.findByText(t.memberUsage("0"))).toBeTruthy();
+		expect(screen.queryByRole("progressbar")).toBeNull();
+		expect(screen.queryByText(t.deletedWorkspaces)).toBeNull();
+	});
+
+	it("shows what deleted workspaces used, with nothing to switch", async () => {
+		vi.mocked(getAiUsage).mockResolvedValue(usageOf([[null, 3_000]]));
+		renderTab(sessionOf("Member"));
+
+		expect(await screen.findByText(t.deletedWorkspaces)).toBeTruthy();
+		expect(screen.getByText(t.memberUsage("3,000"))).toBeTruthy();
+		expect(screen.getAllByRole("checkbox")).toHaveLength(1);
+	});
+
+	it("keeps the workspaces' switches when the usage can't be loaded", async () => {
+		vi.mocked(getAiUsage).mockRejectedValue(new Error("offline"));
+		renderTab(sessionOf("Member"));
+
+		expect(await screen.findByText(t.loadFailed)).toBeTruthy();
+		expect(switchFor(t.toggleAriaLabel(WORKSPACE.name))?.disabled).toBe(false);
+		expect(screen.queryByText(t.memberUsage("…"))).toBeNull();
+	});
+
+	it("says what drafts may see, and opens the switches that change it", async () => {
+		vi.mocked(updateWorkspacePreferences).mockReturnValue(
+			new Promise(() => {}),
+		);
+		renderTab(sessionOf("Member"));
+		const recentItems = t.contextToggleAriaLabel(
+			t.contextRecentItems,
+			WORKSPACE.name,
+		);
+
+		const summary = screen.getByRole("button", {
+			name: `${t.contextSummary("board names and category names")} (${WORKSPACE.name})`,
+		});
+		expect(switchFor(recentItems)).toBeNull();
+
+		fireEvent.click(summary);
+		const toggle = await screen.findByRole("checkbox", { name: recentItems });
+		fireEvent.click(toggle);
+
+		await waitFor(() =>
+			expect(updateWorkspacePreferences).toHaveBeenCalledWith(
+				{ aiContextIncludeRecentItems: true },
+				WORKSPACE.id,
+			),
+		);
+		expect(
+			within(summary).getByText(
+				t.contextSummary("board names, category names and recent item names"),
+			),
+		).toBeTruthy();
+	});
+
+	it("says so when drafts may see none of the choices", () => {
+		queryClient.setQueryData(queryKeys.workspaceSettings(WORKSPACE.id), {
+			preferences: {
+				...DEFAULT_WORKSPACE_PREFERENCES,
+				isAiTextSuggestionsEnabled: true,
+				aiContextExcludeBoards: true,
+				aiContextExcludeCategories: true,
+			},
+		} as WorkspaceSettings);
+		renderTab(sessionOf("Member"));
+
+		expect(screen.getByText(t.contextSummaryNone)).toBeTruthy();
 	});
 });

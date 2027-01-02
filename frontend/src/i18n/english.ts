@@ -706,10 +706,9 @@ export const en: ITranslations = {
 			low: "You've used most of this month's tokens.",
 			exhausted: (date: string) =>
 				`This month's tokens are used up. AI suggestions in your workspaces are paused until ${date}.`,
-			byWorkspaceTitle: "Usage by workspace",
-			byWorkspaceNote:
-				"This month only. Tokens used in workspaces you've deleted still count, combined into one row.",
 			deletedWorkspaces: "Deleted workspaces",
+			deletedWorkspacesNote:
+				"Tokens they used before you deleted them still count this month.",
 			workspaceTitle: "AI usage",
 			workspaceDescription:
 				"AI suggestions in this workspace use the owner's monthly AI tokens, which are shared by all their workspaces.",
@@ -751,9 +750,9 @@ export const en: ITranslations = {
 			sharedUsage: (owner: string, tokens: string) =>
 				`${tokens} of ${owner}'s tokens`,
 			unknownOwner: "a workspace owner",
-			workspacesTitle: "AI suggestions in your workspaces",
+			workspacesTitle: "AI in your workspaces",
 			workspacesExplainer:
-				"Choose which of your workspaces show AI suggestions for item names, descriptions and categories and AI item drafts, and what drafts may see. What people type into those fields is sent to an AI model.",
+				"Choose which of your workspaces show AI suggestions for item names, descriptions and categories and AI item drafts, and what drafts may see. What people type into those fields is sent to an AI model. The tokens are this month's.",
 			workspacesEmpty:
 				"You don't own any workspaces yet. In a shared workspace, the owner decides whether AI suggestions are on.",
 			workspacesLoadFailed: "Could not load this workspace's setting.",
@@ -762,7 +761,9 @@ export const en: ITranslations = {
 				count === 0
 					? "No collaborators yet"
 					: `${count} ${count === 1 ? "collaborator" : "collaborators"}`,
-			contextTitle: "What AI sees when drafting items",
+			contextSummary: (seen: string) => `AI drafts see ${seen}`,
+			contextSummaryNone:
+				"AI drafts only see the names of the workspace and the board they are for",
 			contextBoards: "Board names",
 			contextBoardsDescription:
 				"Drafts see the names of the workspace's other boards, so items fit the board they are for.",

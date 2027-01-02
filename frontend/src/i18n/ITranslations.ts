@@ -725,11 +725,9 @@ export interface ISettingsAiUsage {
 	resetsOn: (date: string) => string;
 	low: string;
 	exhausted: (date: string) => string;
-	/** How much each of the signed-in owner's workspaces used this month. */
-	byWorkspaceTitle: string;
-	byWorkspaceNote: string;
 	/** The combined usage of the owner's deleted workspaces. */
 	deletedWorkspaces: string;
+	deletedWorkspacesNote: string;
 	/** The workspace's AI usage tab. */
 	workspaceTitle: string;
 	workspaceDescription: string;
@@ -776,7 +774,7 @@ export interface ISettingsAiUsage {
 	sharedExplainer: string;
 	sharedUsage: (owner: string, tokens: string) => string;
 	unknownOwner: string;
-	/** Turning suggestions on or off for each workspace the user owns. */
+	/** Each workspace the user owns: its tokens this month, and turning suggestions on or off. */
 	workspacesTitle: string;
 	workspacesExplainer: string;
 	workspacesEmpty: string;
@@ -785,7 +783,9 @@ export interface ISettingsAiUsage {
 	/** How many people other than the owner are in a shared workspace. */
 	collaborators: (count: number) => string;
 	/** What AI item drafts may see in a workspace; shown while its suggestions are on. */
-	contextTitle: string;
+	contextSummary: (seen: string) => string;
+	/** In place of the summary when every one of the choices below is off. */
+	contextSummaryNone: string;
 	contextBoards: string;
 	contextBoardsDescription: string;
 	contextCategories: string;

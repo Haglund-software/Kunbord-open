@@ -26,9 +26,52 @@ export type UsageBreakdownRow = {
 };
 
 /**
- * One row per person or workspace: their tokens and a bar for their share of `limit`. With no limit (null) there is
+ * One person's or workspace's tokens this month, and a bar for their share of `limit`. With no limit (null) there is
  * no share to show, so only the tokens.
  */
+export function UsageShare({
+	label,
+	totalTokens,
+	limit,
+}: {
+	/** The bar's accessible name. */
+	label: string;
+	totalTokens: number;
+	limit: number | null;
+}) {
+	const locale = useAtomValue(LocaleAtom);
+	const t = translations[locale].settings.aiUsage;
+
+	return (
+		<HStack gap="3">
+			{limit === null ? null : (
+				<Progress.Root
+					flex="1"
+					size="xs"
+					value={aiUsagePercent(totalTokens, limit)}
+					colorPalette="gray"
+				>
+					{/* The track is the progressbar: on the root the label would reach nobody. */}
+					<Progress.Track aria-label={label}>
+						<Progress.Range />
+					</Progress.Track>
+				</Progress.Root>
+			)}
+			<Text
+				fontSize="xs"
+				color="fg.muted"
+				flexShrink={0}
+				// The same width in every row, so the bars are equally long and can be compared.
+				minW={limit === null ? undefined : "24"}
+				textAlign={limit === null ? undefined : "end"}
+			>
+				{t.memberUsage(formatTokenCount(totalTokens, locale))}
+			</Text>
+		</HStack>
+	);
+}
+
+/** One row per person: who they are, a control if they have one, and their tokens. */
 export function UsageBreakdownList({
 	rows,
 	limit,
@@ -36,9 +79,6 @@ export function UsageBreakdownList({
 	rows: Array<UsageBreakdownRow>;
 	limit: number | null;
 }) {
-	const locale = useAtomValue(LocaleAtom);
-	const t = translations[locale].settings.aiUsage;
-
 	return (
 		<Stack gap="0" separator={<StackSeparator />}>
 			{rows.map((row) => (
@@ -54,24 +94,11 @@ export function UsageBreakdownList({
 						</Box>
 						{row.action}
 					</HStack>
-					<HStack gap="3">
-						{limit === null ? null : (
-							<Progress.Root
-								flex="1"
-								size="xs"
-								value={aiUsagePercent(row.totalTokens, limit)}
-								colorPalette="gray"
-								aria-label={row.label}
-							>
-								<Progress.Track>
-									<Progress.Range />
-								</Progress.Track>
-							</Progress.Root>
-						)}
-						<Text fontSize="xs" color="fg.muted" flexShrink={0}>
-							{t.memberUsage(formatTokenCount(row.totalTokens, locale))}
-						</Text>
-					</HStack>
+					<UsageShare
+						label={row.label}
+						totalTokens={row.totalTokens}
+						limit={limit}
+					/>
 					{row.note ? (
 						<Text fontSize="xs" color="fg.muted">
 							{row.note}

@@ -1,4 +1,7 @@
 import {
+	Button,
+	Center,
+	Collapsible,
 	HStack,
 	Icon,
 	Stack,
@@ -9,13 +12,13 @@ import {
 } from "@chakra-ui/react";
 import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, ChevronDown, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import {
 	AiTokenMeter,
 	AiUsageCardFallback,
 } from "@/components/settings/ai-usage/AiTokenMeter";
-import { UsageBreakdownList } from "@/components/settings/ai-usage/UsageBreakdownList";
+import { UsageShare } from "@/components/settings/ai-usage/UsageBreakdownList";
 import { SettingsWorkspacePage } from "@/components/settings/SettingsWorkspacePage";
 import {
 	InfoTooltip,
@@ -24,6 +27,7 @@ import {
 import { errorToast } from "@/components/ui/common/toaster";
 import { WorkspaceIdentity } from "@/components/ui/workspace/WorkspaceIdentity";
 import { WorkspacePublicityBadge } from "@/components/ui/workspace/WorkspaceStatusBadges";
+import { intlLocale } from "@/i18n/intlLocale";
 import { translations } from "@/i18n/translations";
 import {
 	aiUsageLevel,
@@ -32,12 +36,9 @@ import {
 	formatTokenCount,
 } from "@/lib/aiUsage";
 import { useAuth } from "@/lib/auth/session";
-import type {
-	AiSharedPoolUsage,
-	AiUsageSummary,
-	AiWorkspaceTotal,
-} from "@/lib/types/aiUsage";
+import type { AiSharedPoolUsage, AiUsageSummary } from "@/lib/types/aiUsage";
 import type { Workspace } from "@/lib/types/workspace";
+import type { WorkspacePreferences } from "@/lib/types/workspaceSettings";
 import { resolveUserDisplayName } from "@/lib/userDisplay";
 import { isWorkspaceAccountOwner } from "@/lib/workspaceAccess";
 import { isSharedWorkspace } from "@/lib/workspacePublicity";
@@ -52,8 +53,8 @@ import { LocaleAtom } from "@/utils/jotai/Locale";
 
 /**
  * AI tokens are the owner's, shared by every workspace they own, so this page is account-wide: the month's tokens
- * and when they reset, how much each of their workspaces used, what the user drew from other owners' pools, and
- * which of their workspaces show AI suggestions at all. Who used them is on each workspace's AI usage tab.
+ * and when they reset, how much each of their workspaces used and whether it shows AI suggestions at all, and what the
+ * user drew from other owners' pools. Who used them is on each workspace's AI usage tab.
  * Above that, whether AI is on for the whole Kunbord, which the Owner and Admins decide.
  */
 export function AiUsageSettingsTab() {
@@ -74,16 +75,13 @@ export function AiUsageSettingsTab() {
 						onRetry={() => void usage.refetch()}
 					/>
 				)}
-				{usage.data && usage.data.pool.workspaces.length > 0 ? (
-					<WorkspaceBreakdownCard
-						workspaces={usage.data.pool.workspaces}
-						limit={usage.data.pool.limit}
-					/>
-				) : null}
+				<OwnedWorkspacesCard
+					pool={usage.data?.pool}
+					isUsagePending={usage.isPending}
+				/>
 				{usage.data && usage.data.sharedPools.length > 0 ? (
 					<SharedPoolsCard pools={usage.data.sharedPools} />
 				) : null}
-				<WorkspaceSuggestionsCard />
 			</VStack>
 		</SettingsWorkspacePage>
 	);
@@ -210,49 +208,6 @@ function TokenUsageCard({ usage }: { usage: AiUsageSummary }) {
 	);
 }
 
-/** How much of the signed-in owner's pool each of their workspaces used. */
-function WorkspaceBreakdownCard({
-	workspaces,
-	limit,
-}: {
-	workspaces: Array<AiWorkspaceTotal>;
-	limit: number | null;
-}) {
-	const locale = useAtomValue(LocaleAtom);
-	const t = translations[locale].settings.aiUsage;
-	const userWorkspaces = useQuery(userWorkspacesQuery(true));
-	const names = new Map(
-		(userWorkspaces.data ?? []).map((workspace) => [
-			workspace.id,
-			workspace.name,
-		]),
-	);
-
-	const nameOf = (workspaceId: string | null) => {
-		// The server combines the owner's deleted workspaces into one row without an id.
-		if (workspaceId === null) return t.deletedWorkspaces;
-		return names.get(workspaceId) ?? "…";
-	};
-
-	return (
-		<PreferenceCard title={t.byWorkspaceTitle}>
-			<Stack gap="3">
-				<Text fontSize="sm" color="fg.muted">
-					{t.byWorkspaceNote}
-				</Text>
-				<UsageBreakdownList
-					limit={limit}
-					rows={workspaces.map((workspace) => ({
-						key: workspace.workspaceId ?? "deleted",
-						label: nameOf(workspace.workspaceId),
-						totalTokens: workspace.totalTokens,
-					}))}
-				/>
-			</Stack>
-		</PreferenceCard>
-	);
-}
-
 /** Tokens the user drew from other owners' pools, in workspaces shared with them. */
 function SharedPoolsCard({ pools }: { pools: Array<AiSharedPoolUsage> }) {
 	const locale = useAtomValue(LocaleAtom);
@@ -288,18 +243,42 @@ function SharedPoolsCard({ pools }: { pools: Array<AiSharedPoolUsage> }) {
 }
 
 /**
- * AI on or off, and what item drafts may see, for each workspace the user owns: owners pay for the tokens, so
- * only they can change it. While AI is off for everyone the choices show, but wait.
+ * Each workspace the user owns: how much of their tokens it used, AI on or off, and what item drafts may see. Owners
+ * pay for the tokens, so only they can change it. While AI is off for everyone the choices show, but wait.
  */
-function WorkspaceSuggestionsCard() {
+function OwnedWorkspacesCard({
+	pool,
+	isUsagePending,
+}: {
+	/** Undefined while it loads and when it can't be loaded; the switches work without it. */
+	pool: AiUsageSummary["pool"] | undefined;
+	isUsagePending: boolean;
+}) {
 	const locale = useAtomValue(LocaleAtom);
 	const t = translations[locale].settings.aiUsage;
 	const { session } = useAuth();
 	const instanceOff = session?.aiEnabled === false;
 	const workspaces = useQuery(userWorkspacesQuery(true));
+	// In the order of the workspace menu. By tokens, as the usage comes, a switch would move once the usage has loaded.
 	const owned = (workspaces.data ?? []).filter((workspace) =>
 		isWorkspaceAccountOwner(workspace),
 	);
+	// The server combines the owner's deleted workspaces into one row without an id.
+	const deleted = pool?.workspaces.find((total) => total.workspaceId === null);
+
+	const usageOf = (workspace: Workspace) => {
+		if (!pool) return isUsagePending ? <UsageLoading /> : null;
+		const total = pool.workspaces.find(
+			({ workspaceId }) => workspaceId === workspace.id,
+		);
+		return (
+			<UsageShare
+				label={workspace.name}
+				totalTokens={total?.totalTokens ?? 0}
+				limit={pool.limit}
+			/>
+		);
+	};
 
 	return (
 		<PreferenceCard title={t.workspacesTitle}>
@@ -318,19 +297,80 @@ function WorkspaceSuggestionsCard() {
 					<Text fontSize="sm" color="fg.muted">
 						{t.workspacesEmpty}
 					</Text>
-				) : (
-					<Stack gap="0" separator={<StackSeparator />}>
-						{owned.map((workspace) => (
-							<WorkspaceAiSettings
-								key={workspace.id}
-								workspace={workspace}
-								disabled={instanceOff}
-							/>
-						))}
-					</Stack>
-				)}
+				) : null}
+				<Stack gap="0" separator={<StackSeparator />}>
+					{owned.map((workspace) => (
+						<OwnedWorkspaceRow
+							key={workspace.id}
+							workspace={workspace}
+							usage={usageOf(workspace)}
+							disabled={instanceOff}
+						/>
+					))}
+					{pool && deleted ? (
+						<DeletedWorkspacesRow
+							totalTokens={deleted.totalTokens}
+							limit={pool.limit}
+						/>
+					) : null}
+				</Stack>
 			</Stack>
 		</PreferenceCard>
+	);
+}
+
+/** As tall as the usage, so the rows stay where they are when it has loaded. */
+function UsageLoading() {
+	const locale = useAtomValue(LocaleAtom);
+	const t = translations[locale].settings.aiUsage;
+
+	return (
+		<Text fontSize="xs" color="fg.muted">
+			{t.memberUsage("…")}
+		</Text>
+	);
+}
+
+/** Has no switch, only the tokens the deleted workspaces used before they were deleted. */
+function DeletedWorkspacesRow({
+	totalTokens,
+	limit,
+}: {
+	totalTokens: number;
+	limit: number | null;
+}) {
+	const locale = useAtomValue(LocaleAtom);
+	const t = translations[locale].settings.aiUsage;
+
+	return (
+		// The end padding is the room the switch takes in the other rows, so the bars line up.
+		<HStack gap="3" py="3" pe={{ base: "3.25rem", sm: "14" }} align="start">
+			<Center
+				aria-hidden="true"
+				boxSize="9"
+				rounded="md"
+				bg="bg.muted"
+				color="fg.muted"
+				flexShrink={0}
+			>
+				<Icon size="md">
+					<Trash2 />
+				</Icon>
+			</Center>
+			<Stack gap="1" flex="1" minW="0">
+				<Text fontSize="sm" fontWeight="medium" lineHeight="short">
+					{t.deletedWorkspaces}
+				</Text>
+				<Text fontSize="xs" color="fg.muted">
+					{t.deletedWorkspacesNote}
+				</Text>
+				<UsageShare
+					label={t.deletedWorkspaces}
+					totalTokens={totalTokens}
+					limit={limit}
+				/>
+			</Stack>
+		</HStack>
 	);
 }
 
@@ -351,12 +391,14 @@ function WorkspaceAudience({ workspace }: { workspace: Workspace }) {
 	);
 }
 
-/** One owned workspace: AI suggestions on or off, and while on, what item drafts may see. */
-function WorkspaceAiSettings({
+/** One owned workspace: its tokens, AI suggestions on or off, and while on, what item drafts may see. */
+function OwnedWorkspaceRow({
 	workspace,
+	usage,
 	disabled,
 }: {
 	workspace: Workspace;
+	usage: ReactNode;
 	disabled: boolean;
 }) {
 	const locale = useAtomValue(LocaleAtom);
@@ -365,15 +407,15 @@ function WorkspaceAiSettings({
 		workspace.id,
 	);
 	const preferences = data?.preferences;
-	const contextDisabled = disabled || mutation.isPending;
 
 	return (
-		<Stack gap="1" py="3">
-			<HStack justify="space-between" gap="3">
+		<Stack gap="2" py="3">
+			<HStack justify="space-between" gap={{ base: "3", sm: "4" }}>
 				<WorkspaceIdentity
 					workspace={workspace}
 					badge={<WorkspaceAudience workspace={workspace} />}
 				>
+					{usage}
 					{isError ? (
 						<Text fontSize="xs" color="fg.muted">
 							{t.workspacesLoadFailed}
@@ -382,6 +424,7 @@ function WorkspaceAiSettings({
 				</WorkspaceIdentity>
 				<Switch.Root
 					size="md"
+					flexShrink={0}
 					checked={preferences?.isAiTextSuggestionsEnabled ?? false}
 					disabled={disabled || isPending || isError || mutation.isPending}
 					onCheckedChange={(e) =>
@@ -397,6 +440,91 @@ function WorkspaceAiSettings({
 
 			{/* Off, nothing is sent at all, so what drafts may see only matters while on. */}
 			{preferences?.isAiTextSuggestionsEnabled ? (
+				<DraftContext
+					workspaceName={workspace.name}
+					preferences={preferences}
+					disabled={disabled || mutation.isPending}
+					onChange={mutation.mutate}
+				/>
+			) : null}
+		</Stack>
+	);
+}
+
+/** What item drafts may see in one workspace: in a sentence, which opens the switches that change it. */
+function DraftContext({
+	workspaceName,
+	preferences,
+	disabled,
+	onChange,
+}: {
+	workspaceName: string;
+	preferences: WorkspacePreferences;
+	disabled: boolean;
+	onChange: (change: Partial<WorkspacePreferences>) => void;
+}) {
+	const locale = useAtomValue(LocaleAtom);
+	const t = translations[locale].settings.aiUsage;
+
+	// The switches read as "include"; two are stored as "exclude" so their default is false.
+	const choices = [
+		{
+			label: t.contextBoards,
+			description: t.contextBoardsDescription,
+			checked: !preferences.aiContextExcludeBoards,
+			change: (checked: boolean) => ({ aiContextExcludeBoards: !checked }),
+		},
+		{
+			label: t.contextCategories,
+			description: t.contextCategoriesDescription,
+			checked: !preferences.aiContextExcludeCategories,
+			change: (checked: boolean) => ({ aiContextExcludeCategories: !checked }),
+		},
+		{
+			label: t.contextRecentItems,
+			description: t.contextRecentItemsDescription,
+			checked: preferences.aiContextIncludeRecentItems,
+			change: (checked: boolean) => ({ aiContextIncludeRecentItems: checked }),
+		},
+	];
+	const seen = choices
+		.filter((choice) => choice.checked)
+		.map((choice) => choice.label.toLocaleLowerCase(intlLocale(locale)));
+	const summary =
+		seen.length === 0
+			? t.contextSummaryNone
+			: t.contextSummary(
+					new Intl.ListFormat(intlLocale(locale), {
+						type: "conjunction",
+					}).format(seen),
+				);
+
+	return (
+		// In line with the name, where there is room for it.
+		<Collapsible.Root lazyMount unmountOnExit ps={{ base: "0", sm: "12" }}>
+			<Collapsible.Trigger asChild>
+				<Button
+					variant="plain"
+					size="xs"
+					h="auto"
+					minH="6"
+					px="0"
+					color="fg.muted"
+					fontWeight="normal"
+					textAlign="start"
+					whiteSpace="normal"
+					// Every workspace has one, so the label names the workspace too.
+					aria-label={`${summary} (${workspaceName})`}
+					css={{
+						"& svg": { transition: "transform 0.15s ease" },
+						"&[data-state=open] svg": { transform: "rotate(180deg)" },
+					}}
+				>
+					{summary}
+					<ChevronDown />
+				</Button>
+			</Collapsible.Trigger>
+			<Collapsible.Content>
 				<Stack
 					gap="0"
 					mt="1"
@@ -404,52 +532,20 @@ function WorkspaceAiSettings({
 					borderStartWidth="2px"
 					borderColor="border.muted"
 				>
-					<Text fontSize="xs" fontWeight="medium" color="fg.muted" py="1">
-						{t.contextTitle}
-					</Text>
-					{/* The switches read as "include"; two are stored as "exclude" so their default is false. */}
-					<ContextToggle
-						label={t.contextBoards}
-						description={t.contextBoardsDescription}
-						ariaLabel={t.contextToggleAriaLabel(
-							t.contextBoards,
-							workspace.name,
-						)}
-						checked={!preferences.aiContextExcludeBoards}
-						disabled={contextDisabled}
-						onCheckedChange={(checked) =>
-							mutation.mutate({ aiContextExcludeBoards: !checked })
-						}
-					/>
-					<ContextToggle
-						label={t.contextCategories}
-						description={t.contextCategoriesDescription}
-						ariaLabel={t.contextToggleAriaLabel(
-							t.contextCategories,
-							workspace.name,
-						)}
-						checked={!preferences.aiContextExcludeCategories}
-						disabled={contextDisabled}
-						onCheckedChange={(checked) =>
-							mutation.mutate({ aiContextExcludeCategories: !checked })
-						}
-					/>
-					<ContextToggle
-						label={t.contextRecentItems}
-						description={t.contextRecentItemsDescription}
-						ariaLabel={t.contextToggleAriaLabel(
-							t.contextRecentItems,
-							workspace.name,
-						)}
-						checked={preferences.aiContextIncludeRecentItems}
-						disabled={contextDisabled}
-						onCheckedChange={(checked) =>
-							mutation.mutate({ aiContextIncludeRecentItems: checked })
-						}
-					/>
+					{choices.map(({ label, description, checked, change }) => (
+						<ContextToggle
+							key={label}
+							label={label}
+							description={description}
+							ariaLabel={t.contextToggleAriaLabel(label, workspaceName)}
+							checked={checked}
+							disabled={disabled}
+							onCheckedChange={(next) => onChange(change(next))}
+						/>
+					))}
 				</Stack>
-			) : null}
-		</Stack>
+			</Collapsible.Content>
+		</Collapsible.Root>
 	);
 }
 

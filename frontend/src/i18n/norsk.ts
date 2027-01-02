@@ -702,10 +702,9 @@ export const no: ITranslations = {
 			low: "Du har brukt det meste av denne månedens tokens.",
 			exhausted: (date: string) =>
 				`Denne månedens tokens er brukt opp. KI-forslag i arbeidsområdene dine er satt på pause til ${date}.`,
-			byWorkspaceTitle: "Bruk per arbeidsområde",
-			byWorkspaceNote:
-				"Bare denne måneden. Tokens brukt i arbeidsområder du har slettet teller fortsatt, slått sammen til én rad.",
 			deletedWorkspaces: "Slettede arbeidsområder",
+			deletedWorkspacesNote:
+				"Tokens de brukte før du slettet dem, teller fortsatt denne måneden.",
 			workspaceTitle: "KI-bruk",
 			workspaceDescription:
 				"KI-forslag i dette arbeidsområdet bruker eierens månedlige KI-tokens, som deles av alle arbeidsområdene til eieren.",
@@ -747,9 +746,9 @@ export const no: ITranslations = {
 			sharedUsage: (owner: string, tokens: string) =>
 				`${tokens} av tokenene til ${owner}`,
 			unknownOwner: "en arbeidsområdeeier",
-			workspacesTitle: "KI-forslag i arbeidsområdene dine",
+			workspacesTitle: "KI i arbeidsområdene dine",
 			workspacesExplainer:
-				"Velg hvilke av arbeidsområdene dine som viser KI-forslag til elementnavn, beskrivelser og kategorier og KI-utkast til elementer, og hva utkastene kan se. Det folk skriver i disse feltene, sendes til en KI-modell.",
+				"Velg hvilke av arbeidsområdene dine som viser KI-forslag til elementnavn, beskrivelser og kategorier og KI-utkast til elementer, og hva utkastene kan se. Det folk skriver i disse feltene, sendes til en KI-modell. Antall tokens gjelder denne måneden.",
 			workspacesEmpty:
 				"Du eier ingen arbeidsområder ennå. I et delt arbeidsområde er det eieren som bestemmer om KI-forslag er på.",
 			workspacesLoadFailed:
@@ -759,7 +758,9 @@ export const no: ITranslations = {
 				count === 0
 					? "Ingen samarbeidspartnere ennå"
 					: `${count} ${count === 1 ? "samarbeidspartner" : "samarbeidspartnere"}`,
-			contextTitle: "Hva KI ser når den lager elementutkast",
+			contextSummary: (seen: string) => `KI-utkast ser ${seen}`,
+			contextSummaryNone:
+				"KI-utkast ser bare navnene på arbeidsområdet og tavlen de er for",
 			contextBoards: "Tavlenavn",
 			contextBoardsDescription:
 				"Utkast ser navnene på arbeidsområdets andre tavler, slik at elementene passer tavlen de er for.",

@@ -245,7 +245,7 @@ describe("UserSettingsTab", () => {
 		);
 		await waitFor(() => {
 			expect(ai.checked).toBe(true);
-			expect(ai.disabled).toBe(false);
+			expect(ai.getAttribute("aria-busy")).toBe("false");
 		});
 		expect(successToast).toHaveBeenCalledExactlyOnceWith(t.permissionUpdated);
 	});
@@ -266,18 +266,25 @@ describe("UserSettingsTab", () => {
 
 		const ai = await switchOf(t.aiAriaLabel("Bo"));
 		fireEvent.click(ai);
-		// Shown at once, and locked while it is saved.
-		await waitFor(() => expect(ai.disabled).toBe(true));
+		// Shown at once, and read-only while it is saved, as is the other switch in the row.
+		await waitFor(() => expect(ai.getAttribute("aria-busy")).toBe("true"));
 		expect(ai.checked).toBe(true);
+		const createWorkspaces = await switchOf(t.createWorkspacesAriaLabel("Bo"));
+		expect(createWorkspaces.getAttribute("aria-busy")).toBe("true");
+		// Browsers take the focus from a disabled switch. jsdom doesn't.
+		expect(ai.disabled).toBe(false);
+		fireEvent.click(ai);
+		fireEvent.click(createWorkspaces);
 		fail(new Error("down"));
 
 		await waitFor(() =>
 			expect(getInstancePermissions).toHaveBeenCalledTimes(2),
 		);
 		await waitFor(() => {
-			expect(ai.disabled).toBe(false);
+			expect(ai.getAttribute("aria-busy")).toBe("false");
 			expect(ai.checked).toBe(false);
 		});
+		expect(updateInstancePermissions).toHaveBeenCalledOnce();
 		expect(errorToast).toHaveBeenCalledOnce();
 		expect(successToast).not.toHaveBeenCalled();
 	});

@@ -1,7 +1,8 @@
-import { Skeleton, Switch, Table } from "@chakra-ui/react";
+import { Skeleton, Table } from "@chakra-ui/react";
 import { useMutation } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
 import { errorToast, successToast } from "@/components/ui/common/toaster";
+import { SaveOnChangeSwitch } from "@/components/ui/settings/SaveOnChangeSwitch";
 import { translations } from "@/i18n/translations";
 import type { InstancePermissions } from "@/lib/types/instance";
 import { updateInstancePermissionsMutation } from "@/queries";
@@ -40,55 +41,30 @@ export function InstancePermissionCells({
 
 	// What is being saved shows at once.
 	const shown = isPending ? { ...permissions, ...variables } : permissions;
-	const disabled = !permissions.canChange || isPending;
-	const { userId } = permissions;
+	const { userId, canChange } = permissions;
 
 	return (
 		<>
 			<Table.Cell>
-				<PermissionSwitch
+				<SaveOnChangeSwitch
 					label={t.aiAriaLabel(name)}
 					checked={shown.canUseAi}
-					disabled={disabled}
+					isSaving={isPending}
+					disabled={!canChange}
 					onChange={(canUseAi) => mutate({ userId, canUseAi })}
 				/>
 			</Table.Cell>
 			<Table.Cell>
-				<PermissionSwitch
+				<SaveOnChangeSwitch
 					label={t.createWorkspacesAriaLabel(name)}
 					checked={shown.canCreateWorkspaces}
-					disabled={disabled}
+					isSaving={isPending}
+					disabled={!canChange}
 					onChange={(canCreateWorkspaces) =>
 						mutate({ userId, canCreateWorkspaces })
 					}
 				/>
 			</Table.Cell>
 		</>
-	);
-}
-
-function PermissionSwitch({
-	label,
-	checked,
-	disabled,
-	onChange,
-}: {
-	label: string;
-	checked: boolean;
-	disabled: boolean;
-	onChange: (checked: boolean) => void;
-}) {
-	return (
-		<Switch.Root
-			size="md"
-			checked={checked}
-			disabled={disabled}
-			onCheckedChange={(e) => onChange(e.checked)}
-		>
-			<Switch.HiddenInput aria-label={label} />
-			<Switch.Control>
-				<Switch.Thumb />
-			</Switch.Control>
-		</Switch.Root>
 	);
 }

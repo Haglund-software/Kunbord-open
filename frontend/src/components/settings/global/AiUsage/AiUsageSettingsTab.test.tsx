@@ -166,7 +166,7 @@ describe("AiUsageSettingsTab", () => {
 			);
 			await waitFor(() => {
 				expect(everyone?.checked).toBe(false);
-				expect(everyone?.disabled).toBe(false);
+				expect(everyone?.getAttribute("aria-busy")).toBe("false");
 			});
 			// The workspace keeps its choice, but can't change it now.
 			const workspace = switchFor(t.toggleAriaLabel(WORKSPACE.name));
@@ -344,6 +344,47 @@ describe("AiUsageSettingsTab", () => {
 				t.contextSummary("board names, category names and recent item names"),
 			),
 		).toBeTruthy();
+	});
+
+	it("keeps the switches focusable while they save, and takes no second change", async () => {
+		vi.mocked(setInstanceAi).mockReturnValue(new Promise(() => {}));
+		vi.mocked(updateWorkspacePreferences).mockReturnValue(
+			new Promise(() => {}),
+		);
+		renderTab(sessionOf("Owner"));
+		fireEvent.click(
+			screen.getByRole("button", {
+				name: `${t.contextSummary("board names and category names")} (${WORKSPACE.name})`,
+			}),
+		);
+		const boards = await screen.findByRole<HTMLInputElement>("checkbox", {
+			name: t.contextToggleAriaLabel(t.contextBoards, WORKSPACE.name),
+		});
+		const workspace = screen.getByRole<HTMLInputElement>("checkbox", {
+			name: t.toggleAriaLabel(WORKSPACE.name),
+		});
+		const everyone = screen.getByRole<HTMLInputElement>("checkbox", {
+			name: t.instanceToggle,
+		});
+
+		fireEvent.click(boards);
+		fireEvent.click(everyone);
+
+		// The workspace's own switch too: one change to a workspace at a time.
+		for (const toggle of [boards, workspace, everyone]) {
+			await waitFor(() =>
+				expect(toggle.getAttribute("aria-busy")).toBe("true"),
+			);
+			// Browsers take the focus from a disabled switch. jsdom doesn't.
+			expect(toggle.disabled).toBe(false);
+			fireEvent.click(toggle);
+		}
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(updateWorkspacePreferences).toHaveBeenCalledExactlyOnceWith(
+			{ aiContextExcludeBoards: true },
+			WORKSPACE.id,
+		);
+		expect(setInstanceAi).toHaveBeenCalledOnce();
 	});
 
 	it("says so when drafts may see none of the choices", () => {

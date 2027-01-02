@@ -6,7 +6,6 @@ import {
 	Icon,
 	Stack,
 	StackSeparator,
-	Switch,
 	Text,
 	VStack,
 } from "@chakra-ui/react";
@@ -28,6 +27,7 @@ import {
 	PreferenceCard,
 } from "@/components/settings/UserPreferences";
 import { errorToast } from "@/components/ui/common/toaster";
+import { SaveOnChangeSwitch } from "@/components/ui/settings/SaveOnChangeSwitch";
 import { WorkspaceIdentity } from "@/components/ui/workspace/WorkspaceIdentity";
 import { WorkspacePublicityBadge } from "@/components/ui/workspace/WorkspaceStatusBadges";
 import { intlLocale } from "@/i18n/intlLocale";
@@ -130,19 +130,13 @@ function InstanceAiCard({ aiEnabled }: { aiEnabled: boolean }) {
 						{t.instanceToggleDescription}
 					</Text>
 				</Stack>
-				<Switch.Root
-					size="md"
-					flexShrink={0}
+				<SaveOnChangeSwitch
+					label={t.instanceToggle}
 					// What is being saved shows at once.
 					checked={mutation.isPending ? mutation.variables : aiEnabled}
-					disabled={mutation.isPending}
-					onCheckedChange={(e) => mutation.mutate(e.checked)}
-				>
-					<Switch.HiddenInput aria-label={t.instanceToggle} />
-					<Switch.Control>
-						<Switch.Thumb />
-					</Switch.Control>
-				</Switch.Root>
+					isSaving={mutation.isPending}
+					onChange={(enabled) => mutation.mutate(enabled)}
+				/>
 			</HStack>
 		</PreferenceCard>
 	);
@@ -457,20 +451,15 @@ function OwnedWorkspaceRow({
 						</Text>
 					) : null}
 				</WorkspaceIdentity>
-				<Switch.Root
-					size="md"
-					flexShrink={0}
+				<SaveOnChangeSwitch
+					label={t.toggleAriaLabel(workspace.name)}
 					checked={preferences?.isAiTextSuggestionsEnabled ?? false}
-					disabled={disabled || isPending || isError || mutation.isPending}
-					onCheckedChange={(e) =>
-						mutation.mutate({ isAiTextSuggestionsEnabled: e.checked })
+					isSaving={mutation.isPending}
+					disabled={disabled || isPending || isError}
+					onChange={(isAiTextSuggestionsEnabled) =>
+						mutation.mutate({ isAiTextSuggestionsEnabled })
 					}
-				>
-					<Switch.HiddenInput aria-label={t.toggleAriaLabel(workspace.name)} />
-					<Switch.Control>
-						<Switch.Thumb />
-					</Switch.Control>
-				</Switch.Root>
+				/>
 			</HStack>
 
 			{/* Off, nothing is sent at all, so what drafts may see only matters while on. */}
@@ -478,7 +467,8 @@ function OwnedWorkspaceRow({
 				<DraftContext
 					workspaceName={workspace.name}
 					preferences={preferences}
-					disabled={disabled || mutation.isPending}
+					isSaving={mutation.isPending}
+					disabled={disabled}
 					onChange={mutation.mutate}
 				/>
 			) : null}
@@ -490,11 +480,13 @@ function OwnedWorkspaceRow({
 function DraftContext({
 	workspaceName,
 	preferences,
+	isSaving,
 	disabled,
 	onChange,
 }: {
 	workspaceName: string;
 	preferences: WorkspacePreferences;
+	isSaving: boolean;
 	disabled: boolean;
 	onChange: (change: Partial<WorkspacePreferences>) => void;
 }) {
@@ -574,8 +566,9 @@ function DraftContext({
 							description={description}
 							ariaLabel={t.contextToggleAriaLabel(label, workspaceName)}
 							checked={checked}
+							isSaving={isSaving}
 							disabled={disabled}
-							onCheckedChange={(next) => onChange(change(next))}
+							onChange={(next) => onChange(change(next))}
 						/>
 					))}
 				</Stack>
@@ -589,16 +582,18 @@ function ContextToggle({
 	description,
 	ariaLabel,
 	checked,
+	isSaving,
 	disabled,
-	onCheckedChange,
+	onChange,
 }: {
 	label: string;
 	description: string;
 	/** Every workspace has the same switches, so the label names the workspace too. */
 	ariaLabel: string;
 	checked: boolean;
+	isSaving: boolean;
 	disabled: boolean;
-	onCheckedChange: (checked: boolean) => void;
+	onChange: (checked: boolean) => void;
 }) {
 	return (
 		<HStack justify="space-between" gap="3" py="1.5">
@@ -606,17 +601,14 @@ function ContextToggle({
 				<Text fontSize="sm">{label}</Text>
 				<InfoTooltip content={description} />
 			</HStack>
-			<Switch.Root
+			<SaveOnChangeSwitch
 				size="sm"
+				label={ariaLabel}
 				checked={checked}
+				isSaving={isSaving}
 				disabled={disabled}
-				onCheckedChange={(e) => onCheckedChange(e.checked)}
-			>
-				<Switch.HiddenInput aria-label={ariaLabel} />
-				<Switch.Control>
-					<Switch.Thumb />
-				</Switch.Control>
-			</Switch.Root>
+				onChange={onChange}
+			/>
 		</HStack>
 	);
 }

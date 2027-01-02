@@ -12,11 +12,14 @@ import {
 } from "@chakra-ui/react";
 import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
-import { AlertTriangle, ChevronDown, Trash2 } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import { AlertTriangle, ChevronDown, Layers, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
+import { useEffect } from "react";
 import {
 	AiTokenMeter,
 	AiUsageCardFallback,
+	LoadFailed,
 } from "@/components/settings/ai-usage/AiTokenMeter";
 import { UsageShare } from "@/components/settings/ai-usage/UsageBreakdownList";
 import { SettingsWorkspacePage } from "@/components/settings/SettingsWorkspacePage";
@@ -265,6 +268,21 @@ function OwnedWorkspacesCard({
 	);
 	// The server combines the owner's deleted workspaces into one row without an id.
 	const deleted = pool?.workspaces.find((total) => total.workspaceId === null);
+	// The list can be older than the usage: a workspace made on another device is missing from it until it is refetched.
+	const unlistedTokens = workspaces.data
+		? (pool?.workspaces ?? [])
+				.filter(
+					({ workspaceId }) =>
+						workspaceId !== null &&
+						!owned.some((workspace) => workspace.id === workspaceId),
+				)
+				.reduce((sum, total) => sum + total.totalTokens, 0)
+		: 0;
+	const isListOutdated = unlistedTokens > 0;
+	const { refetch } = workspaces;
+	useEffect(() => {
+		if (isListOutdated) void refetch({ cancelRefetch: false });
+	}, [isListOutdated, refetch]);
 
 	const usageOf = (workspace: Workspace) => {
 		if (!pool) return isUsagePending ? <UsageLoading /> : null;
@@ -293,7 +311,12 @@ function OwnedWorkspacesCard({
 					<Text fontSize="sm" color="fg.muted">
 						{t.loading}
 					</Text>
-				) : owned.length === 0 ? (
+				) : workspaces.data === undefined ? (
+					<LoadFailed
+						message={t.workspacesListLoadFailed}
+						onRetry={() => void refetch()}
+					/>
+				) : owned.length === 0 && !isListOutdated ? (
 					<Text fontSize="sm" color="fg.muted">
 						{t.workspacesEmpty}
 					</Text>
@@ -307,8 +330,20 @@ function OwnedWorkspacesCard({
 							disabled={instanceOff}
 						/>
 					))}
+					{pool && isListOutdated ? (
+						<CombinedWorkspacesRow
+							icon={Layers}
+							label={t.otherWorkspaces}
+							note={t.otherWorkspacesNote}
+							totalTokens={unlistedTokens}
+							limit={pool.limit}
+						/>
+					) : null}
 					{pool && deleted ? (
-						<DeletedWorkspacesRow
+						<CombinedWorkspacesRow
+							icon={Trash2}
+							label={t.deletedWorkspaces}
+							note={t.deletedWorkspacesNote}
 							totalTokens={deleted.totalTokens}
 							limit={pool.limit}
 						/>
@@ -331,17 +366,21 @@ function UsageLoading() {
 	);
 }
 
-/** Has no switch, only the tokens the deleted workspaces used before they were deleted. */
-function DeletedWorkspacesRow({
+/** The tokens of workspaces that have no row of their own, such as the deleted ones. Nothing to switch. */
+function CombinedWorkspacesRow({
+	icon: RowIcon,
+	label,
+	note,
 	totalTokens,
 	limit,
 }: {
+	icon: LucideIcon;
+	label: string;
+	/** Why they are here. */
+	note: string;
 	totalTokens: number;
 	limit: number | null;
 }) {
-	const locale = useAtomValue(LocaleAtom);
-	const t = translations[locale].settings.aiUsage;
-
 	return (
 		// The end padding is the room the switch takes in the other rows, so the bars line up.
 		<HStack gap="3" py="3" pe={{ base: "3.25rem", sm: "14" }} align="start">
@@ -354,21 +393,17 @@ function DeletedWorkspacesRow({
 				flexShrink={0}
 			>
 				<Icon size="md">
-					<Trash2 />
+					<RowIcon />
 				</Icon>
 			</Center>
 			<Stack gap="1" flex="1" minW="0">
 				<Text fontSize="sm" fontWeight="medium" lineHeight="short">
-					{t.deletedWorkspaces}
+					{label}
 				</Text>
 				<Text fontSize="xs" color="fg.muted">
-					{t.deletedWorkspacesNote}
+					{note}
 				</Text>
-				<UsageShare
-					label={t.deletedWorkspaces}
-					totalTokens={totalTokens}
-					limit={limit}
-				/>
+				<UsageShare label={label} totalTokens={totalTokens} limit={limit} />
 			</Stack>
 		</HStack>
 	);

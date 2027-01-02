@@ -708,6 +708,9 @@ export const en: ITranslations = {
 			deletedWorkspaces: "Deleted workspaces",
 			deletedWorkspacesNote:
 				"Tokens they used before you deleted them still count this month.",
+			otherWorkspaces: "Other workspaces",
+			otherWorkspacesNote:
+				"They are missing from this list. Reload the page to see them.",
 			workspaceTitle: "AI usage",
 			workspaceDescription:
 				"AI suggestions in this workspace use the owner's monthly AI tokens, which are shared by all their workspaces.",
@@ -754,6 +757,7 @@ export const en: ITranslations = {
 				"Choose which of your workspaces show AI suggestions for item names, descriptions and categories and AI item drafts, and what drafts may see. What people type into those fields is sent to an AI model. The tokens are this month's.",
 			workspacesEmpty:
 				"You don't own any workspaces yet. In a shared workspace, the owner decides whether AI suggestions are on.",
+			workspacesListLoadFailed: "Could not load your workspaces.",
 			workspacesLoadFailed: "Could not load this workspace's setting.",
 			toggleAriaLabel: (workspace: string) => `AI suggestions in ${workspace}`,
 			collaborators: (count: number) =>

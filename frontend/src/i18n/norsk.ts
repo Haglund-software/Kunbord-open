@@ -704,6 +704,9 @@ export const no: ITranslations = {
 			deletedWorkspaces: "Slettede arbeidsområder",
 			deletedWorkspacesNote:
 				"Tokens de brukte før du slettet dem, teller fortsatt denne måneden.",
+			otherWorkspaces: "Andre arbeidsområder",
+			otherWorkspacesNote:
+				"De mangler i denne listen. Last siden på nytt for å se dem.",
 			workspaceTitle: "KI-bruk",
 			workspaceDescription:
 				"KI-forslag i dette arbeidsområdet bruker eierens månedlige KI-tokens, som deles av alle arbeidsområdene til eieren.",
@@ -750,6 +753,7 @@ export const no: ITranslations = {
 				"Velg hvilke av arbeidsområdene dine som viser KI-forslag til elementnavn, beskrivelser og kategorier og KI-utkast til elementer, og hva utkastene kan se. Det folk skriver i disse feltene, sendes til en KI-modell. Antall tokens gjelder denne måneden.",
 			workspacesEmpty:
 				"Du eier ingen arbeidsområder ennå. I et delt arbeidsområde er det eieren som bestemmer om KI-forslag er på.",
+			workspacesListLoadFailed: "Kunne ikke laste arbeidsområdene dine.",
 			workspacesLoadFailed:
 				"Kunne ikke laste innstillingen for dette arbeidsområdet.",
 			toggleAriaLabel: (workspace: string) => `KI-forslag i ${workspace}`,

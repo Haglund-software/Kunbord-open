@@ -132,20 +132,31 @@ export function AiUsageCardFallback({
 					{t.loading}
 				</Text>
 			) : (
-				<Stack gap="3">
-					<Text fontSize="sm" color="fg.muted">
-						{t.loadFailed}
-					</Text>
-					<Button
-						alignSelf="start"
-						size="sm"
-						variant="outline"
-						onClick={onRetry}
-					>
-						{t.tryAgain}
-					</Button>
-				</Stack>
+				<LoadFailed message={t.loadFailed} onRetry={onRetry} />
 			)}
 		</PreferenceCard>
+	);
+}
+
+/** What could not be loaded, with a button to try again. */
+export function LoadFailed({
+	message,
+	onRetry,
+}: {
+	message: string;
+	onRetry: () => void;
+}) {
+	const locale = useAtomValue(LocaleAtom);
+	const t = translations[locale].settings.aiUsage;
+
+	return (
+		<Stack gap="3">
+			<Text fontSize="sm" color="fg.muted">
+				{message}
+			</Text>
+			<Button alignSelf="start" size="sm" variant="outline" onClick={onRetry}>
+				{t.tryAgain}
+			</Button>
+		</Stack>
 	);
 }

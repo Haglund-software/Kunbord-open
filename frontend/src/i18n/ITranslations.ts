@@ -727,6 +727,9 @@ export interface ISettingsAiUsage {
 	/** The combined usage of the owner's deleted workspaces. */
 	deletedWorkspaces: string;
 	deletedWorkspacesNote: string;
+	/** The combined usage of owned workspaces that an outdated list lacks, until it has been refetched. */
+	otherWorkspaces: string;
+	otherWorkspacesNote: string;
 	/** The workspace's AI usage tab. */
 	workspaceTitle: string;
 	workspaceDescription: string;
@@ -777,6 +780,8 @@ export interface ISettingsAiUsage {
 	workspacesTitle: string;
 	workspacesExplainer: string;
 	workspacesEmpty: string;
+	workspacesListLoadFailed: string;
+	/** One workspace's setting. */
 	workspacesLoadFailed: string;
 	toggleAriaLabel: (workspace: string) => string;
 	/** How many people other than the owner are in a shared workspace. */

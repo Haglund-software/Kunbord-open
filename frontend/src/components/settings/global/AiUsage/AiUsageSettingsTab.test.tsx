@@ -16,6 +16,7 @@ import { getAiUsage } from "@/api/ai";
 import type { InstanceRole, Session } from "@/api/auth";
 import { getSession } from "@/api/auth";
 import { setInstanceAi } from "@/api/instance";
+import { getUserWorkspaces } from "@/api/workspaces";
 import { en } from "@/i18n/english";
 import type { AiUsageSummary } from "@/lib/types/aiUsage";
 import type { Workspace } from "@/lib/types/workspace";
@@ -43,6 +44,11 @@ vi.mock("@/api/auth", async (importOriginal) => ({
 vi.mock("@/api/instance", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/api/instance")>()),
 	setInstanceAi: vi.fn(),
+}));
+
+vi.mock("@/api/workspaces", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/api/workspaces")>()),
+	getUserWorkspaces: vi.fn(),
 }));
 
 const t = en.settings.aiUsage;
@@ -236,6 +242,67 @@ describe("AiUsageSettingsTab", () => {
 		expect(await screen.findByText(t.deletedWorkspaces)).toBeTruthy();
 		expect(screen.getByText(t.memberUsage("3,000"))).toBeTruthy();
 		expect(screen.getAllByRole("checkbox")).toHaveLength(1);
+	});
+
+	it("offers to try again when the workspaces can't be loaded", async () => {
+		queryClient.removeQueries({ queryKey: queryKeys.userWorkspaces });
+		vi.mocked(getUserWorkspaces).mockRejectedValue(new Error("offline"));
+		vi.mocked(getAiUsage).mockResolvedValue(usageOf([[WORKSPACE.id, 1_000]]));
+		renderTab(sessionOf("Member"));
+
+		expect(await screen.findByText(t.workspacesListLoadFailed)).toBeTruthy();
+		expect(screen.queryByText(t.workspacesEmpty)).toBeNull();
+
+		vi.mocked(getUserWorkspaces).mockResolvedValue([WORKSPACE]);
+		fireEvent.click(screen.getByRole("button", { name: t.tryAgain }));
+
+		expect(await screen.findByText(WORKSPACE.name)).toBeTruthy();
+		expect(screen.queryByText(t.workspacesListLoadFailed)).toBeNull();
+	});
+
+	it("shows the tokens of a workspace the list lacks, and fetches the list again", async () => {
+		setWorkspaces();
+		let answer = (_: Array<Workspace>) => {};
+		vi.mocked(getUserWorkspaces).mockReturnValue(
+			new Promise((resolve) => {
+				answer = resolve;
+			}),
+		);
+		vi.mocked(getAiUsage).mockResolvedValue(
+			usageOf([
+				[SHARED.id, 42_000],
+				[null, 3_000],
+			]),
+		);
+		renderTab(sessionOf("Member"));
+
+		expect(await screen.findByText(t.otherWorkspaces)).toBeTruthy();
+		expect(screen.getByText(t.memberUsage("42,000"))).toBeTruthy();
+		expect(screen.getByText(t.deletedWorkspaces)).toBeTruthy();
+		expect(screen.queryByText(t.workspacesEmpty)).toBeNull();
+
+		answer([SHARED]);
+		expect(await screen.findByText(SHARED.name)).toBeTruthy();
+		expect(screen.queryByText(t.otherWorkspaces)).toBeNull();
+		expect(screen.getByText(t.memberUsage("42,000"))).toBeTruthy();
+		expect(getUserWorkspaces).toHaveBeenCalledOnce();
+	});
+
+	it("keeps the tokens of a workspace the list lacks when it can't be fetched again", async () => {
+		vi.mocked(getUserWorkspaces).mockRejectedValue(new Error("offline"));
+		vi.mocked(getAiUsage).mockResolvedValue(usageOf([[SHARED.id, 42_000]]));
+		renderTab(sessionOf("Member"));
+
+		expect(await screen.findByText(t.otherWorkspaces)).toBeTruthy();
+		await waitFor(() =>
+			expect(queryClient.getQueryState(queryKeys.userWorkspaces)?.status).toBe(
+				"error",
+			),
+		);
+		expect(screen.getByText(t.otherWorkspaces)).toBeTruthy();
+		expect(switchFor(t.toggleAriaLabel(WORKSPACE.name))).toBeTruthy();
+		// The first try and the query's three retries: a failure doesn't start another round.
+		expect(getUserWorkspaces).toHaveBeenCalledTimes(4);
 	});
 
 	it("keeps the workspaces' switches when the usage can't be loaded", async () => {

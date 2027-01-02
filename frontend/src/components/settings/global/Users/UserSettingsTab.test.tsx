@@ -341,7 +341,7 @@ describe("UserSettingsTab", () => {
 
 		const trigger = await roleSelectOf("Bo");
 		// Shown at once, and locked while it is saved.
-		await waitFor(() => expect(trigger.disabled).toBe(true));
+		await waitFor(() => expect(trigger.getAttribute("aria-busy")).toBe("true"));
 		expect(trigger.textContent).toBe(t.roles.Admin);
 		expect(vi.mocked(setInstanceRole).mock.calls.map(([body]) => body)).toEqual(
 			[{ userId: BO.id, role: "Admin" }],
@@ -349,7 +349,9 @@ describe("UserSettingsTab", () => {
 		expect(successToast).not.toHaveBeenCalled();
 		save();
 
-		await waitFor(() => expect(trigger.disabled).toBe(false));
+		await waitFor(() =>
+			expect(trigger.getAttribute("aria-busy")).toBe("false"),
+		);
 		expect(trigger.textContent).toBe(t.roles.Admin);
 		expect(successToast).toHaveBeenCalledExactlyOnceWith(t.roleUpdated);
 	});
@@ -363,7 +365,9 @@ describe("UserSettingsTab", () => {
 
 		await waitFor(() => expect(getAllUsers).toHaveBeenCalledTimes(2));
 		const trigger = await roleSelectOf("Bo");
-		await waitFor(() => expect(trigger.disabled).toBe(false));
+		await waitFor(() =>
+			expect(trigger.getAttribute("aria-busy")).toBe("false"),
+		);
 		expect(trigger.textContent).toBe(t.roles.Member);
 		expect(errorToast).toHaveBeenCalledOnce();
 		expect(successToast).not.toHaveBeenCalled();

@@ -61,7 +61,7 @@ function EmailAddressLine() {
 	);
 }
 
-/** One workspace and its select, which saves on change. */
+/** One workspace and its select, which saves a pick from the open list, as in `SaveOnPickSelect`. */
 function EmailIntervalRow({
 	workspace,
 	details,
@@ -103,10 +103,10 @@ function EmailIntervalRow({
 				size="sm"
 				w={{ base: "32", sm: "40" }}
 				flexShrink={0}
-				disabled={mutation.isPending}
+				readOnly={mutation.isPending}
 				value={[workspace.interval]}
-				onValueChange={({ items }) => {
-					const next = items[0]?.value;
+				onSelect={({ value }) => {
+					const next = EMAIL_INTERVALS.find((interval) => interval === value);
 					if (next && next !== workspace.interval) mutation.mutate(next);
 				}}
 			>
@@ -114,6 +114,7 @@ function EmailIntervalRow({
 				<Select.Control>
 					<Select.Trigger
 						aria-label={t.selectAriaLabel(workspace.workspaceName)}
+						aria-busy={mutation.isPending}
 					>
 						<Select.ValueText />
 					</Select.Trigger>

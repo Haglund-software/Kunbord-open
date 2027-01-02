@@ -210,7 +210,7 @@ describe("a member's AI limit", () => {
 
 		await pick("Bo", TEN_K);
 		const trigger = await selectOf("Bo");
-		await waitFor(() => expect(trigger.disabled).toBe(true));
+		await waitFor(() => expect(trigger.getAttribute("aria-busy")).toBe("true"));
 		expect(trigger.textContent).toBe(short(10_000));
 		expect(setAiLimit).toHaveBeenCalledExactlyOnceWith(
 			WORKSPACE_ID,
@@ -220,7 +220,9 @@ describe("a member's AI limit", () => {
 		expect(successToast).not.toHaveBeenCalled();
 		save();
 
-		await waitFor(() => expect(trigger.disabled).toBe(false));
+		await waitFor(() =>
+			expect(trigger.getAttribute("aria-busy")).toBe("false"),
+		);
 		expect(trigger.textContent).toBe(short(10_000));
 		expect(successToast).toHaveBeenCalledExactlyOnceWith(t.limitUpdated);
 		expect((await selectOf("Cy")).textContent).toBe(short(50_000));
@@ -239,7 +241,9 @@ describe("a member's AI limit", () => {
 			),
 		);
 		const trigger = await selectOf("Cy");
-		await waitFor(() => expect(trigger.disabled).toBe(false));
+		await waitFor(() =>
+			expect(trigger.getAttribute("aria-busy")).toBe("false"),
+		);
 		expect(trigger.textContent).toBe(t.limitUnlimited);
 	});
 
@@ -255,7 +259,9 @@ describe("a member's AI limit", () => {
 			),
 		);
 		const trigger = await selectOf("Cy");
-		await waitFor(() => expect(trigger.disabled).toBe(false));
+		await waitFor(() =>
+			expect(trigger.getAttribute("aria-busy")).toBe("false"),
+		);
 		expect(trigger.textContent).toBe(short(50_000));
 		expect(successToast).not.toHaveBeenCalled();
 	});

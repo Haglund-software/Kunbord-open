@@ -9,7 +9,8 @@ import type { ReactNode } from "react";
 /**
  * A setting of one person in a table, such as their role, and a list to pick another value from. For choices that are
  * saved at once, so only a pick from the open list counts: while it is closed, arrow keys and letters would change the
- * value too, and one stray key could make someone an admin.
+ * value too, and one stray key could make someone an admin. Read-only while it saves, not disabled: a disabled select
+ * loses the keyboard focus, and the next Tab would start from the top of the page.
  */
 export function SaveOnPickSelect<TValue extends string>({
 	label,
@@ -46,7 +47,8 @@ export function SaveOnPickSelect<TValue extends string>({
 			minW="36"
 			// Takes back the trigger's padding, so a badge lines up with those of the rows without a select.
 			ms="-2"
-			disabled={disabled || isSaving}
+			disabled={disabled}
+			readOnly={isSaving}
 			value={[value]}
 			onSelect={(details) => {
 				const next = options.find((option) => option.value === details.value);
@@ -56,7 +58,7 @@ export function SaveOnPickSelect<TValue extends string>({
 		>
 			<Select.HiddenSelect />
 			<Select.Control>
-				<Select.Trigger aria-label={label} ps="2">
+				<Select.Trigger aria-label={label} aria-busy={isSaving} ps="2">
 					<Select.ValueText>{renderValue(value)}</Select.ValueText>
 				</Select.Trigger>
 				<Select.IndicatorGroup>

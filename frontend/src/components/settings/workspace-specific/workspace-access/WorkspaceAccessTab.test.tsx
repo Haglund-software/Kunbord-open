@@ -182,7 +182,9 @@ describe("WorkspaceAccessSection", () => {
 			expect(successToast).toHaveBeenCalledWith(t.toasts.updated),
 		);
 		const trigger = await selectOf("Bo");
-		await waitFor(() => expect(trigger.disabled).toBe(false));
+		await waitFor(() =>
+			expect(trigger.getAttribute("aria-busy")).toBe("false"),
+		);
 		expect(trigger.textContent).toBe(t.permissions.edit);
 	});
 
@@ -198,24 +200,50 @@ describe("WorkspaceAccessSection", () => {
 
 		await pick("Bo", "edit");
 		const bo = await selectOf("Bo");
-		await waitFor(() => expect(bo.disabled).toBe(true));
+		await waitFor(() => expect(bo.getAttribute("aria-busy")).toBe("true"));
 		expect(bo.textContent).toBe(t.permissions.edit);
 
 		const cy = await selectOf("Cy");
-		expect(cy.disabled).toBe(false);
+		expect(cy.getAttribute("aria-busy")).toBe("false");
 		await pick("Cy", "delete");
-		await waitFor(() => expect(cy.disabled).toBe(true));
+		await waitFor(() => expect(cy.getAttribute("aria-busy")).toBe("true"));
 		// The second save doesn't take over the first one's row.
-		expect(bo.disabled).toBe(true);
+		expect(bo.getAttribute("aria-busy")).toBe("true");
 		expect(bo.textContent).toBe(t.permissions.edit);
 
 		for (const save of saves) save();
 		await waitFor(() => {
-			expect(bo.disabled).toBe(false);
-			expect(cy.disabled).toBe(false);
+			expect(bo.getAttribute("aria-busy")).toBe("false");
+			expect(cy.getAttribute("aria-busy")).toBe("false");
 		});
 		expect(bo.textContent).toBe(t.permissions.edit);
 		expect(cy.textContent).toBe(t.permissions.delete);
+	});
+
+	it("keeps the keyboard focus while it saves, and takes no second pick", async () => {
+		let save = () => {};
+		vi.mocked(updateWorkspaceAccess).mockImplementation(
+			(_workspaceId, userId, permission) =>
+				new Promise((resolve) => {
+					save = () => resolve(saveOnServer(userId, permission));
+				}),
+		);
+		renderAs("Ada");
+
+		await pick("Bo", "edit");
+		const trigger = await selectOf("Bo");
+		await waitFor(() => expect(trigger.getAttribute("aria-busy")).toBe("true"));
+		await waitFor(() => expect(document.activeElement).toBe(trigger));
+		fireEvent.click(trigger);
+		// Opens, so a click on Bo's would have opened it by now too.
+		await openPermissions("Cy");
+		expect(trigger.getAttribute("aria-expanded")).toBe("false");
+
+		save();
+		await waitFor(() =>
+			expect(trigger.getAttribute("aria-busy")).toBe("false"),
+		);
+		expect(updateWorkspaceAccess).toHaveBeenCalledOnce();
 	});
 
 	it("goes back to the saved permission when saving fails", async () => {
@@ -226,7 +254,9 @@ describe("WorkspaceAccessSection", () => {
 
 		await waitFor(() => expect(errorToast).toHaveBeenCalled());
 		const trigger = await selectOf("Bo");
-		await waitFor(() => expect(trigger.disabled).toBe(false));
+		await waitFor(() =>
+			expect(trigger.getAttribute("aria-busy")).toBe("false"),
+		);
 		expect(trigger.textContent).toBe(t.permissions.read);
 		expect(successToast).not.toHaveBeenCalled();
 	});

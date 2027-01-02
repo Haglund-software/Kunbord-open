@@ -92,7 +92,9 @@ function renderCard({ emailEnabled = true, emailConfirmed = true } = {}) {
 }
 
 const selectOf = (workspaceName: string) =>
-	screen.findByRole("combobox", { name: t.selectAriaLabel(workspaceName) });
+	screen.findByRole<HTMLButtonElement>("combobox", {
+		name: t.selectAriaLabel(workspaceName),
+	});
 
 async function choose(workspaceName: string, label: string) {
 	const trigger = await selectOf(workspaceName);
@@ -202,6 +204,33 @@ describe("EmailNotificationsCard", () => {
 			["ws-a", "daily"],
 		]);
 		expect((await selectOf("Beta")).textContent).toBe(t.intervals.weekly);
+	});
+
+	it("keeps the keyboard focus while it saves", async () => {
+		vi.mocked(updateEmailNotifications).mockReturnValue(new Promise(() => {}));
+		renderCard();
+
+		await choose("Alpha", t.intervals.daily);
+
+		const trigger = await selectOf("Alpha");
+		await waitFor(() => expect(trigger.getAttribute("aria-busy")).toBe("true"));
+		await waitFor(() => expect(document.activeElement).toBe(trigger));
+		// Browsers take the focus from a disabled button. jsdom doesn't.
+		expect(trigger.disabled).toBe(false);
+	});
+
+	it("saves nothing for a key on the closed select", async () => {
+		renderCard();
+		const trigger = await selectOf("Alpha");
+
+		trigger.focus();
+		for (const key of ["ArrowRight", "End", "h"]) {
+			fireEvent.keyDown(trigger, { key });
+		}
+		await new Promise((resolve) => setTimeout(resolve, 50));
+
+		expect(trigger.textContent).toBe(t.intervals.off);
+		expect(updateEmailNotifications).not.toHaveBeenCalled();
 	});
 
 	it("puts back only the workspace whose save failed", async () => {

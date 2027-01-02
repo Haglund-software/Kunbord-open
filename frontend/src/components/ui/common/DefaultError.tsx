@@ -9,7 +9,6 @@ type DefaultErrorProps = {
 	onRetry?: () => void;
 	showRetry?: boolean;
 	reset?: () => void;
-	error?: Error;
 };
 
 export function DefaultError({

@@ -1,7 +1,7 @@
 # Bun image for TanStack Start / Nitro
 # Builds the app then runs the Nitro server bundle directly
 
-FROM oven/bun:1.4-debian AS builder
+FROM oven/bun:1.5-debian AS builder
 WORKDIR /app
 
 # Install dependencies first for better cache usage
@@ -27,7 +27,7 @@ ENV NODE_ENV=production
 RUN bun run build
 
 # 2-stage prod runner only
-FROM oven/bun:1.4-alpine AS runner
+FROM oven/bun:1.5-alpine AS runner
 WORKDIR /app
 COPY --from=builder /app/.output .output
 # Run the Nitro server bundle directly

@@ -240,7 +240,6 @@ export interface ICommon {
 	signingIn: string;
 	loadingBoards: string;
 	/** Badge on the selected swatch in a color picker. */
-	activeColorBadge: string;
 	colorNames: Record<ColorName, string>;
 	toasts: ICommonToasts;
 	appUpdate: ICommonAppUpdate;
@@ -900,7 +899,6 @@ export interface ISettingsCategories {
 		namePlaceholder: string;
 		tagColor: string;
 		noColor: string;
-		activeColor: string;
 		editAriaLabel: string;
 		deleteAriaLabel: string;
 		cantDeleteAriaLabel: string;

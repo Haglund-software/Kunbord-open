@@ -1,27 +1,22 @@
-import { Badge } from "@chakra-ui/react/badge";
 import { Box } from "@chakra-ui/react/box";
 import { Button } from "@chakra-ui/react/button";
-import { Float } from "@chakra-ui/react/float";
 import { HStack } from "@chakra-ui/react/stack";
 import { Text } from "@chakra-ui/react/text";
 import { useAtomValue } from "jotai";
-import { translations } from "@/i18n/translations";
 import { colorLabel } from "@/lib/colorLabel";
 import type { BoardColor } from "@/lib/types/board";
 import { LocaleAtom } from "@/utils/jotai/Locale";
 
 interface ColorSwatchProps {
 	color: BoardColor;
+	/** Picked in the form, which may not be saved yet. */
 	isActive: boolean;
-	/** Without the "Active" badge a border marks the colour, for a form that says itself whether it is saved. */
-	showActiveBadge?: boolean;
 	onSelect: () => void;
 }
 
 export function CustomColorSwatch({
 	color,
 	isActive,
-	showActiveBadge = true,
 	onSelect,
 }: ColorSwatchProps) {
 	const locale = useAtomValue(LocaleAtom);
@@ -33,7 +28,7 @@ export function CustomColorSwatch({
 			variant="outline"
 			color={color.hexCode}
 			aria-pressed={isActive}
-			borderColor={isActive && !showActiveBadge ? color.hexCode : undefined}
+			borderColor={isActive ? color.hexCode : undefined}
 			bg={isActive ? `${color.hexCode}25` : "transparent"}
 			_hover={{
 				bg: `${color.hexCode}25`,
@@ -56,13 +51,6 @@ export function CustomColorSwatch({
 				<Text fontSize="sm" color="fg">
 					{colorLabel(color.name, locale)}
 				</Text>
-				{isActive && showActiveBadge && (
-					<Float offsetX="5" offsetY="1">
-						<Badge colorPalette="green">
-							{translations[locale].common.activeColorBadge}
-						</Badge>
-					</Float>
-				)}
 			</HStack>
 		</Button>
 	);

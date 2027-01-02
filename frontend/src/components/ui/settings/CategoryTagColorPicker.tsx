@@ -1,12 +1,4 @@
-import {
-	Badge,
-	Box,
-	Button,
-	Float,
-	HStack,
-	SimpleGrid,
-	Text,
-} from "@chakra-ui/react";
+import { Box, Button, HStack, SimpleGrid, Text } from "@chakra-ui/react";
 import { CustomColorSwatch } from "@/components/ui/settings/CustomColorSwatch";
 import type { BoardColor } from "@/lib/types/board";
 
@@ -16,14 +8,12 @@ export function CategoryTagColorPicker({
 	onSelectColor,
 	tagColorLabel,
 	noColorLabel,
-	activeColorLabel,
 }: {
 	colorsArray: Array<BoardColor>;
 	selectedColor: string;
 	onSelectColor: (colorId: string) => void;
 	tagColorLabel: string;
 	noColorLabel: string;
-	activeColorLabel: string;
 }) {
 	return (
 		<Box>
@@ -35,11 +25,12 @@ export function CategoryTagColorPicker({
 					size="sm"
 					h="10"
 					variant="outline"
+					aria-pressed={selectedColor === ""}
+					borderColor={selectedColor === "" ? "fg.muted" : undefined}
 					bg={selectedColor === "" ? "bg.subtle" : "transparent"}
 					_hover={{ bg: "bg.subtle" }}
 					onClick={() => onSelectColor("")}
 					justifyContent="flex-start"
-					position="relative"
 				>
 					<HStack align="center">
 						<Box
@@ -55,11 +46,6 @@ export function CategoryTagColorPicker({
 						<Text fontSize="sm" color="fg.muted">
 							{noColorLabel}
 						</Text>
-						{selectedColor === "" && (
-							<Float offsetX="5" offsetY="1">
-								<Badge colorPalette="green">{activeColorLabel}</Badge>
-							</Float>
-						)}
 					</HStack>
 				</Button>
 				{colorsArray.map((color) => (

@@ -136,7 +136,6 @@ export const no: ITranslations = {
 		loadingApp: "Laster appen…",
 		signingIn: "Logger deg inn…",
 		loadingBoards: "Laster tavler…",
-		activeColorBadge: "Aktiv",
 		colorNames: {
 			Blue: "Blå",
 			Brown: "Brun",
@@ -856,7 +855,6 @@ export const no: ITranslations = {
 				namePlaceholder: "f.eks. Bug, Feature, Forbedring…",
 				tagColor: "Merkefarge",
 				noColor: "Ingen",
-				activeColor: "Aktiv",
 				editAriaLabel: "Rediger kategori",
 				deleteAriaLabel: "Slett kategori",
 				cantDeleteAriaLabel: "Kan ikke slette — kategorien har elementer",

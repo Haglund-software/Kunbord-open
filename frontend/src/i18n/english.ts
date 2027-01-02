@@ -136,7 +136,6 @@ export const en: ITranslations = {
 		loadingApp: "Loading app…",
 		signingIn: "Signing you in…",
 		loadingBoards: "Loading boards…",
-		activeColorBadge: "Active",
 		colorNames: {
 			Blue: "Blue",
 			Brown: "Brown",
@@ -858,7 +857,6 @@ export const en: ITranslations = {
 				namePlaceholder: "e.g. Bug, Feature, Enhancement…",
 				tagColor: "Tag colour",
 				noColor: "None",
-				activeColor: "Active",
 				editAriaLabel: "Edit category",
 				deleteAriaLabel: "Delete category",
 				cantDeleteAriaLabel: "Cannot delete — category has items",

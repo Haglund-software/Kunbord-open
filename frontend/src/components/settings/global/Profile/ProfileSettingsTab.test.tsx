@@ -61,5 +61,6 @@ it("marks the picked colour without calling it active before it is saved", async
 	expect(other.getAttribute("aria-pressed")).toBe("true");
 	expect(saved.getAttribute("aria-pressed")).toBe("false");
 	expect(save.disabled).toBe(false);
-	expect(screen.queryByText(en.common.activeColorBadge)).toBeNull();
+	// Only its name: nothing that says it is in use.
+	expect(other.textContent).toBe(colorLabel(OTHER.name, "en"));
 });

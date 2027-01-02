@@ -603,9 +603,8 @@ export interface ISettingsWorkspaceAccess {
 	loading: string;
 	collaborators: string;
 	empty: string;
-	permission: string;
 	removeAriaLabel: string;
-	savePermissionAriaLabel: string;
+	permissionSelectAriaLabel: (name: string) => string;
 	you: string;
 	cancel: string;
 	leave: {
@@ -684,7 +683,6 @@ export interface ISettingsUsers {
 	aiAriaLabel: (name: string) => string;
 	createWorkspacesAriaLabel: (name: string) => string;
 	roleSelectAriaLabel: (name: string) => string;
-	saveRoleAriaLabel: (name: string) => string;
 	saveFailed: string;
 	saveFailedDescription: string;
 	/** By the role names the API uses. */

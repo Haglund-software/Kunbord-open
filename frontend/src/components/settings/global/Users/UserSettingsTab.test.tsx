@@ -80,10 +80,38 @@ function signInAs(user: InstanceUser, { aiEnabled = true } = {}) {
 
 const [ADA, BO, CY] = WITH_ADMIN as [InstanceUser, InstanceUser, InstanceUser];
 
+const roleSelectOf = (name: string) =>
+	screen.findByRole<HTMLButtonElement>("combobox", {
+		name: t.roleSelectAriaLabel(name),
+	});
+
+async function openRoles(name: string) {
+	const trigger = await roleSelectOf(name);
+	fireEvent.click(trigger);
+	await waitFor(() =>
+		expect(trigger.getAttribute("aria-expanded")).toBe("true"),
+	);
+	const list = document.getElementById(
+		trigger.getAttribute("aria-controls") ?? "",
+	);
+	if (!list) throw new Error(`${name} has no list of roles`);
+	return within(list);
+}
+
 const switchOf = (label: string) =>
 	screen.findByRole<HTMLInputElement>("checkbox", { name: label });
 
 let queryClient: QueryClient;
+/** What the API has stored. */
+let server: Array<InstanceUser>;
+
+/** The Owner's page, on a server that keeps a saved role. */
+function renderAsOwner() {
+	signInAs(ADA);
+	vi.mocked(getAllUsers).mockImplementation(async () => server);
+	vi.mocked(getInstancePermissions).mockResolvedValue(permissionsFor("Owner"));
+	renderTab();
+}
 
 function renderTab() {
 	render(
@@ -102,6 +130,17 @@ const rowOf = async (name: string) => {
 };
 
 beforeEach(() => {
+	// jsdom has neither. The select uses both while it is open.
+	Element.prototype.scrollTo ??= () => {};
+	vi.stubGlobal(
+		"ResizeObserver",
+		class {
+			observe() {}
+			unobserve() {}
+			disconnect() {}
+		},
+	);
+	server = WITH_ADMIN;
 	queryClient = new QueryClient({
 		defaultOptions: { queries: { retry: false } },
 	});
@@ -113,6 +152,7 @@ afterEach(() => {
 	// Vitest runs without globals, so Testing Library does not clean up itself.
 	cleanup();
 	queryClient.clear();
+	vi.unstubAllGlobals();
 });
 
 describe("UserSettingsTab", () => {
@@ -249,25 +289,90 @@ describe("UserSettingsTab", () => {
 	});
 
 	it("lets the owner choose roles for everyone but themselves", async () => {
-		signInAs(ADA);
-		vi.mocked(getAllUsers).mockResolvedValue(WITH_ADMIN);
-		vi.mocked(getInstancePermissions).mockResolvedValue(
-			permissionsFor("Owner"),
-		);
-		renderTab();
+		renderAsOwner();
 
-		expect(
-			(await rowOf("Bo")).getByRole("combobox", {
-				name: t.roleSelectAriaLabel("Bo"),
-			}),
-		).toBeTruthy();
-		expect((await rowOf("Cy")).getByRole("combobox")).toBeTruthy();
+		expect((await roleSelectOf("Bo")).textContent).toBe(t.roles.Member);
+		expect((await roleSelectOf("Cy")).textContent).toBe(t.roles.Admin);
 		expect((await rowOf("Ada")).queryByRole("combobox")).toBeNull();
-		// Nothing to save until another role is picked.
-		const save = screen.getByRole<HTMLButtonElement>("button", {
-			name: t.saveRoleAriaLabel("Bo"),
-		});
-		expect(save.disabled).toBe(true);
+	});
+
+	it("shows each role as its badge, in the list too", async () => {
+		renderAsOwner();
+
+		const options = (await openRoles("Bo")).getAllByRole("option");
+		expect(options.map((option) => option.textContent)).toEqual([
+			t.roles.Member,
+			t.roles.Admin,
+		]);
+		// What a role means is on its badge.
+		expect(
+			within(await roleSelectOf("Bo")).getByTitle(t.roleDescriptions.Member),
+		).toBeTruthy();
+		expect(
+			within(options[1] as HTMLElement).getByTitle(t.roleDescriptions.Admin),
+		).toBeTruthy();
+	});
+
+	it("saves a role as soon as it is picked", async () => {
+		let save = () => {};
+		vi.mocked(setInstanceRole).mockReturnValue(
+			new Promise((resolve) => {
+				save = () => {
+					server = server.map((user) =>
+						user.id === BO.id ? { ...user, role: "Admin" } : user,
+					);
+					resolve();
+				};
+			}),
+		);
+		renderAsOwner();
+
+		const roles = await openRoles("Bo");
+		fireEvent.click(roles.getByRole("option", { name: t.roles.Admin }));
+
+		const trigger = await roleSelectOf("Bo");
+		// Shown at once, and locked while it is saved.
+		await waitFor(() => expect(trigger.disabled).toBe(true));
+		expect(trigger.textContent).toBe(t.roles.Admin);
+		expect(vi.mocked(setInstanceRole).mock.calls.map(([body]) => body)).toEqual(
+			[{ userId: BO.id, role: "Admin" }],
+		);
+		save();
+
+		await waitFor(() => expect(trigger.disabled).toBe(false));
+		expect(trigger.textContent).toBe(t.roles.Admin);
+	});
+
+	it("goes back to the saved role when saving fails", async () => {
+		vi.mocked(setInstanceRole).mockRejectedValue(new Error("down"));
+		renderAsOwner();
+
+		const roles = await openRoles("Bo");
+		fireEvent.click(roles.getByRole("option", { name: t.roles.Admin }));
+
+		await waitFor(() => expect(getAllUsers).toHaveBeenCalledTimes(2));
+		const trigger = await roleSelectOf("Bo");
+		await waitFor(() => expect(trigger.disabled).toBe(false));
+		expect(trigger.textContent).toBe(t.roles.Member);
+	});
+
+	it("saves nothing when the same role is picked, or for a key on the closed select", async () => {
+		renderAsOwner();
+
+		const roles = await openRoles("Bo");
+		fireEvent.click(roles.getByRole("option", { name: t.roles.Member }));
+		const trigger = await roleSelectOf("Bo");
+		await waitFor(() =>
+			expect(trigger.getAttribute("aria-expanded")).toBe("false"),
+		);
+
+		trigger.focus();
+		for (const key of ["ArrowRight", "End", "a"]) {
+			fireEvent.keyDown(trigger, { key });
+		}
+		await new Promise((resolve) => setTimeout(resolve, 50));
+
+		expect(trigger.textContent).toBe(t.roles.Member);
 		expect(setInstanceRole).not.toHaveBeenCalled();
 	});
 

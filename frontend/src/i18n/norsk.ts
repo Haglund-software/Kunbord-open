@@ -566,9 +566,8 @@ export const no: ITranslations = {
 			loading: "Laster tilgang…",
 			collaborators: "Samarbeidspartnere",
 			empty: "Ingen samarbeidspartnere ennå.",
-			permission: "Tilgang",
 			removeAriaLabel: "Fjern samarbeidspartner",
-			savePermissionAriaLabel: "Lagre tilgang",
+			permissionSelectAriaLabel: (name: string) => `Tilgang for ${name}`,
 			you: "Deg",
 			cancel: "Avbryt",
 			leave: {
@@ -653,7 +652,6 @@ export const no: ITranslations = {
 			createWorkspacesAriaLabel: (name: string) =>
 				`Opprette arbeidsområder for ${name}`,
 			roleSelectAriaLabel: (name: string) => `Rolle for ${name}`,
-			saveRoleAriaLabel: (name: string) => `Lagre rollen for ${name}`,
 			saveFailed: "Kunne ikke lagre endringen.",
 			saveFailedDescription: "Listen viser nå det som er lagret. Prøv igjen.",
 			roles: {

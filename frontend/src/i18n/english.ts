@@ -570,9 +570,8 @@ export const en: ITranslations = {
 			loading: "Loading access…",
 			collaborators: "Collaborators",
 			empty: "No collaborators yet.",
-			permission: "Permission",
 			removeAriaLabel: "Remove collaborator",
-			savePermissionAriaLabel: "Save permission",
+			permissionSelectAriaLabel: (name: string) => `Permission for ${name}`,
 			you: "You",
 			cancel: "Cancel",
 			leave: {
@@ -656,7 +655,6 @@ export const en: ITranslations = {
 			createWorkspacesAriaLabel: (name: string) =>
 				`Create workspaces for ${name}`,
 			roleSelectAriaLabel: (name: string) => `Role for ${name}`,
-			saveRoleAriaLabel: (name: string) => `Save the role for ${name}`,
 			saveFailed: "Could not save the change.",
 			saveFailedDescription:
 				"The list now shows what is saved. Please try again.",

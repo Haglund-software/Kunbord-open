@@ -24,8 +24,8 @@ function fromOptionValue(value: string): number | null {
 }
 
 /**
- * A member's monthly AI token limit in the workspace, as the permission select works: pick a value, then confirm
- * with the check, which is enabled only once the value changed.
+ * A member's monthly AI token limit in the workspace: pick a value, then confirm with the check, which is enabled
+ * only once the value changed.
  */
 export function AiLimitSelector({
 	name,

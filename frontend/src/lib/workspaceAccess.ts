@@ -103,13 +103,6 @@ export function canChangeCollaboratorPermission(
 	return canGrantPermission(viewer, current);
 }
 
-export function useCanManageWorkspaceAccess(
-	userId: string | undefined,
-): boolean {
-	const accessRows = useAtomValue(WorkspaceAccessAtom);
-	return canManageWorkspaceAccess(userId, accessRows);
-}
-
 export function canManageWorkspaceInvites(
 	userId: string | undefined,
 	accessRows: Array<WorkspaceAccess>,

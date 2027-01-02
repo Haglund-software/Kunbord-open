@@ -1,6 +1,6 @@
 import { For, HStack, Table, Text, VStack } from "@chakra-ui/react";
 import { useQuery } from "@tanstack/react-query";
-import { useAtom, useAtomValue } from "jotai";
+import { useAtomValue, useSetAtom } from "jotai";
 import { useEffect } from "react";
 import { PreferenceCard } from "@/components/settings/UserPreferences";
 import { ActivityLoggedNotice } from "@/components/settings/workspace-specific/activity-log/ActivityLoggedNotice";
@@ -14,8 +14,8 @@ import {
 	useSelectedWorkspace,
 } from "@/lib/workspace/selectedWorkspace";
 import {
+	canManageWorkspaceAccess,
 	getUserPermission,
-	useCanManageWorkspaceAccess,
 } from "@/lib/workspaceAccess";
 import { userWorkspacesQuery, workspaceAccessQuery } from "@/queries";
 import { useCurrentUserId } from "@/utils/hooks/useCurrentUserId";
@@ -56,8 +56,7 @@ function CollaboratorTable() {
 	const t = translations[locale].settings.workspaceAccess;
 	const selectedWorkspace = useSelectedWorkspace();
 	const workspaceId = useAtomValue(SelectedWorkspaceIdAtom) ?? undefined;
-	const [useWorkspaceAccessAtom, setWorkspaceAccessAtom] =
-		useAtom(WorkspaceAccessAtom);
+	const setWorkspaceAccessAtom = useSetAtom(WorkspaceAccessAtom);
 
 	const { userId: currentUserId, isLoaded } = useCurrentUserId();
 
@@ -76,18 +75,16 @@ function CollaboratorTable() {
 		setWorkspaceAccessAtom([...(accessList ?? [])]);
 	}, [accessList, setWorkspaceAccessAtom]);
 
-	const canManage = useCanManageWorkspaceAccess(currentUserId);
-	const viewerPermission = getUserPermission(
-		currentUserId,
-		useWorkspaceAccessAtom,
-	);
+	// From the query, not the atom, which follows a render later: a saved permission would show its old value in between.
+	const collaborators = accessList ?? [];
+	const canManage = canManageWorkspaceAccess(currentUserId, collaborators);
+	const viewerPermission = getUserPermission(currentUserId, collaborators);
 
-	const { removeMutation, leaveMutation, updateMutation } =
-		useWorkspaceAccessMutations({
-			workspaceId,
-			toasts: t.toasts,
-			locale,
-		});
+	const { removeMutation, leaveMutation } = useWorkspaceAccessMutations({
+		workspaceId,
+		toasts: t.toasts,
+		locale,
+	});
 
 	if (!isLoaded || workspacePending || (!!workspaceId && accessPending)) {
 		return <SimpleLoader text={t.loading} />;
@@ -137,7 +134,7 @@ function CollaboratorTable() {
 							</Table.Row>
 						</Table.Header>
 						<Table.Body>
-							{useWorkspaceAccessAtom.length === 0 ? (
+							{collaborators.length === 0 ? (
 								<Table.Row>
 									<Table.Cell
 										colSpan={canManage ? 4 : 3}
@@ -150,7 +147,7 @@ function CollaboratorTable() {
 									</Table.Cell>
 								</Table.Row>
 							) : (
-								useWorkspaceAccessAtom.map((item) => (
+								collaborators.map((item) => (
 									<CollaboratorTableRow
 										isActiveUser={currentUserId === item.userId}
 										key={item.userId}
@@ -161,17 +158,7 @@ function CollaboratorTable() {
 											removeMutation.isPending &&
 											removeMutation.variables === item.userId
 										}
-										isSavingPermission={
-											updateMutation.isPending &&
-											updateMutation.variables.userId === item.userId
-										}
 										onRemove={() => removeMutation.mutateAsync(item.userId)}
-										onUpdatePermission={(permission) =>
-											updateMutation.mutateAsync({
-												userId: item.userId,
-												permission,
-											})
-										}
 									/>
 								))
 							)}

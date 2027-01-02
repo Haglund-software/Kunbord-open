@@ -1,4 +1,7 @@
 import type { InstanceRole } from "@/api/auth";
+import type { PasswordStrength } from "@/lib/auth/passwordStrength";
+import type { ColorName } from "@/lib/types/board";
+import type { WorkspaceIconName } from "@/lib/types/workspace";
 import type { EmailInterval } from "@/lib/types/workspaceAccess";
 import type { WorkspaceLogAction } from "@/lib/types/workspaceLogs";
 
@@ -65,6 +68,9 @@ export interface IAuthPages {
 	hidePassword: string;
 	passwordHint: (minLength: number) => string;
 	passwordTooShort: (minLength: number) => string;
+	/** Read out before the strength, which is shown on its own. */
+	passwordStrengthLabel: string;
+	passwordStrength: Record<PasswordStrength, string>;
 	/** The API could not be reached. */
 	unreachable: string;
 	retry: string;
@@ -235,6 +241,7 @@ export interface ICommon {
 	loadingBoards: string;
 	/** Badge on the selected swatch in a color picker. */
 	activeColorBadge: string;
+	colorNames: Record<ColorName, string>;
 	toasts: ICommonToasts;
 	appUpdate: ICommonAppUpdate;
 }
@@ -247,7 +254,6 @@ export interface ISettingsLayout {
 	/** On phones, back from a settings page to the list of them. */
 	allSettings: string;
 	groupAccount: string;
-	groupBoards: string;
 	groupCollaboration: string;
 	profile: string;
 	/** Sign-in email and password. */
@@ -530,22 +536,27 @@ export interface ISettingsWorkspace {
 		heading: string;
 		newWorkspace: string;
 		newWorkspaceTitle: string;
-		renameWorkspaceTitle: string;
+		/** The label of the card that opens the workspace's page. */
+		editCardLabel: (name: string) => string;
+		/** From a workspace's page. */
+		backToGrid: string;
 		deleteWorkspaceTitle: string;
 		nameLabel: string;
 		namePlaceholder: string;
 		createTooltip: string;
 		/** Under a disabled New workspace button, and when the server refuses. */
 		createNotAllowed: string;
-		renameTooltip: string;
-		deleteTooltip: string;
-		cannotDeleteOnlyTooltip: string;
+		/** Under the cards, when some can't be opened. */
+		ownedByOthersHint: string;
+		/** Beside a disabled delete button. */
+		onlyWorkspaceHint: string;
+		deleteHint: string;
 		shortcutCreate: string;
-		shortcutSave: string;
 		shortcutDelete: string;
 		shortcutCancel: string;
 		createBtn: string;
-		saveBtn: string;
+		saveNameBtn: string;
+		saveAppearanceBtn: string;
 		cancelBtn: string;
 		destructiveLabel: string;
 		deleteDescription: string;
@@ -556,24 +567,32 @@ export interface ISettingsWorkspace {
 		confirmSuffix: string;
 		confirmHint: string;
 		deleteBtn: string;
-		ownerOnlyAttributesHint: string;
+		appearance: {
+			iconLabel: string;
+			/** The choice that shows the first letter of the name. */
+			noIcon: string;
+			iconNames: Record<WorkspaceIconName, string>;
+			colorLabel: string;
+			/** With the name of the icon's default colour. */
+			defaultColor: (color: string) => string;
+			defaultColorShort: string;
+		};
 		/** Badge on the card of the workspace that is currently selected. */
 		activeBadge: string;
-		table: {
-			number: string;
-			name: string;
-			boards: string;
-			items: string;
-			created: string;
-			actions: string;
+		/** The words after the numbers, e.g. "4 boards". The number of items is null while it is unknown. */
+		counts: {
+			boards: (count: number) => string;
+			items: (count: number | null) => string;
 		};
 		toasts: {
 			created: string;
 			renamed: string;
+			appearanceSaved: string;
 			deleted: string;
 			deletedDesc: (name: string) => string;
 			createFailed: string;
 			renameFailed: string;
+			appearanceFailed: string;
 			deleteFailed: string;
 			tryAgain: string;
 		};
@@ -936,8 +955,17 @@ export interface ISettingsCategories {
 	};
 }
 
+/** Asked before the user leaves a page with changes that aren't saved. */
+export interface ISettingsUnsavedChanges {
+	title: string;
+	body: string;
+	discardBtn: string;
+	stayBtn: string;
+}
+
 export interface ISettings {
 	layout: ISettingsLayout;
+	unsavedChanges: ISettingsUnsavedChanges;
 	profile: ISettingsProfile;
 	account: ISettingsAccount;
 	language: ISettingsLanguage;

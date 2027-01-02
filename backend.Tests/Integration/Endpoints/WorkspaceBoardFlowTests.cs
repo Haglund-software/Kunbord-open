@@ -57,10 +57,10 @@ public class WorkspaceBoardFlowTests(PostgresIntegrationFixture fixture)
 
         // Step 4: PATCH workspace to shared
         var patchResponse = await ownerClient.PatchAsJsonAsync($"/api/workspace/{createdWorkspace.Id}", new PatchWorkspaceRequest
-            {
-                Name = workspaceName,
-                Publicity = WorkspacePublicity.Shared,
-            }, cancellationToken: TestContext.Current.CancellationToken);
+        {
+            Name = workspaceName,
+            Publicity = WorkspacePublicity.Shared,
+        }, cancellationToken: TestContext.Current.CancellationToken);
         patchResponse.EnsureSuccessStatusCode();
 
         var patchedWorkspace = await patchResponse.Content.ReadFromJsonAsync<WorkspaceDto>(cancellationToken: TestContext.Current.CancellationToken);
@@ -82,10 +82,10 @@ public class WorkspaceBoardFlowTests(PostgresIntegrationFixture fixture)
         using var joinerClient = fixture.CreateClientForUser(joinerUserId);
 
         var joinResponse = await joinerClient.PostAsJsonAsync("/api/workspaceinvite/join", new JoinWorkspaceInviteRequest
-            {
-                Id = invite.Id,
-                Hash = invite.Hash,
-            }, cancellationToken: TestContext.Current.CancellationToken);
+        {
+            Id = invite.Id,
+            Hash = invite.Hash,
+        }, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Created, joinResponse.StatusCode);
 
         var joinedAccess = await joinResponse.Content.ReadFromJsonAsync<WorkspaceAccessDto>(cancellationToken: TestContext.Current.CancellationToken);
@@ -137,16 +137,16 @@ public class WorkspaceBoardFlowTests(PostgresIntegrationFixture fixture)
         Assert.Equal(HttpStatusCode.Forbidden, joinerCreateResponse.StatusCode);
 
         var joinerUpdateResponse = await joinerClient.PatchAsJsonAsync($"/api/board/{firstBoard.Id}", new UpdateBoardRequest
-            {
-                WorkspaceId = createdWorkspace.Id,
-                Name = "Renamed",
-            }, cancellationToken: TestContext.Current.CancellationToken);
+        {
+            WorkspaceId = createdWorkspace.Id,
+            Name = "Renamed",
+        }, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Forbidden, joinerUpdateResponse.StatusCode);
 
         var joinerMoveResponse = await joinerClient.PutAsJsonAsync($"/api/board/move/{firstBoard.Id}", new MoveBoardRequest
-            {
-                WorkspaceId = createdWorkspace.Id,
-            }, cancellationToken: TestContext.Current.CancellationToken);
+        {
+            WorkspaceId = createdWorkspace.Id,
+        }, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Forbidden, joinerMoveResponse.StatusCode);
 
         var joinerDeleteResponse = await joinerClient.DeleteAsync($"/api/board/{firstBoard.Id}?workspaceId={createdWorkspace.Id}", TestContext.Current.CancellationToken);

@@ -6,6 +6,7 @@ import { HStack } from "@chakra-ui/react/stack";
 import { Text } from "@chakra-ui/react/text";
 import { useAtomValue } from "jotai";
 import { translations } from "@/i18n/translations";
+import { colorLabel } from "@/lib/colorLabel";
 import type { BoardColor } from "@/lib/types/board";
 import { LocaleAtom } from "@/utils/jotai/Locale";
 
@@ -48,7 +49,7 @@ export function CustomColorSwatch({
 					bg={color.hexCode}
 				/>
 				<Text fontSize="sm" color="fg">
-					{color.name}
+					{colorLabel(color.name, locale)}
 				</Text>
 				{isActive && (
 					<Float offsetX="5" offsetY="1">

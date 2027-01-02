@@ -48,5 +48,45 @@
 		"id": "019e44d0-3a51-7c8e-9b2f-6d14a7c3e5f2",
 		"name": "Teal",
 		"hexCode": "#14b8a6"
+	},
+	{
+		"id": "01a2d1b2-57a7-7f22-9722-557e036b4ddd",
+		"name": "Yellow",
+		"hexCode": "#facc15"
+	},
+	{
+		"id": "01a2d1b2-57a7-7f22-9722-557fcc9e48bb",
+		"name": "Pink",
+		"hexCode": "#f472b6"
+	},
+	{
+		"id": "01a2d1b2-57a7-7f22-9722-5580ab31ac43",
+		"name": "Cyan",
+		"hexCode": "#22d3ee"
+	},
+	{
+		"id": "01a2d1b2-57a7-7f22-9722-55812a21deda",
+		"name": "Cobalt",
+		"hexCode": "#2563eb"
+	},
+	{
+		"id": "01a2d1b2-57a7-7f22-9722-558220b7cd46",
+		"name": "Lime",
+		"hexCode": "#a3e635"
+	},
+	{
+		"id": "01a2d1b2-57a7-7f22-9722-5583428de82a",
+		"name": "Brown",
+		"hexCode": "#8d5a3b"
+	},
+	{
+		"id": "01a2d1b2-57a7-7f22-9722-55840b546fe5",
+		"name": "Crimson",
+		"hexCode": "#be123c"
+	},
+	{
+		"id": "01a2d1b2-57a7-7f22-9722-55854241e998",
+		"name": "Forest",
+		"hexCode": "#1e7a3c"
 	}
 ]

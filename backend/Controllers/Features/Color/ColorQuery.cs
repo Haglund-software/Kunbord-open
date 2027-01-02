@@ -11,11 +11,17 @@ namespace backend.Features;
 /// </summary>
 public sealed class ColorQuery(IFusionCache cache, DataContext context)
 {
+    /// <summary>
+    /// Raise the version when <see cref="DefaultColors"/> changes: Redis keeps the old palette for hours after an update,
+    /// and a colour that isn't in it is refused.
+    /// </summary>
+    private const string ColorsKey = "app-colors:v2";
+
     private readonly QueryOnly _db = new(context);
 
     public Task<IEnumerable<ColorDto>> GetColorsAsync(CancellationToken ct = default) =>
         cache.GetOrSetAsync<IEnumerable<ColorDto>>(
-            "app-colors",
+            ColorsKey,
             (_, token) => _db.FetchColorsFromDbAsync(token),
             options => options.SetDuration(TimeSpan.FromHours(6)).SetFailSafe(true, TimeSpan.FromHours(6)),
             token: ct

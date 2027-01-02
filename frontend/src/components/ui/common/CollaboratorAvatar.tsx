@@ -1,5 +1,5 @@
 import { Avatar } from "@chakra-ui/react";
-import { STATIC_BOARD_COLORS } from "@/data/staticColors";
+import { readableTextColor } from "@/lib/readableTextColor";
 
 export function CollaboratorAvatar({
 	name,
@@ -12,11 +12,6 @@ export function CollaboratorAvatar({
 	hexCode?: string;
 	size?: "xs" | "sm" | "md" | "lg";
 }) {
-	const normalizedHex = hexCode?.toLowerCase();
-	const fontColor = STATIC_BOARD_COLORS.find(
-		(color) => color.hexCode.toLowerCase() === normalizedHex,
-	)?.fontColor;
-
 	const customH = (passSize: string) => {
 		switch (passSize) {
 			case "xs":
@@ -36,7 +31,7 @@ export function CollaboratorAvatar({
 		<Avatar.Root
 			maxH={customH(size || "md")}
 			bg={hexCode}
-			color={fontColor}
+			color={hexCode ? readableTextColor(hexCode) : undefined}
 			size={size || "md"}
 		>
 			<Avatar.Fallback name={name || undefined} />

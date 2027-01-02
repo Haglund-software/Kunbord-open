@@ -1,4 +1,5 @@
 import type { Locale } from "@/i18n/translations";
+import { colorLabel } from "@/lib/colorLabel";
 import type { BoardSummary } from "@/lib/types/board";
 import { textMatcher } from "@/lib/utils/textMatcher";
 
@@ -11,6 +12,10 @@ export function filterBoards(
 	const matches = textMatcher(query, locale);
 	if (matches === null) return boards;
 	return boards.filter(({ name, description, boardColor }) =>
-		matches([name, description ?? "", boardColor?.name ?? ""]),
+		matches([
+			name,
+			description ?? "",
+			boardColor ? colorLabel(boardColor.name, locale) : "",
+		]),
 	);
 }

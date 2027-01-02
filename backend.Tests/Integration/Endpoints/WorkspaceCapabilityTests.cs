@@ -41,10 +41,10 @@ public class WorkspaceCapabilityTests(PostgresIntegrationFixture fixture)
         var boardId = boards[0].Id;
 
         var patchWorkspace = await ownerClient.PatchAsJsonAsync($"/api/workspace/{workspace.Id}", new PatchWorkspaceRequest
-            {
-                Name = workspaceName,
-                Publicity = WorkspacePublicity.Shared,
-            }, cancellationToken: TestContext.Current.CancellationToken);
+        {
+            Name = workspaceName,
+            Publicity = WorkspacePublicity.Shared,
+        }, cancellationToken: TestContext.Current.CancellationToken);
         patchWorkspace.EnsureSuccessStatusCode();
 
         var itemId = Guid.NewGuid();

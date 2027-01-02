@@ -9,6 +9,7 @@ import {
 	getEmailNotifications,
 	getUserWorkspaces,
 	getWorkspaceAccessList,
+	getWorkspaceItemCounts,
 } from "@/api/workspaces";
 import type { Workspace } from "@/lib/types/workspace";
 import type { JoinWorkspaceInviteRequest } from "@/lib/types/workspaceInvite";
@@ -23,6 +24,16 @@ export const userWorkspacesQuery = (enabled: boolean) =>
 		staleTime: WEEK_MS,
 		refetchOnWindowFocus: true,
 		retry: 3,
+	});
+
+/**
+ * Always stale, so opening the workspace settings counts again: only changes in the selected workspace are
+ * announced while it is open.
+ */
+export const workspaceItemCountsQuery = () =>
+	queryOptions({
+		queryKey: queryKeys.workspaceItemCounts,
+		queryFn: getWorkspaceItemCounts,
 	});
 
 export const workspaceSettingsQuery = (
@@ -109,10 +120,11 @@ export function invalidateWorkspaceAccess(
 	invalidateUserWorkspaces(queryClient);
 }
 
+/** Give only the fields that were saved: the rest of a late answer can be older than what is in the cache. */
 export function mergeWorkspaceInCache(
 	queryClient: QueryClient,
 	workspaceId: string,
-	patch: Partial<Workspace> & Pick<Workspace, "id">,
+	patch: Partial<Workspace>,
 ) {
 	queryClient.setQueryData(
 		queryKeys.userWorkspaces,

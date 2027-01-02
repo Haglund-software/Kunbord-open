@@ -231,4 +231,23 @@ describe("AccountSettingsTab", () => {
 		expect(resendOwnConfirmation).toHaveBeenCalledExactlyOnceWith("en");
 		expect(revealEmail).not.toHaveBeenCalled();
 	});
+
+	it("says how strong the new password is, not the current one", () => {
+		renderTab();
+		const { current, new: next } = en.settings.account.password;
+		const { passwordStrength, passwordStrengthLabel } = en.authPages;
+		const type = (label: string, value: string) =>
+			fireEvent.change(screen.getByLabelText(label, { exact: false }), {
+				target: { value },
+			});
+		const status = screen.getByRole("status");
+
+		type(current, "correct horse battery staple");
+		expect(status.textContent).toBe("");
+
+		type(next, "a long password");
+		expect(status.textContent).toBe(
+			`${passwordStrengthLabel} ${passwordStrength.medium}`,
+		);
+	});
 });

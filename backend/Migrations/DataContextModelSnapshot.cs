@@ -16,7 +16,7 @@ partial class DataContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261231160138_AddEmailsOnIndex";
+    public override string LastMigrationId => "20270101144209_AddWorkspaceIcons";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -472,6 +472,54 @@ partial class DataContextModelSnapshot : ModelSnapshot
                         Id = new Guid("019e44d0-3a51-7c8e-9b2f-6d14a7c3e5f2"),
                         HexCode = "#14b8a6",
                         Name = "Teal"
+                    },
+                    new
+                    {
+                        Id = new Guid("01a2d1b2-57a7-7f22-9722-557e036b4ddd"),
+                        HexCode = "#facc15",
+                        Name = "Yellow"
+                    },
+                    new
+                    {
+                        Id = new Guid("01a2d1b2-57a7-7f22-9722-557fcc9e48bb"),
+                        HexCode = "#f472b6",
+                        Name = "Pink"
+                    },
+                    new
+                    {
+                        Id = new Guid("01a2d1b2-57a7-7f22-9722-5580ab31ac43"),
+                        HexCode = "#22d3ee",
+                        Name = "Cyan"
+                    },
+                    new
+                    {
+                        Id = new Guid("01a2d1b2-57a7-7f22-9722-55812a21deda"),
+                        HexCode = "#2563eb",
+                        Name = "Cobalt"
+                    },
+                    new
+                    {
+                        Id = new Guid("01a2d1b2-57a7-7f22-9722-558220b7cd46"),
+                        HexCode = "#a3e635",
+                        Name = "Lime"
+                    },
+                    new
+                    {
+                        Id = new Guid("01a2d1b2-57a7-7f22-9722-5583428de82a"),
+                        HexCode = "#8d5a3b",
+                        Name = "Brown"
+                    },
+                    new
+                    {
+                        Id = new Guid("01a2d1b2-57a7-7f22-9722-55840b546fe5"),
+                        HexCode = "#be123c",
+                        Name = "Crimson"
+                    },
+                    new
+                    {
+                        Id = new Guid("01a2d1b2-57a7-7f22-9722-55854241e998"),
+                        HexCode = "#1e7a3c",
+                        Name = "Forest"
                     });
             });
 
@@ -833,6 +881,9 @@ partial class DataContextModelSnapshot : ModelSnapshot
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid");
 
+                b.Property<Guid?>("ColorId")
+                    .HasColumnType("uuid");
+
                 b.Property<DateTime>("CreatedAt")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("timestamp with time zone")
@@ -841,6 +892,9 @@ partial class DataContextModelSnapshot : ModelSnapshot
                 b.Property<byte[]>("DataKey")
                     .IsRequired()
                     .HasColumnType("bytea");
+
+                b.Property<int?>("Icon")
+                    .HasColumnType("integer");
 
                 b.Property<string>("Name")
                     .IsRequired()
@@ -861,11 +915,15 @@ partial class DataContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
+                b.HasIndex("ColorId");
+
                 b.HasIndex("OwnerId");
 
                 b.ToTable("Workspaces", t =>
                     {
                         t.HasCheckConstraint("CK_Workspaces_DataKey_WrappedLength", "octet_length(\"DataKey\") = 61");
+
+                        t.HasCheckConstraint("CK_Workspaces_Icon", "\"Icon\" IN (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17)");
 
                         t.HasCheckConstraint("CK_Workspaces_Publicity", "\"Publicity\" IN (0, 1)");
                     });
@@ -1338,11 +1396,18 @@ partial class DataContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("backend.Models.Workspace", b =>
             {
+                b.HasOne("backend.Models.Color", "Color")
+                    .WithMany("Workspaces")
+                    .HasForeignKey("ColorId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
                 b.HasOne("backend.Models.User", null)
                     .WithMany()
                     .HasForeignKey("OwnerId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
+
+                b.Navigation("Color");
             });
 
         modelBuilder.Entity("backend.Models.WorkspaceAccess", b =>
@@ -1476,6 +1541,8 @@ partial class DataContextModelSnapshot : ModelSnapshot
                 b.Navigation("Boards");
 
                 b.Navigation("CategoryColors");
+
+                b.Navigation("Workspaces");
             });
 
         modelBuilder.Entity("backend.Models.Workspace", b =>

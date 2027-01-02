@@ -21,6 +21,8 @@ public class WorkspaceEndpoints : WorkspaceScopedController
     /// <summary>The caller may not create workspaces (<see cref="InstanceMember.CanCreateWorkspaces"/>).</summary>
     public const string CreationNotAllowedCode = "workspace_creation_not_allowed";
 
+    private const string UnknownColorError = "A color with the provided ID does not exist.";
+
     private readonly DataContext _context;
     private readonly WorkspaceQuery _workspaceQuery;
     private readonly BoardQuery _boardQuery;
@@ -86,6 +88,18 @@ public class WorkspaceEndpoints : WorkspaceScopedController
             : Conflict(new { error = "Your workspace is being set up. Please retry." });
     }
 
+    /// <summary>
+    /// The number of items on the boards of each of the caller's workspaces. Archived items are not counted.
+    /// </summary>
+    [HttpGet("item-counts")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<List<WorkspaceItemCountDto>>> GetItemCounts(CancellationToken ct = default)
+    {
+        if (CurrentUserId is not Guid userId) return Unauthorized();
+
+        return Ok(await _workspaceQuery.GetItemCountsAsync(userId, ct));
+    }
 
     /// <summary>
     /// Create a new workspace for the authenticated user, if the Owner and Admins of this Kunbord let them.
@@ -109,6 +123,8 @@ public class WorkspaceEndpoints : WorkspaceScopedController
         var publicity = request.Publicity ?? WorkspacePublicity.Private;
         if (!Enum.IsDefined(publicity))
             return BadRequest(new { error = "Workspace publicity is invalid." });
+        if (!await ColorExistsAsync(request.ColorId, ct))
+            return BadRequest(new { error = UnknownColorError });
 
         TxOutcome<Workspace>? outcome;
         try
@@ -128,7 +144,8 @@ public class WorkspaceEndpoints : WorkspaceScopedController
                     return TxOutcome<Workspace>.Fail(
                         Conflict(new { error = "A workspace with this name already exists." }));
 
-                var newWorkspace = WorkspaceFactory.Create(_crypto, userId, trimmed, publicity);
+                var newWorkspace = WorkspaceFactory.Create(
+                    _crypto, userId, trimmed, publicity, request.Icon, request.ColorId);
                 _context.Workspaces.Add(newWorkspace);
                 await _context.SaveChangesAsync(ct);
                 return TxOutcome<Workspace>.Ok(newWorkspace);
@@ -151,6 +168,8 @@ public class WorkspaceEndpoints : WorkspaceScopedController
             Id = workspace.Id,
             Name = trimmed,
             Publicity = workspace.Publicity,
+            Icon = workspace.Icon,
+            ColorId = workspace.ColorId,
             Access = WorkspacePermission.Owner,
             BoardCount = 0,
             CreatedAt = workspace.CreatedAt,
@@ -223,6 +242,55 @@ public class WorkspaceEndpoints : WorkspaceScopedController
 
         return await BuildDtoAsync(id, userId, ct);
     }
+
+    /// <summary>
+    /// Set the icon and the colour of a workspace owned by the authenticated user. Replaces both: null removes the icon,
+    /// or goes back to the icon's default colour. No-op when neither changes.
+    /// </summary>
+    [HttpPut("{id:guid}/appearance")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<WorkspaceDto>> ChangeWorkspaceAppearance(
+        Guid id, [FromBody] ChangeWorkspaceAppearanceRequest request, CancellationToken ct = default)
+    {
+        var auth = await AuthorizeAsync(id, WorkspaceCapability.ManageWorkspace, ct);
+        if (!auth.Succeeded) return Reject(auth);
+        var userId = auth.Member.UserId;
+
+        if (!await ColorExistsAsync(request.ColorId, ct))
+            return BadRequest(new { error = UnknownColorError });
+
+        var workspace = await _context.Workspaces.FirstOrDefaultAsync(w => w.Id == id && w.OwnerId == userId, ct);
+        if (workspace is null) return NotFound(new { error = "Workspace not found." });
+
+        var iconChanged = workspace.Icon != request.Icon;
+        var colorChanged = workspace.ColorId != request.ColorId;
+        if (iconChanged || colorChanged)
+        {
+            workspace.Icon = request.Icon;
+            workspace.ColorId = request.ColorId;
+            workspace.UpdatedAt = DateTime.UtcNow;
+            await _activityLog.RecordAsync(
+                auth.Member, WorkspaceLogAction.WorkspaceUpdated, WorkspaceLogEntityType.Workspace, id,
+                new WorkspaceUpdatedLogPayload(new WorkspaceChangesLogPayload(
+                    IconChanged: iconChanged ? true : null,
+                    ColorChanged: colorChanged ? true : null)), ct);
+
+            // Not tied to the request: the client going away must not leave the old icon cached.
+            await _context.SaveChangesAsync(CancellationToken.None);
+            await _workspaceQuery.InvalidateWorkspaceListsForMembersAsync(id, CancellationToken.None);
+            await _realtime.NotifyAsync(id, WorkspaceRealtimeTopic.Workspace, SignalRConnectionIdToExclude);
+        }
+
+        return await BuildDtoAsync(id, userId, ct);
+    }
+
+    /// <summary>Also true for null, the icon's default colour.</summary>
+    private async Task<bool> ColorExistsAsync(Guid? colorId, CancellationToken ct) =>
+        colorId is not Guid id || await _context.Colors.AnyAsync(c => c.Id == id, ct);
 
     /// <summary>
     /// Switch a workspace between private and shared. Going private is refused (409, code
@@ -378,9 +446,13 @@ public class WorkspaceEndpoints : WorkspaceScopedController
                 w.Name,
                 w.DataKey,
                 w.Publicity,
+                w.Icon,
+                w.ColorId,
                 w.CreatedAt,
                 w.UpdatedAt,
                 BoardCount = w.Boards!.Count,
+                // The owner is not counted.
+                NumberOfMembers = w.WorkspaceAccess!.Count(a => a.UserId != w.OwnerId),
             })
             .FirstOrDefaultAsync(ct);
 
@@ -391,8 +463,11 @@ public class WorkspaceEndpoints : WorkspaceScopedController
             Id = id,
             Name = _crypto.Decrypt(row.Name, row.DataKey),
             Publicity = row.Publicity,
+            Icon = row.Icon,
+            ColorId = row.ColorId,
             Access = WorkspacePermission.Owner,
             BoardCount = row.BoardCount,
+            NumberOfMembers = row.NumberOfMembers,
             CreatedAt = row.CreatedAt,
             UpdatedAt = row.UpdatedAt,
         });
@@ -479,6 +554,22 @@ public class CreateWorkspaceRequest
 
     [JsonConverter(typeof(JsonStringEnumConverter))]
     public WorkspacePublicity? Publicity { get; set; }
+
+    [EnumDataType(typeof(WorkspaceIcon))]
+    public WorkspaceIcon? Icon { get; set; }
+
+    /// <summary>Null is the icon's default colour.</summary>
+    public Guid? ColorId { get; set; }
+}
+
+public class ChangeWorkspaceAppearanceRequest
+{
+    /// <summary>Null is no icon.</summary>
+    [EnumDataType(typeof(WorkspaceIcon))]
+    public WorkspaceIcon? Icon { get; set; }
+
+    /// <summary>Null is the icon's default colour.</summary>
+    public Guid? ColorId { get; set; }
 }
 
 public class RenameWorkspaceRequest

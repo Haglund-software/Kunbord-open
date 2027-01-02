@@ -35,15 +35,22 @@ public class ItemPriorityTests(PostgresIntegrationFixture fixture)
         Assert.Equal(HttpStatusCode.BadRequest, (await CreateAsync(Guid.NewGuid(), priority)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PatchAsJsonAsync($"/api/item/{item}", new UpdateItemRequest
         {
-            WorkspaceId = workspace.Id, Name = "Renamed", Priority = priority,
+            WorkspaceId = workspace.Id,
+            Name = "Renamed",
+            Priority = priority,
         }, Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync("/api/item/prio/bulk", new BulkChangePrio
         {
-            WorkspaceId = workspace.Id, ItemIds = [item], NewPriority = priority,
+            WorkspaceId = workspace.Id,
+            ItemIds = [item],
+            NewPriority = priority,
         }, Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/archive/items", new CreateArchivedItemRequest
         {
-            Id = Guid.NewGuid(), WorkspaceId = workspace.Id, Name = "Archived", Priority = priority,
+            Id = Guid.NewGuid(),
+            WorkspaceId = workspace.Id,
+            Name = "Archived",
+            Priority = priority,
         }, Ct)).StatusCode);
 
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
@@ -55,7 +62,11 @@ public class ItemPriorityTests(PostgresIntegrationFixture fixture)
         Task<HttpResponseMessage> CreateAsync(Guid id, ItemPriority value) =>
             client.PostAsJsonAsync("/api/item", new CreateItemRequest
             {
-                Id = id, Name = "Item", WorkspaceId = workspace.Id, BoardId = boards[0].Id, Priority = value,
+                Id = id,
+                Name = "Item",
+                WorkspaceId = workspace.Id,
+                BoardId = boards[0].Id,
+                Priority = value,
             }, Ct);
     }
 

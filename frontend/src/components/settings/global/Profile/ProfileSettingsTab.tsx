@@ -146,7 +146,8 @@ function ProfileForm({ userInfo }: { userInfo: UserInfo | undefined }) {
 						<Input
 							value={username}
 							maxLength={USER_INFO_FIELD_MAX_LENGTH}
-							autoComplete="username"
+							name="displayName"
+							autoComplete="nickname"
 							disabled={mutation.isPending}
 							onChange={(e) => {
 								setUsername(e.currentTarget.value);
@@ -174,7 +175,7 @@ function ProfileForm({ userInfo }: { userInfo: UserInfo | undefined }) {
 						<ProfileFieldLabel icon={<Palette />}>
 							{t.colorLabel}
 						</ProfileFieldLabel>
-						<SimpleGrid gap={2} columns={3}>
+						<SimpleGrid gap={2} columns={{ base: 2, sm: 3 }}>
 							{boardColors.map((color) => (
 								<CustomColorSwatch
 									isActive={color.id === selectedColor}

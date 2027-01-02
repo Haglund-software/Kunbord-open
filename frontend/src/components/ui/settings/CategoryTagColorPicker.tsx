@@ -30,7 +30,7 @@ export function CategoryTagColorPicker({
 			<Text fontSize="sm" fontWeight="medium" mb="3">
 				{tagColorLabel}
 			</Text>
-			<SimpleGrid gap={2} columns={3}>
+			<SimpleGrid gap={2} columns={{ base: 2, sm: 3 }}>
 				<Button
 					size="sm"
 					h="10"

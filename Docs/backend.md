@@ -93,6 +93,7 @@ Copy the printed `ENCRYPTION_MASTER_KEY_1` and `ENCRYPTION_BLIND_INDEX_KEY` valu
 
 Each workspace has a random 32-byte data key in `Workspaces.DataKey`, stored encrypted ("wrapped") with a master key.
 Workspace content (names, descriptions, log payloads, notification names) is AES-256-GCM encrypted with that data key.
+A workspace's icon and colour are not: they are a number and an id in `Workspaces`.
 The first byte of `DataKey` is the version of the master key that wrapped it, so `DataKey` alone is useless without
 the matching `ENCRYPTION_MASTER_KEY_{n}`. New data keys are wrapped with the highest configured version.
 
@@ -289,6 +290,17 @@ allows no more than one. No role opens other people's workspaces.
   get emails (on the row itself), their board settings (`UserWorkspaceSettings`) and their AI limit
   (`AiTokenAllocations`).
 - The member list of a private workspace is empty in the API. A private workspace shows no people.
+
+## Colours and workspace icons
+
+- Boards, categories, profiles and workspaces share one palette. To add a colour, add it to `Models/DefaultColors.cs`, to
+  both JSON files in `frontend/src/data/` with the same id, and its name to `ColorName` and the translations. Then add a
+  migration, and raise the version in `ColorQuery.ColorsKey`, or Redis keeps the old palette for hours.
+- A workspace's icon and colour are both optional. Without a colour it follows the icon's default, which only the
+  frontend knows (`frontend/src/lib/workspace/workspaceAppearance.ts`). Without an icon it shows the first letter of its
+  name.
+- To add an icon, add it to `WorkspaceIcon`, to `WorkspaceIconName` and `WORKSPACE_ICONS` in the frontend, and to the
+  translations. Then add a migration for the check constraint.
 
 ## Live updates
 

@@ -136,10 +136,10 @@ public class ArchiveFlowTests(PostgresIntegrationFixture fixture)
         createItem.EnsureSuccessStatusCode();
 
         await ownerClient.PatchAsJsonAsync($"/api/workspace/{workspace.Id}", new PatchWorkspaceRequest
-            {
-                Name = workspaceName,
-                Publicity = WorkspacePublicity.Shared,
-            }, cancellationToken: TestContext.Current.CancellationToken);
+        {
+            Name = workspaceName,
+            Publicity = WorkspacePublicity.Shared,
+        }, cancellationToken: TestContext.Current.CancellationToken);
 
         var inviteResponse = await ownerClient.PostAsJsonAsync($"/api/workspaceinvite?workspaceId={workspace.Id}", new { }, cancellationToken: TestContext.Current.CancellationToken);
         inviteResponse.EnsureSuccessStatusCode();
@@ -185,10 +185,10 @@ public class ArchiveFlowTests(PostgresIntegrationFixture fixture)
         Assert.NotNull(workspace);
 
         await ownerClient.PatchAsJsonAsync($"/api/workspace/{workspace.Id}", new PatchWorkspaceRequest
-            {
-                Name = workspaceName,
-                Publicity = WorkspacePublicity.Shared,
-            }, cancellationToken: TestContext.Current.CancellationToken);
+        {
+            Name = workspaceName,
+            Publicity = WorkspacePublicity.Shared,
+        }, cancellationToken: TestContext.Current.CancellationToken);
 
         var inviteResponse = await ownerClient.PostAsJsonAsync($"/api/workspaceinvite?workspaceId={workspace.Id}", new { }, cancellationToken: TestContext.Current.CancellationToken);
         inviteResponse.EnsureSuccessStatusCode();
@@ -273,10 +273,10 @@ public class ArchiveFlowTests(PostgresIntegrationFixture fixture)
         Assert.NotNull(workspace);
 
         await ownerClient.PatchAsJsonAsync($"/api/workspace/{workspace.Id}", new PatchWorkspaceRequest
-            {
-                Name = workspaceName,
-                Publicity = WorkspacePublicity.Shared,
-            }, cancellationToken: TestContext.Current.CancellationToken);
+        {
+            Name = workspaceName,
+            Publicity = WorkspacePublicity.Shared,
+        }, cancellationToken: TestContext.Current.CancellationToken);
 
         var templateResponse = await ownerClient.PostAsJsonAsync("/api/board/template", new CreateBoardTemplateRequest
         {
@@ -435,10 +435,10 @@ public class ArchiveFlowTests(PostgresIntegrationFixture fixture)
         Assert.Equal(HttpStatusCode.Created, archiveResponse.StatusCode);
 
         await ownerClient.PatchAsJsonAsync($"/api/workspace/{workspace.Id}", new PatchWorkspaceRequest
-            {
-                Name = workspaceName,
-                Publicity = WorkspacePublicity.Shared,
-            }, cancellationToken: TestContext.Current.CancellationToken);
+        {
+            Name = workspaceName,
+            Publicity = WorkspacePublicity.Shared,
+        }, cancellationToken: TestContext.Current.CancellationToken);
 
         var inviteResponse = await ownerClient.PostAsJsonAsync($"/api/workspaceinvite?workspaceId={workspace.Id}", new { }, cancellationToken: TestContext.Current.CancellationToken);
         inviteResponse.EnsureSuccessStatusCode();
@@ -698,10 +698,10 @@ public class ArchiveFlowTests(PostgresIntegrationFixture fixture)
         var (workspace, _) = await CreateWorkspaceWithArchivedItem(ownerClient, "Archive CPerm");
 
         await ownerClient.PatchAsJsonAsync($"/api/workspace/{workspace.Id}", new PatchWorkspaceRequest
-            {
-                Name = workspace.Name,
-                Publicity = WorkspacePublicity.Shared,
-            }, cancellationToken: TestContext.Current.CancellationToken);
+        {
+            Name = workspace.Name,
+            Publicity = WorkspacePublicity.Shared,
+        }, cancellationToken: TestContext.Current.CancellationToken);
 
         var inviteResponse = await ownerClient.PostAsJsonAsync($"/api/workspaceinvite?workspaceId={workspace.Id}", new { }, cancellationToken: TestContext.Current.CancellationToken);
         inviteResponse.EnsureSuccessStatusCode();

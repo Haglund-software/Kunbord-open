@@ -61,11 +61,13 @@ export interface WorkspaceLogPayload {
 	/** Invite*. */
 	defaultPermission?: WorkspacePermission;
 	/**
-	 * WorkspaceUpdated has `name: [from, to]`. ItemUpdated may have
+	 * WorkspaceUpdated has `name: [from, to]`, or what changed about the icon. ItemUpdated may have
 	 * `assignee: [from, to]`, each null when unassigned.
 	 */
 	changes?: {
 		name?: [string | null, string | null];
+		iconChanged?: true;
+		colorChanged?: true;
 		assignee?: [WorkspaceLogPerson | null, WorkspaceLogPerson | null];
 	} & Record<string, unknown>;
 }

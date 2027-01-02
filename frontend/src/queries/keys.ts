@@ -7,6 +7,8 @@ type Id = string | null | undefined;
  */
 export const queryKeys = {
 	userWorkspaces: ["userWorkspaces"] as const,
+	/** How many items each of the user's workspaces has. */
+	workspaceItemCounts: ["workspaceItemCounts"] as const,
 	workspaceSettings: (workspaceId: Id) =>
 		["workspaceSettings", workspaceId] as const,
 	/** The signed-in user's own settings for the workspace. */

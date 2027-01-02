@@ -37,10 +37,10 @@ public class ItemPermissionTests(PostgresIntegrationFixture fixture)
         var boardId = boards[0].Id;
 
         var patchWorkspace = await ownerClient.PatchAsJsonAsync($"/api/workspace/{workspace.Id}", new PatchWorkspaceRequest
-            {
-                Name = workspaceName,
-                Publicity = WorkspacePublicity.Shared,
-            }, cancellationToken: TestContext.Current.CancellationToken);
+        {
+            Name = workspaceName,
+            Publicity = WorkspacePublicity.Shared,
+        }, cancellationToken: TestContext.Current.CancellationToken);
         patchWorkspace.EnsureSuccessStatusCode();
 
         var ownerItemId = Guid.NewGuid();
@@ -74,10 +74,10 @@ public class ItemPermissionTests(PostgresIntegrationFixture fixture)
         Assert.Equal(HttpStatusCode.Forbidden, readCreate.StatusCode);
 
         var readPatch = await joinerClient.PatchAsJsonAsync($"/api/item/{ownerItemId}", new UpdateItemRequest
-            {
-                Name = "Denied",
-                WorkspaceId = workspace.Id,
-            }, cancellationToken: TestContext.Current.CancellationToken);
+        {
+            Name = "Denied",
+            WorkspaceId = workspace.Id,
+        }, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Forbidden, readPatch.StatusCode);
 
         var promoteEdit = await ownerClient.PatchAsJsonAsync($"/api/workspaceaccess?workspaceId={workspace.Id}&userId={joinerUserId}", new PatchWorkspaceAccessRequest { Permission = WorkspacePermission.Edit }, cancellationToken: TestContext.Current.CancellationToken);
@@ -94,10 +94,10 @@ public class ItemPermissionTests(PostgresIntegrationFixture fixture)
         Assert.Equal(HttpStatusCode.Created, editCreate.StatusCode);
 
         var editPatch = await joinerClient.PatchAsJsonAsync($"/api/item/{editItemId}", new UpdateItemRequest
-            {
-                Name = "Editor update",
-                WorkspaceId = workspace.Id,
-            }, cancellationToken: TestContext.Current.CancellationToken);
+        {
+            Name = "Editor update",
+            WorkspaceId = workspace.Id,
+        }, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.OK, editPatch.StatusCode);
 
         // Live items have no delete endpoint at all; they leave a board through the archive.

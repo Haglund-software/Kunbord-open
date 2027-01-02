@@ -95,7 +95,6 @@ export const GLOBAL_SETTINGS_NAV: Array<NavItem> = [
 ];
 
 export const WORKSPACE_SETTINGS_NAV: Array<NavItem> = [
-	{ type: "group", label: "groupBoards" },
 	{ type: "tab", tab: "manage-boards" },
 	{ type: "tab", tab: "categories" },
 	{ type: "group", label: "groupCollaboration" },
@@ -103,6 +102,12 @@ export const WORKSPACE_SETTINGS_NAV: Array<NavItem> = [
 	{ type: "tab", tab: "activity-log" },
 	{ type: "tab", tab: "workspace-ai-usage" },
 ];
+
+/** Whether a page's settings are for the selected workspace only. */
+export const isWorkspaceSpecificTab = (tab: SettingsTabId) =>
+	WORKSPACE_SETTINGS_NAV.some(
+		(item) => item.type === "tab" && item.tab === tab,
+	);
 
 export const DEFAULT_TAB: SettingsTabId = "manage-boards";
 

@@ -9,23 +9,20 @@ test("rename the existing workspace in global settings", async ({ page }) => {
   const settings = page.getByRole("dialog", { name: "Settings" })
   await settings.getByRole("tab", { name: "Workspaces" }).click()
 
+  // The first workspace's page. Its heading shows the saved name.
+  await settings.getByRole("button", { name: /^Edit / }).first().click()
+  const nameField = settings.getByLabel("Name", { exact: true })
+  const originalName = await nameField.inputValue()
+  const heading = settings.getByRole("heading", { level: 2 }).last()
+
   const renameWorkspace = async (newName: string) => {
-    await settings
-      .getByRole("button", { name: "Rename workspace" })
-      .first()
-      .click()
-    const dialog = page.getByRole("dialog", { name: /^Rename / })
-    await dialog.getByLabel("Name").fill(newName)
-    await dialog.getByRole("button", { name: "Save changes" }).click()
+    await nameField.fill(newName)
+    await settings.getByRole("button", { name: "Save name" }).click()
     // The restore runs while the first rename's toast can still be up; the
     // heading checks below tell the two renames apart.
-    await expect(page.getByText("Workspace renamed.").first()).toBeVisible()
-    await expect(dialog).toBeHidden()
+    await expect(page.getByText("Name saved.").first()).toBeVisible()
   }
 
-  // The workspace heading in the manager shows the current name.
-  const heading = settings.getByRole("heading", { level: 2 }).last()
-  const originalName = (await heading.innerText()).trim()
   const tempName = `e2e-workspace-${Date.now()}`
 
   try {

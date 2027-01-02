@@ -19,7 +19,10 @@ import {
 	AuthUnreachableCard,
 } from "@/components/ui/auth/AuthPageLayout";
 import { GoTo } from "@/components/ui/auth/GoTo";
-import { PasswordInput } from "@/components/ui/auth/PasswordInput";
+import {
+	PasswordInput,
+	PasswordStrengthMeter,
+} from "@/components/ui/password-input";
 import type { IAuthPages } from "@/i18n/ITranslations";
 import { translations } from "@/i18n/translations";
 import type { AuthError } from "@/lib/auth/authErrors";
@@ -61,58 +64,14 @@ function signUpKind(config: AuthConfig, hasInvite: boolean): SignUpKind {
 function SignUpPage() {
 	const locale = useAtomValue(LocaleAtom);
 	const t = translations[locale].authPages;
-	const profileT = translations[locale].settings.profile;
 	const { redirect_url } = Route.useSearch();
 	const target = safeRedirectPath(redirect_url);
 	const invite = inviteInRedirect(target);
 	const { isLoaded, isSignedIn } = useAuth();
-	const queryClient = useQueryClient();
 	// Fresh, so a first visit sees whether the owner account was created meanwhile.
 	const configQuery = useQuery({ ...authConfigQuery, staleTime: 0 });
-	const [username, setUsername] = useState("");
-	const [email, setEmail] = useState("");
-	const [password, setPassword] = useState("");
-	const [error, setError] = useState<AuthError | null>(null);
-	const [usernameError, setUsernameError] = useState<string | null>(null);
 	const [sentTo, setSentTo] = useState<string | null>(null);
 
-	const signUp = useMutation({
-		mutationFn: () =>
-			register({
-				email: email.trim(),
-				password,
-				username: username.trim(),
-				language: locale,
-				...invite,
-			}),
-		onMutate: () => {
-			setError(null);
-			setUsernameError(null);
-		},
-		onSuccess: async (result) => {
-			void queryClient.invalidateQueries({
-				queryKey: authConfigQuery.queryKey,
-			});
-			if (result.emailConfirmationRequired) {
-				setSentTo(email.trim());
-				return;
-			}
-			// Signed in: the page re-renders and goes on to `redirect_url`.
-			await queryClient.fetchQuery({ ...sessionQuery, staleTime: 0 });
-		},
-		onError: async (mutationError) => {
-			const authError = await readAuthError(mutationError);
-			if (authError.code === USER_INFO_ERROR_CODES.USERNAME_TAKEN) {
-				setUsernameError(profileT.usernameTaken);
-				return;
-			}
-			if (authError.code === USER_INFO_ERROR_CODES.INVALID_USERNAME) {
-				setUsernameError(profileT.usernameRequired);
-				return;
-			}
-			setError(authError);
-		},
-	});
 	const resend = useMutation({
 		mutationFn: (address: string) => resendConfirmation(address, locale),
 	});
@@ -125,7 +84,8 @@ function SignUpPage() {
 			</AuthPageLayout>
 		);
 	}
-	if (configQuery.isError) {
+	// Only without a config: a later check that fails must not clear a form someone is filling in.
+	if (configQuery.isLoadingError) {
 		return (
 			<AuthPageLayout>
 				<AuthUnreachableCard
@@ -174,7 +134,9 @@ function SignUpPage() {
 	}
 
 	const kind = signUpKind(config, invite !== null);
-	if (kind === "closed" || kind === "inviteRequired") {
+	const isRefused = kind === "closed" || kind === "inviteRequired";
+	// Dev mode always shows the form, to work on it. The API still refuses the sign-up.
+	if (isRefused && !import.meta.env.DEV) {
 		return (
 			<AuthPageLayout>
 				<AuthCard
@@ -204,8 +166,7 @@ function SignUpPage() {
 			description: t.signUp.inviteDescription,
 		},
 		open: { title: t.signUp.title, description: t.signUp.description },
-	}[kind];
-	const passwordTooShort = error !== null && isPasswordTooShort(error);
+	}[isRefused ? "open" : kind];
 
 	return (
 		<AuthPageLayout>
@@ -214,81 +175,157 @@ function SignUpPage() {
 				description={heading.description}
 				footer={kind === "owner" ? null : signInFooter}
 			>
-				<Stack
-					as="form"
-					gap="4"
-					onSubmit={(event) => {
-						event.preventDefault();
-						if (username.trim().length === 0) {
-							setUsernameError(profileT.usernameRequired);
-							return;
-						}
-						signUp.mutate();
-					}}
-				>
-					{error && !passwordTooShort ? (
-						<AuthAlert status="error">{signUpErrorMessage(error, t)}</AuthAlert>
-					) : null}
-
-					<Field.Root required invalid={usernameError !== null}>
-						<Field.Label>{profileT.usernameLabel}</Field.Label>
-						{/* Not "username": password managers would save it as the sign-in name, which is the email. */}
-						<Input
-							autoComplete="nickname"
-							maxLength={USER_INFO_FIELD_MAX_LENGTH}
-							value={username}
-							onChange={(event) => {
-								setUsername(event.currentTarget.value);
-								if (usernameError) setUsernameError(null);
-							}}
-						/>
-						{usernameError ? (
-							<Field.ErrorText>{usernameError}</Field.ErrorText>
-						) : (
-							<Field.HelperText>{profileT.usernameHelper}</Field.HelperText>
-						)}
-					</Field.Root>
-
-					<Field.Root required>
-						<Field.Label>{t.email}</Field.Label>
-						<Input
-							type="email"
-							autoComplete="email"
-							maxLength={256}
-							value={email}
-							onChange={(event) => setEmail(event.currentTarget.value)}
-						/>
-					</Field.Root>
-
-					<Field.Root required invalid={passwordTooShort}>
-						<Field.Label>{t.password}</Field.Label>
-						<PasswordInput
-							autoComplete="new-password"
-							minLength={config.minPasswordLength}
-							maxLength={128}
-							value={password}
-							onChange={(event) => {
-								setPassword(event.currentTarget.value);
-								if (passwordTooShort) setError(null);
-							}}
-						/>
-						{passwordTooShort ? (
-							<Field.ErrorText>
-								{t.passwordTooShort(config.minPasswordLength)}
-							</Field.ErrorText>
-						) : (
-							<Field.HelperText>
-								{t.passwordHint(config.minPasswordLength)}
-							</Field.HelperText>
-						)}
-					</Field.Root>
-
-					<Button type="submit" w="full" loading={signUp.isPending}>
-						{t.signUp.submit}
-					</Button>
-				</Stack>
+				<SignUpForm
+					config={config}
+					invite={invite}
+					onConfirmationRequired={setSentTo}
+				/>
 			</AuthCard>
 		</AuthPageLayout>
+	);
+}
+
+function SignUpForm({
+	config,
+	invite,
+	onConfirmationRequired,
+}: {
+	config: AuthConfig;
+	invite: ReturnType<typeof inviteInRedirect>;
+	/** The account waits for the link sent to `email`; otherwise the page sees that the visitor is signed in. */
+	onConfirmationRequired: (email: string) => void;
+}) {
+	const locale = useAtomValue(LocaleAtom);
+	const t = translations[locale].authPages;
+	const profileT = translations[locale].settings.profile;
+	const queryClient = useQueryClient();
+	const [username, setUsername] = useState("");
+	const [email, setEmail] = useState("");
+	const [password, setPassword] = useState("");
+	const [error, setError] = useState<AuthError | null>(null);
+	const [usernameError, setUsernameError] = useState<string | null>(null);
+
+	const signUp = useMutation({
+		mutationFn: () =>
+			register({
+				email: email.trim(),
+				password,
+				username: username.trim(),
+				language: locale,
+				...invite,
+			}),
+		onMutate: () => {
+			setError(null);
+			setUsernameError(null);
+		},
+		onSuccess: async (result) => {
+			void queryClient.invalidateQueries({
+				queryKey: authConfigQuery.queryKey,
+			});
+			if (result.emailConfirmationRequired) {
+				onConfirmationRequired(email.trim());
+				return;
+			}
+			// Signed in: the page re-renders and goes on to `redirect_url`.
+			await queryClient.fetchQuery({ ...sessionQuery, staleTime: 0 });
+		},
+		onError: async (mutationError) => {
+			const authError = await readAuthError(mutationError);
+			if (authError.code === USER_INFO_ERROR_CODES.USERNAME_TAKEN) {
+				setUsernameError(profileT.usernameTaken);
+				return;
+			}
+			if (authError.code === USER_INFO_ERROR_CODES.INVALID_USERNAME) {
+				setUsernameError(profileT.usernameRequired);
+				return;
+			}
+			setError(authError);
+		},
+	});
+	const passwordTooShort = error !== null && isPasswordTooShort(error);
+
+	return (
+		<Stack
+			as="form"
+			gap="4"
+			onSubmit={(event) => {
+				event.preventDefault();
+				if (username.trim().length === 0) {
+					setUsernameError(profileT.usernameRequired);
+					return;
+				}
+				signUp.mutate();
+			}}
+		>
+			{error && !passwordTooShort ? (
+				<AuthAlert status="error">{signUpErrorMessage(error, t)}</AuthAlert>
+			) : null}
+
+			<Field.Root required invalid={usernameError !== null}>
+				<Field.Label>{profileT.usernameLabel}</Field.Label>
+				{/* Password managers save the email as the login, so nothing here may say "username". */}
+				<Input
+					name="displayName"
+					autoComplete="nickname"
+					maxLength={USER_INFO_FIELD_MAX_LENGTH}
+					value={username}
+					onChange={(event) => {
+						setUsername(event.currentTarget.value);
+						if (usernameError) setUsernameError(null);
+					}}
+				/>
+				{usernameError ? (
+					<Field.ErrorText>{usernameError}</Field.ErrorText>
+				) : (
+					<Field.HelperText>{profileT.usernameHelper}</Field.HelperText>
+				)}
+			</Field.Root>
+
+			<Field.Root required>
+				<Field.Label>{t.email}</Field.Label>
+				<Input
+					type="email"
+					name="email"
+					autoComplete="username"
+					maxLength={256}
+					value={email}
+					onChange={(event) => setEmail(event.currentTarget.value)}
+				/>
+			</Field.Root>
+
+			<Field.Root required invalid={passwordTooShort}>
+				<Field.Label>{t.password}</Field.Label>
+				<PasswordInput
+					name="password"
+					autoComplete="new-password"
+					minLength={config.minPasswordLength}
+					maxLength={128}
+					value={password}
+					onChange={(event) => {
+						setPassword(event.currentTarget.value);
+						if (passwordTooShort) setError(null);
+					}}
+				/>
+				<PasswordStrengthMeter
+					password={password}
+					requiredLength={config.minPasswordLength}
+				>
+					{passwordTooShort ? (
+						<Field.ErrorText>
+							{t.passwordTooShort(config.minPasswordLength)}
+						</Field.ErrorText>
+					) : (
+						<Field.HelperText>
+							{t.passwordHint(config.minPasswordLength)}
+						</Field.HelperText>
+					)}
+				</PasswordStrengthMeter>
+			</Field.Root>
+
+			<Button type="submit" w="full" loading={signUp.isPending}>
+				{t.signUp.submit}
+			</Button>
+		</Stack>
 	);
 }
 

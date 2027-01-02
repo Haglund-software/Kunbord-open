@@ -19,8 +19,20 @@ public static class DefaultColors
     /// <summary>Named after its Chakra palette.</summary>
     public static readonly Color Teal = Seed("019e44d0-3a51-7c8e-9b2f-6d14a7c3e5f2", "Teal", "#14b8a6");
 
+    public static readonly Color Yellow = Seed("01a2d1b2-57a7-7f22-9722-557e036b4ddd", "Yellow", "#facc15");
+    public static readonly Color Pink = Seed("01a2d1b2-57a7-7f22-9722-557fcc9e48bb", "Pink", "#f472b6");
+    public static readonly Color Cyan = Seed("01a2d1b2-57a7-7f22-9722-5580ab31ac43", "Cyan", "#22d3ee");
+    public static readonly Color Cobalt = Seed("01a2d1b2-57a7-7f22-9722-55812a21deda", "Cobalt", "#2563eb");
+    public static readonly Color Lime = Seed("01a2d1b2-57a7-7f22-9722-558220b7cd46", "Lime", "#a3e635");
+    public static readonly Color Brown = Seed("01a2d1b2-57a7-7f22-9722-5583428de82a", "Brown", "#8d5a3b");
+    public static readonly Color Crimson = Seed("01a2d1b2-57a7-7f22-9722-55840b546fe5", "Crimson", "#be123c");
+    public static readonly Color Forest = Seed("01a2d1b2-57a7-7f22-9722-55854241e998", "Forest", "#1e7a3c");
+
     public static IReadOnlyList<Color> All { get; } =
-        [Blue, Green, Magenta, Red, Sea, Purple, Olive, Gray, Orange, Teal];
+    [
+        Blue, Green, Magenta, Red, Sea, Purple, Olive, Gray, Orange, Teal,
+        Yellow, Pink, Cyan, Cobalt, Lime, Brown, Crimson, Forest,
+    ];
 
     private static Color Seed(string id, string name, string hexCode) =>
         new() { Id = new Guid(id), Name = name, HexCode = hexCode };

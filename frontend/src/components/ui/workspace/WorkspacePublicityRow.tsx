@@ -27,13 +27,8 @@ function successToast(title: string, description?: string) {
 	toaster.create({ title, description, type: "success", closable: true });
 }
 
-export function WorkspacePublicityRow({
-	workspace,
-	readOnly = false,
-}: {
-	workspace: Workspace;
-	readOnly?: boolean;
-}) {
+/** Only for the workspace's owner. */
+export function WorkspacePublicityRow({ workspace }: { workspace: Workspace }) {
 	const queryClient = useQueryClient();
 	const [pendingPublicity, setPendingPublicity] =
 		useState<NormalizedWorkspacePublicity | null>(null);
@@ -49,7 +44,9 @@ export function WorkspacePublicityRow({
 			return setWorkspacePublicity(workspace.id, publicity);
 		},
 		onSuccess: (result) => {
-			mergeWorkspaceInCache(queryClient, workspace.id, result);
+			mergeWorkspaceInCache(queryClient, workspace.id, {
+				publicity: result.publicity,
+			});
 			// invalidate the workspaceAccess - queryKey: queryKeys.workspaceAccess(workspaceId)
 			queryClient.invalidateQueries({
 				queryKey: queryKeys.workspaceAccess(workspace.id),
@@ -93,7 +90,7 @@ export function WorkspacePublicityRow({
 				label={t.badge.label}
 				description={t.description}
 				value={current}
-				disabled={readOnly || mutation.isPending}
+				disabled={mutation.isPending}
 				onRequestChange={setPendingPublicity}
 				options={[
 					{

@@ -1,18 +1,11 @@
-import {
-	Box,
-	CloseButton,
-	createOverlay,
-	Dialog,
-	Portal,
-	useBreakpointValue,
-} from "@chakra-ui/react";
-import { useAtomValue } from "jotai";
+import { CloseButton, createOverlay, Dialog, Portal } from "@chakra-ui/react";
+import { useAtomValue, useSetAtom } from "jotai";
 import { lazy, Suspense } from "react";
 import type { SettingsTabId } from "@/components/settings/settingsTabIds";
 import { SimpleLoader } from "@/components/ui/common/SimpleLoader";
 import { translations } from "@/i18n/translations";
 import { LocaleAtom } from "@/utils/jotai/Locale";
-import { WorkspaceCombobox } from "../ui/workspace/WorkspaceCombobox";
+import { leavePageAtom } from "@/utils/jotai/UnsavedChanges";
 
 const SettingsTab = lazy(() =>
 	import("@/components/settings/SettingTabs").then((m) => ({
@@ -27,17 +20,19 @@ interface SettingsMenuOverlayDialogProps {
 }
 
 const dialog = createOverlay<SettingsMenuOverlayDialogProps>((props) => {
-	const { initialTab, ...overlayProps } = props;
+	const { initialTab, onOpenChange, ...overlayProps } = props;
 	const locale = useAtomValue(LocaleAtom);
 	const t = translations[locale].common.nav;
-	const isMobileViewport =
-		useBreakpointValue({ base: true, md: false }) ?? false;
+	const leavePage = useSetAtom(leavePageAtom);
 	return (
 		<Dialog.Root
 			unmountOnExit={true}
 			id={dialogId}
 			{...overlayProps}
+			onOpenChange={(details) => leavePage(() => onOpenChange?.(details))}
 			role="dialog"
+			// The title is in the tabs, which load after the dialog opens.
+			aria-label={t.settings}
 			lazyMount={true}
 			size={{ mdDown: "full", md: "cover" }}
 			scrollBehavior="inside"
@@ -46,18 +41,17 @@ const dialog = createOverlay<SettingsMenuOverlayDialogProps>((props) => {
 				<Dialog.Backdrop />
 				<Dialog.Positioner>
 					<Dialog.Content>
-						<Dialog.Header>
-							<Dialog.Title>{t.settings}</Dialog.Title>
-							<Box justifySelf="end" minW={0} maxW="full">
-								<WorkspaceCombobox isMobile={isMobileViewport} />
-							</Box>
-						</Dialog.Header>
-						<Dialog.Body>
-							<Suspense fallback={<SimpleLoader />}>
+						{/* What is in it scrolls, not the body itself. */}
+						<Dialog.Body display="flex" minH={0} p="0" overflow="hidden">
+							<Suspense fallback={<SimpleLoader flex="1" />}>
 								<SettingsTab initialTab={initialTab} />
 							</Suspense>
 						</Dialog.Body>
-						<Dialog.CloseTrigger asChild>
+						<Dialog.CloseTrigger
+							asChild
+							top={{ base: "2", md: "3" }}
+							insetEnd={{ base: "2", md: "4" }}
+						>
 							<CloseButton size="sm" />
 						</Dialog.CloseTrigger>
 					</Dialog.Content>

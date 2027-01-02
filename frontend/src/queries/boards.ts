@@ -244,7 +244,7 @@ export function applyBoardsUpdate(
 	return changed.map(({ id }) => id);
 }
 
-/** Per-board item counts (Settings › Workspaces, Manage boards). */
+/** Per-board item counts (Manage boards, the archive). */
 export function invalidateBoardSummaries(
 	queryClient: QueryClient,
 	workspaceId: string,
@@ -254,7 +254,7 @@ export function invalidateBoardSummaries(
 	});
 }
 
-/** What counts items: the board summaries and the categories. */
+/** What counts items: the board summaries, the categories and the workspace settings. */
 export function invalidateItemCounts(
 	queryClient: QueryClient,
 	workspaceId: string,
@@ -262,6 +262,9 @@ export function invalidateItemCounts(
 	invalidateBoardSummaries(queryClient, workspaceId);
 	void queryClient.invalidateQueries({
 		queryKey: queryKeys.categories(workspaceId),
+	});
+	void queryClient.invalidateQueries({
+		queryKey: queryKeys.workspaceItemCounts,
 	});
 }
 

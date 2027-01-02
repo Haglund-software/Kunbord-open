@@ -81,7 +81,10 @@ public sealed record MemberLogPayload(WorkspacePermission?[] Permission);
 /// <summary>InviteCreated, InviteDeleted.</summary>
 public sealed record InviteLogPayload(WorkspacePermission DefaultPermission, DateTime Expiration);
 
-public sealed record WorkspaceChangesLogPayload(string?[]? Name = null);
+public sealed record WorkspaceChangesLogPayload(
+    string?[]? Name = null,
+    bool? IconChanged = null,
+    bool? ColorChanged = null);
 
 /// <summary>
 /// WorkspaceUpdated. Publicity changes are not logged: a private workspace never logs, and going private resets

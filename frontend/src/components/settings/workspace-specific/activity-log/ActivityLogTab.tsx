@@ -38,6 +38,7 @@ export function ActivityLogTab() {
 	const t = translations[locale].settings.activityLog;
 	const permissionLabels =
 		translations[locale].settings.workspaceAccess.permissions;
+	const { appearance } = translations[locale].settings.workspace.manager;
 	const workspace = useSelectedWorkspace();
 	const { permission, isShared } = useWorkspaceUserAccess(
 		workspace ?? undefined,
@@ -152,6 +153,8 @@ export function ActivityLogTab() {
 												<Table.Cell color="fg.muted">
 													{logEntryDetails(entry, {
 														formerMember: t.formerMember,
+														icon: appearance.iconLabel,
+														color: appearance.colorLabel,
 														unassigned:
 															translations[locale].item.assignee.unassigned,
 														permissions: permissionLabels,
@@ -218,6 +221,8 @@ function logEntryDetails(
 	{ payload, subject }: WorkspaceLogEntry,
 	labels: {
 		formerMember: string;
+		icon: string;
+		color: string;
 		unassigned: string;
 		permissions: Record<WorkspacePermission, string>;
 	},
@@ -239,6 +244,11 @@ function logEntryDetails(
 	}
 	const renamed = payload.changes?.name;
 	if (renamed && !payload.name) parts.push(`${renamed[0]} → ${renamed[1]}`);
+	// The entry is about the workspace itself when the payload has no name.
+	if (!payload.name) {
+		if (payload.changes?.iconChanged) parts.push(labels.icon);
+		if (payload.changes?.colorChanged) parts.push(labels.color);
+	}
 	if (payload.name) parts.push(payload.name);
 	if (payload.names?.length) {
 		const total = payload.count ?? payload.itemCount ?? payload.names.length;

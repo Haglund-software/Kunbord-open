@@ -10,6 +10,7 @@ export function ConfirmActionDialog({
 	pending,
 	onConfirm,
 	onClose,
+	onExitComplete,
 }: {
 	open: boolean;
 	title: string;
@@ -19,6 +20,8 @@ export function ConfirmActionDialog({
 	pending: boolean;
 	onConfirm: () => void;
 	onClose: () => void;
+	/** When it has closed, however it was answered, and has given the focus back. */
+	onExitComplete?: () => void;
 }) {
 	return (
 		<Dialog.Root
@@ -27,6 +30,7 @@ export function ConfirmActionDialog({
 			onOpenChange={(details) => {
 				if (!details.open && !pending) onClose();
 			}}
+			onExitComplete={onExitComplete}
 			placement="center"
 			size={{ base: "xs", sm: "sm" }}
 		>

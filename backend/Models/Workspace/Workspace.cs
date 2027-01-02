@@ -15,6 +15,62 @@ public enum WorkspacePublicity
     Shared = 1,
 }
 
+/// <summary>
+/// The icon next to a workspace's name. The frontend has the picture and the default colour of each
+/// (<c>frontend/src/lib/workspace/workspaceAppearance.ts</c>). The numbers are stored, and a check constraint lists them,
+/// so a new icon needs a migration.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum WorkspaceIcon
+{
+    [JsonStringEnumMemberName("clover")]
+    Clover = 2,
+
+    [JsonStringEnumMemberName("feather")]
+    Feather = 3,
+
+    [JsonStringEnumMemberName("flower")]
+    Flower = 4,
+
+    [JsonStringEnumMemberName("leaf")]
+    Leaf = 5,
+
+    [JsonStringEnumMemberName("mountain")]
+    Mountain = 6,
+
+    [JsonStringEnumMemberName("sprout")]
+    Sprout = 7,
+
+    [JsonStringEnumMemberName("stone")]
+    Stone = 8,
+
+    [JsonStringEnumMemberName("rose")]
+    Rose = 9,
+
+    [JsonStringEnumMemberName("volcano")]
+    Volcano = 10,
+
+    [JsonStringEnumMemberName("coffee")]
+    Coffee = 11,
+
+    [JsonStringEnumMemberName("bird")]
+    Bird = 12,
+
+    [JsonStringEnumMemberName("duck")]
+    Duck = 13,
+
+    [JsonStringEnumMemberName("bug")]
+    Bug = 14,
+
+    [JsonStringEnumMemberName("club")]
+    Club = 15,
+
+    [JsonStringEnumMemberName("spade")]
+    Spade = 16,
+
+    [JsonStringEnumMemberName("astroid")]
+    Astroid = 17,
+}
 
 public class Workspace
 {
@@ -34,6 +90,13 @@ public class Workspace
     /// workspace's content; deleting it leaves that content unreadable.
     /// </summary>
     public byte[] DataKey { get; set; } = [];
+
+    /// <summary>Null shows the first letter of the name instead.</summary>
+    public WorkspaceIcon? Icon { get; set; }
+
+    /// <summary>Chosen instead of the icon's default colour. Null follows the icon.</summary>
+    public Guid? ColorId { get; set; }
+    public Color? Color { get; set; }
 
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }

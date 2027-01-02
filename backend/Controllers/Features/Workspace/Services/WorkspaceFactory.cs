@@ -14,7 +14,9 @@ public static class WorkspaceFactory
         ICryptoService crypto,
         Guid ownerId,
         string name,
-        WorkspacePublicity publicity = WorkspacePublicity.Private)
+        WorkspacePublicity publicity = WorkspacePublicity.Private,
+        WorkspaceIcon? icon = null,
+        Guid? colorId = null)
     {
         var id = Guid.CreateVersion7();
         var now = DateTime.UtcNow;
@@ -25,6 +27,8 @@ public static class WorkspaceFactory
             OwnerId = ownerId,
             Name = crypto.Encrypt(name, dataKey),
             Publicity = publicity,
+            Icon = icon,
+            ColorId = colorId,
             DataKey = dataKey,
             CreatedAt = now,
             UpdatedAt = now,

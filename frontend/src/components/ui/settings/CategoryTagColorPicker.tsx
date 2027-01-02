@@ -26,7 +26,7 @@ export function CategoryTagColorPicker({
 					h="10"
 					variant="outline"
 					aria-pressed={selectedColor === ""}
-					borderColor={selectedColor === "" ? "fg.muted" : undefined}
+					borderColor={selectedColor === "" ? "fg" : undefined}
 					bg={selectedColor === "" ? "bg.subtle" : "transparent"}
 					_hover={{ bg: "bg.subtle" }}
 					onClick={() => onSelectColor("")}

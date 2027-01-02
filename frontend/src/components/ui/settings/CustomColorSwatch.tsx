@@ -28,11 +28,12 @@ export function CustomColorSwatch({
 			variant="outline"
 			color={color.hexCode}
 			aria-pressed={isActive}
-			borderColor={isActive ? color.hexCode : undefined}
+			// Not the colour itself: a yellow or lime border barely shows on white.
+			borderColor={isActive ? "fg" : undefined}
 			bg={isActive ? `${color.hexCode}25` : "transparent"}
 			_hover={{
 				bg: `${color.hexCode}25`,
-				borderColor: color.hexCode,
+				borderColor: isActive ? "fg" : color.hexCode,
 			}}
 			_focusVisible={{
 				boxShadow: `0 0 0 2px ${color.hexCode}55`,

@@ -21,7 +21,7 @@ export function WorkspaceBadges({ workspace }: { workspace: Workspace }) {
 					{t.activeBadge}
 				</Badge>
 			)}
-			<WorkspaceStatusBadges workspace={workspace} size="sm" showLabel />
+			<WorkspaceStatusBadges workspace={workspace} />
 		</HStack>
 	);
 }

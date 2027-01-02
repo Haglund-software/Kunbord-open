@@ -74,7 +74,8 @@ export function PermissionSelector({
 										return null;
 									}
 									return (
-										<Bleed minW="20" minH="6" p="0">
+										// Room for the longest permission next to the arrow.
+										<Bleed minW="28" minH="6" p="0">
 											<WorkspacePermissionCard permission={selected.value} />
 										</Bleed>
 									);

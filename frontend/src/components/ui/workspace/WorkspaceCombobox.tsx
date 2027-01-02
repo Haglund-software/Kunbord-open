@@ -13,7 +13,10 @@ import { useAtomValue, useSetAtom } from "jotai";
 import { Check, ChevronDown } from "lucide-react";
 import type { ReactElement } from "react";
 import { WorkspaceIconTile } from "@/components/ui/workspace/WorkspaceIconTile";
-import { WorkspaceStatusBadges } from "@/components/ui/workspace/WorkspaceStatusBadges";
+import {
+	WorkspaceAccessBadge,
+	WorkspaceLiveAccessBadge,
+} from "@/components/ui/workspace/WorkspaceStatusBadges";
 import { translations } from "@/i18n/translations";
 import { useAuth } from "@/lib/auth/session";
 import type { Workspace } from "@/lib/types/workspace";
@@ -22,7 +25,8 @@ import { userWorkspacesQuery } from "@/queries";
 import { useWorkspaceStatusAriaLabel } from "@/utils/hooks/useWorkspaceStatusAriaLabel";
 import { LocaleAtom } from "@/utils/jotai/Locale";
 
-const MENU_CONTENT_MAX_W = "min(20rem, calc(100dvw - 2rem))";
+// Room for a name of the longest length and its badge on one line, where the screen has it.
+const MENU_CONTENT_MAX_W = "min(36rem, calc(100dvw - 2rem))";
 
 function WorkspaceMenuItem({
 	workspace,
@@ -31,25 +35,32 @@ function WorkspaceMenuItem({
 	workspace: Workspace;
 	isCurrent: boolean;
 }) {
+	// The badge only shows the permission of a shared workspace; the label also says that it is shared.
+	const label = useWorkspaceStatusAriaLabel(workspace, {
+		namePrefix: workspace.name,
+	});
 	return (
-		<Menu.Item key={workspace.id} value={workspace.id} alignItems="flex-start">
-			<Box w="3.5" flexShrink={0} display="flex" alignItems="center" pt="0.5">
+		// Typing a name jumps to it. Without `valueText` the menu would compare what is typed with the id.
+		<Menu.Item
+			value={workspace.id}
+			valueText={workspace.name}
+			aria-label={label}
+		>
+			<Box w="3.5" flexShrink={0} display="flex" alignItems="center">
 				{isCurrent && <Check size={13} />}
 			</Box>
 			<WorkspaceIconTile workspace={workspace} size="xs" />
 			<Text
 				fontSize="sm"
-				flex="1"
+				flex="1 1 auto"
 				minW={0}
 				fontWeight={isCurrent ? "medium" : "normal"}
-				lineClamp={2}
-				whiteSpace="normal"
-				wordBreak="break-word"
+				truncate
 				title={workspace.name}
 			>
 				{workspace.name}
 			</Text>
-			<WorkspaceStatusBadges workspace={workspace} />
+			<WorkspaceAccessBadge workspace={workspace} showLabel />
 		</Menu.Item>
 	);
 }
@@ -80,7 +91,7 @@ function WorkspaceMenuContent({
 	return (
 		<Portal>
 			<Menu.Positioner>
-				<Menu.Content minW={0} maxW={MENU_CONTENT_MAX_W} w="full">
+				<Menu.Content minW={0} maxW={MENU_CONTENT_MAX_W} w="max-content">
 					<WorkspaceMenuItems workspaces={workspaces} current={current} />
 				</Menu.Content>
 			</Menu.Positioner>
@@ -157,8 +168,11 @@ export function WorkspaceCombobox({ isMobile }: { isMobile: boolean }) {
 	}
 	if (!workspaces?.length || !effective) return null;
 
-	const nameLineClamp = 2;
-	const nameFlex = "0 1 auto";
+	const badge = isMobile ? (
+		<WorkspaceLiveAccessBadge workspace={effective} />
+	) : (
+		<WorkspaceAccessBadge workspace={effective} />
+	);
 
 	if (workspaces.length === 1) {
 		return (
@@ -167,7 +181,7 @@ export function WorkspaceCombobox({ isMobile }: { isMobile: boolean }) {
 				gap="1.5"
 				minW={0}
 				ms={isMobile ? "1" : "2"}
-				maxW={isMobile ? "full" : "48"}
+				maxW={isMobile ? "full" : "72"}
 				w={isMobile ? "auto" : "full"}
 			>
 				<WorkspaceIconTile workspace={effective} size="xs" />
@@ -175,17 +189,13 @@ export function WorkspaceCombobox({ isMobile }: { isMobile: boolean }) {
 					fontSize={isMobile ? "xs" : "small"}
 					fontWeight="600"
 					color="fg/90"
-					lineClamp={nameLineClamp}
-					whiteSpace="nowrap"
-					overflow="hidden"
 					truncate
-					flex={nameFlex}
 					minW={0}
 					title={effective.name}
 				>
 					{effective.name}
 				</Text>
-				<WorkspaceStatusBadges workspace={effective} liveStatus={isMobile} />
+				{badge}
 			</HStack>
 		);
 	}
@@ -213,7 +223,6 @@ export function WorkspaceCombobox({ isMobile }: { isMobile: boolean }) {
 					py={isMobile ? "0.5" : undefined}
 					fontSize="xs"
 					fontWeight="500"
-					whiteSpace="normal"
 					aria-label={workspaceAriaLabel}
 					_hover={{ color: "fg", bg: "bg.muted" }}
 					_focus={{ boxShadow: "none", outline: "none" }}
@@ -226,22 +235,17 @@ export function WorkspaceCombobox({ isMobile }: { isMobile: boolean }) {
 				>
 					<WorkspaceIconTile workspace={effective} size="xs" />
 					<Text
-						alignSelf="center"
 						truncate
-						overflow="hidden"
 						fontSize={isMobile ? "xs" : "small"}
 						fontWeight="600"
 						color="fg/90"
-						lineClamp={nameLineClamp}
-						whiteSpace="nowrap"
-						flex={nameFlex}
 						minW={0}
 						textAlign="start"
 						title={effective.name}
 					>
 						{effective.name}
 					</Text>
-					<WorkspaceStatusBadges workspace={effective} liveStatus={isMobile} />
+					{badge}
 					<Box
 						flexShrink={0}
 						color="fg/90"
@@ -253,7 +257,7 @@ export function WorkspaceCombobox({ isMobile }: { isMobile: boolean }) {
 							flexShrink={0}
 							color="fg/90"
 							transition="transform 0.1s ease"
-							transform={isOpen ? "rotate(0deg)" : "rotate(-180deg)"}
+							transform={isOpen ? "rotate(180deg)" : undefined}
 						>
 							<ChevronDown />
 						</Icon>

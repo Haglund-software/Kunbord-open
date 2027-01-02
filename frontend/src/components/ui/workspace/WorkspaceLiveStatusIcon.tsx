@@ -3,13 +3,8 @@ import { Badge, Icon, Text } from "@chakra-ui/react";
 import { HubConnectionState } from "@microsoft/signalr";
 import { useAtomValue } from "jotai";
 import { Users, Wifi, WifiOff } from "lucide-react";
-import type {
-	KeyboardEvent,
-	MouseEvent,
-	PointerEvent,
-	ReactElement,
-} from "react";
-import { cloneElement, useContext } from "react";
+import type { KeyboardEvent, MouseEvent, PointerEvent } from "react";
+import { useContext } from "react";
 import { translations } from "@/i18n/translations";
 import { useWorkspacePresenceCount } from "@/lib/hooks/useWorkspacePresenceCount";
 import { SignalRContext } from "@/lib/signalr/WorkspaceHubProvider";
@@ -22,31 +17,32 @@ function swallow(event: MouseEvent | PointerEvent | KeyboardEvent) {
 	event.stopPropagation();
 }
 
+/** Whether `WorkspaceLiveStatusIcon` has anything to show: not for private workspaces, which have no live connection. */
+export function useHasLiveStatus(workspace: Workspace): boolean {
+	const signalR = useContext(SignalRContext);
+	return isSharedWorkspace(workspace.publicity) && !!signalR?.workspaceId;
+}
+
 /**
- * Mobile stand-in for the "shared" badge: shows who is online while the live
- * connection is up, and turns into a reconnecting / tap-to-reconnect indicator
- * when it is not. Falls back to `fallback` outside shared workspaces or when no
- * SignalR provider is mounted.
+ * Shows who is online while the live connection is up, and turns into a
+ * reconnecting / tap-to-reconnect indicator when it is not.
  *
  * Other badge props (e.g. a `Group`'s position markers) reach whichever badge
- * is shown, the fallback included, so it can be attached to the next badge.
+ * is shown, so it can be attached to the next badge.
  */
 export function WorkspaceLiveStatusIcon({
 	workspace,
-	fallback,
 	...rest
 }: {
 	workspace: Workspace;
-	fallback: ReactElement<BadgeProps>;
 } & BadgeProps) {
 	const locale = useAtomValue(LocaleAtom);
 	const t = translations[locale].common.nav;
 	const signalR = useContext(SignalRContext);
 	const count = useWorkspacePresenceCount(workspace.id);
 
-	if (!isSharedWorkspace(workspace.publicity) || !signalR?.workspaceId) {
-		return cloneElement(fallback, rest);
-	}
+	const hasLiveStatus = useHasLiveStatus(workspace);
+	if (!signalR || !hasLiveStatus) return null;
 
 	const { status, reconnect } = signalR;
 
@@ -57,7 +53,7 @@ export function WorkspaceLiveStatusIcon({
 				asChild
 				variant="subtle"
 				colorPalette="red"
-				size="xs"
+				size="sm"
 				flexShrink={0}
 				cursor="pointer"
 				{...rest}
@@ -93,7 +89,7 @@ export function WorkspaceLiveStatusIcon({
 			<Badge
 				variant="subtle"
 				colorPalette="orange"
-				size="xs"
+				size="sm"
 				flexShrink={0}
 				role="status"
 				aria-label={t.connectionReconnecting}
@@ -119,7 +115,7 @@ export function WorkspaceLiveStatusIcon({
 		<Badge
 			variant="subtle"
 			colorPalette="cyan"
-			size="xs"
+			size="sm"
 			flexShrink={0}
 			role="status"
 			aria-label={label}

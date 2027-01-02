@@ -726,7 +726,6 @@ export const no: ITranslations = {
 			limitUsage: (used: string, limit: string) =>
 				`${used} av den månedlige grensen på ${limit} tokens brukt`,
 			limitSelectAriaLabel: (name: string) => `KI-grense for ${name}`,
-			saveLimitAriaLabel: (name: string) => `Lagre KI-grensen for ${name}`,
 			limitUnlimited: "Ubegrenset",
 			limitOption: (tokens: string) => `${tokens} tokens i måneden`,
 			limitShort: (tokens: string) => `${tokens} tokens`,

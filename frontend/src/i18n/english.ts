@@ -730,7 +730,6 @@ export const en: ITranslations = {
 			limitUsage: (used: string, limit: string) =>
 				`${used} of the ${limit}-token monthly limit used`,
 			limitSelectAriaLabel: (name: string) => `AI limit for ${name}`,
-			saveLimitAriaLabel: (name: string) => `Save the AI limit for ${name}`,
 			limitUnlimited: "Unlimited",
 			limitOption: (tokens: string) => `${tokens} tokens a month`,
 			limitShort: (tokens: string) => `${tokens} tokens`,

@@ -1,7 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
 import { errorToast } from "@/components/ui/common/toaster";
-import { BadgeSelect } from "@/components/ui/settings/BadgeSelect";
+import { SaveOnPickSelect } from "@/components/ui/settings/SaveOnPickSelect";
 import { translations } from "@/i18n/translations";
 import type { AssignableInstanceRole } from "@/lib/types/instance";
 import { setInstanceRoleMutation } from "@/queries";
@@ -32,7 +32,7 @@ export function InstanceRoleSelector({
 	});
 
 	return (
-		<BadgeSelect
+		<SaveOnPickSelect
 			label={t.roleSelectAriaLabel(name)}
 			// What is being saved shows at once, and until the lists are refetched, so the old role doesn't show in between.
 			value={mutation.isPending ? mutation.variables.role : savedRole}
@@ -40,7 +40,7 @@ export function InstanceRoleSelector({
 				value: role,
 				label: t.roles[role],
 			}))}
-			renderBadge={(role) => <InstanceRoleBadge role={role} />}
+			renderValue={(role) => <InstanceRoleBadge role={role} />}
 			isSaving={mutation.isPending}
 			onPick={(role) => mutation.mutate({ userId, role })}
 		/>

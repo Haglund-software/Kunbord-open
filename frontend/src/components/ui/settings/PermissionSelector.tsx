@@ -1,6 +1,6 @@
 import { useAtomValue } from "jotai";
 import { WorkspacePermissionCard } from "@/components/settings/workspace-specific/workspace-access/WorkspacePermissionCard";
-import { BadgeSelect } from "@/components/ui/settings/BadgeSelect";
+import { SaveOnPickSelect } from "@/components/ui/settings/SaveOnPickSelect";
 import { translations } from "@/i18n/translations";
 import type { WorkspacePermission } from "@/lib/types/workspaceAccess";
 import { LocaleAtom } from "@/utils/jotai/Locale";
@@ -26,14 +26,14 @@ export function PermissionSelector({
 	const t = translations[locale].settings.workspaceAccess;
 
 	return (
-		<BadgeSelect
+		<SaveOnPickSelect
 			label={t.permissionSelectAriaLabel(name)}
 			value={value}
 			options={assignablePermissions.map((permission) => ({
 				value: permission,
 				label: t.permissions[permission],
 			}))}
-			renderBadge={(permission) => (
+			renderValue={(permission) => (
 				<WorkspacePermissionCard permission={permission} />
 			)}
 			isSaving={isSaving}

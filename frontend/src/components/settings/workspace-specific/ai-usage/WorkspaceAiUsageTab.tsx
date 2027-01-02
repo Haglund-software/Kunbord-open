@@ -11,7 +11,6 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
 import { Users } from "lucide-react";
 import type { ReactNode } from "react";
-import { useState } from "react";
 import {
 	AiTokenMeter,
 	AiUsageCardFallback,
@@ -184,9 +183,7 @@ function WorkspaceMembersCard({ usage }: { usage: AiWorkspaceUsage }) {
 			identity: <PersonProfile name={name} hexCode={profile?.hexCode} />,
 			totalTokens: member.totalTokens,
 			action: member.canSetLimit ? (
-				// Remounts when the saved limit changes, so the select starts from it.
 				<MemberLimitControl
-					key={`${member.userId}-${member.monthlyTokenLimit}`}
 					userId={member.userId}
 					name={name}
 					savedLimit={member.monthlyTokenLimit}
@@ -231,7 +228,7 @@ function WorkspaceMembersCard({ usage }: { usage: AiWorkspaceUsage }) {
 	);
 }
 
-/** A member's limit select and its confirm button, saving through the AI limit endpoint. */
+/** A member's limit select, which saves the picked limit. */
 function MemberLimitControl({
 	userId,
 	name,
@@ -244,27 +241,27 @@ function MemberLimitControl({
 	const locale = useAtomValue(LocaleAtom);
 	const t = translations[locale].settings.aiUsage;
 	const workspaceId = useAtomValue(SelectedWorkspaceIdAtom) ?? undefined;
-	const [value, setValue] = useState(savedLimit);
 	const mutation = useMutation({
 		...setAiLimitMutation(workspaceId),
-		onError: () => {
-			setValue(savedLimit);
+		onError: () =>
 			toaster.create({
 				title: t.limitSaveFailed,
 				type: "error",
 				closable: true,
-			});
-		},
+			}),
 	});
 
 	return (
 		<AiLimitSelector
 			name={name}
-			value={value}
-			savedLimit={savedLimit}
+			// What is being saved shows at once, and until the usage is refetched.
+			value={
+				mutation.isPending ? mutation.variables.monthlyTokenLimit : savedLimit
+			}
 			isSaving={mutation.isPending}
-			onValueChange={setValue}
-			onSave={() => mutation.mutate({ userId, monthlyTokenLimit: value })}
+			onPick={(monthlyTokenLimit) =>
+				mutation.mutate({ userId, monthlyTokenLimit })
+			}
 		/>
 	);
 }

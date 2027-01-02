@@ -753,7 +753,6 @@ export interface ISettingsAiUsage {
 	limitUsage: (used: string, limit: string) => string;
 	/** The select that sets a member's monthly limit in the workspace. */
 	limitSelectAriaLabel: (name: string) => string;
-	saveLimitAriaLabel: (name: string) => string;
 	limitUnlimited: string;
 	/** A preset in the list, e.g. "5,000 tokens a month". */
 	limitOption: (tokens: string) => string;

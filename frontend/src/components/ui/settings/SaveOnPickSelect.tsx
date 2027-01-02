@@ -7,15 +7,16 @@ import {
 import type { ReactNode } from "react";
 
 /**
- * A person's role or permission as its badge, and a list to pick another from. For choices that are saved at once, so
- * only a pick from the open list counts: while it is closed, arrow keys and letters would change the value too, and
- * one stray key could make someone an admin.
+ * A setting of one person in a table, such as their role, and a list to pick another value from. For choices that are
+ * saved at once, so only a pick from the open list counts: while it is closed, arrow keys and letters would change the
+ * value too, and one stray key could make someone an admin.
  */
-export function BadgeSelect<TValue extends string>({
+export function SaveOnPickSelect<TValue extends string>({
 	label,
 	value,
 	options,
-	renderBadge,
+	renderValue,
+	renderOption = renderValue,
 	isSaving,
 	disabled = false,
 	onPick,
@@ -24,7 +25,10 @@ export function BadgeSelect<TValue extends string>({
 	label: string;
 	value: TValue;
 	options: ReadonlyArray<{ value: TValue; label: string }>;
-	renderBadge: (value: TValue) => ReactNode;
+	/** The current value, such as its badge. */
+	renderValue: (value: TValue) => ReactNode;
+	/** A value in the list, where it looks different there. */
+	renderOption?: (value: TValue) => ReactNode;
 	isSaving: boolean;
 	disabled?: boolean;
 	/** Called with another value than the current one. */
@@ -38,9 +42,9 @@ export function BadgeSelect<TValue extends string>({
 			collection={collection}
 			size="sm"
 			w="fit-content"
-			// Wide enough for the longest badge beside the arrow.
+			// Wide enough for the longest value beside the arrow.
 			minW="36"
-			// The badge lines up with those of the rows without a select.
+			// Takes back the trigger's padding, so a badge lines up with those of the rows without a select.
 			ms="-2"
 			disabled={disabled || isSaving}
 			value={[value]}
@@ -53,7 +57,7 @@ export function BadgeSelect<TValue extends string>({
 			<Select.HiddenSelect />
 			<Select.Control>
 				<Select.Trigger aria-label={label} ps="2">
-					<Select.ValueText>{renderBadge(value)}</Select.ValueText>
+					<Select.ValueText>{renderValue(value)}</Select.ValueText>
 				</Select.Trigger>
 				<Select.IndicatorGroup>
 					{isSaving ? <Spinner size="xs" /> : <Select.Indicator />}
@@ -64,7 +68,7 @@ export function BadgeSelect<TValue extends string>({
 					<Select.Content minW="40">
 						{collection.items.map((item) => (
 							<Select.Item item={item} key={item.value}>
-								{renderBadge(item.value)}
+								{renderOption(item.value)}
 								<Select.ItemIndicator />
 							</Select.Item>
 						))}

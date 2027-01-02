@@ -654,6 +654,8 @@ export const en: ITranslations = {
 			createWorkspacesAriaLabel: (name: string) =>
 				`Create workspaces for ${name}`,
 			roleSelectAriaLabel: (name: string) => `Role for ${name}`,
+			roleUpdated: "Role updated.",
+			permissionUpdated: "Permission updated.",
 			saveFailed: "Could not save the change.",
 			saveFailedDescription:
 				"The list now shows what is saved. Please try again.",

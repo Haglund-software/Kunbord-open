@@ -682,6 +682,8 @@ export interface ISettingsUsers {
 	aiAriaLabel: (name: string) => string;
 	createWorkspacesAriaLabel: (name: string) => string;
 	roleSelectAriaLabel: (name: string) => string;
+	roleUpdated: string;
+	permissionUpdated: string;
 	saveFailed: string;
 	saveFailedDescription: string;
 	/** By the role names the API uses. */

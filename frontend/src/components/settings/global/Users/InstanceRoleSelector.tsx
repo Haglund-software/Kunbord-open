@@ -1,6 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
-import { errorToast } from "@/components/ui/common/toaster";
+import { errorToast, successToast } from "@/components/ui/common/toaster";
 import { SaveOnPickSelect } from "@/components/ui/settings/SaveOnPickSelect";
 import { translations } from "@/i18n/translations";
 import type { AssignableInstanceRole } from "@/lib/types/instance";
@@ -28,6 +28,7 @@ export function InstanceRoleSelector({
 	const t = translations[locale].settings.users;
 	const mutation = useMutation({
 		...setInstanceRoleMutation,
+		onSuccess: () => successToast(t.roleUpdated),
 		onError: () => errorToast(t.saveFailed, t.saveFailedDescription, locale),
 	});
 

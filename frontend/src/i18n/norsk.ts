@@ -651,6 +651,8 @@ export const no: ITranslations = {
 			createWorkspacesAriaLabel: (name: string) =>
 				`Opprette arbeidsområder for ${name}`,
 			roleSelectAriaLabel: (name: string) => `Rolle for ${name}`,
+			roleUpdated: "Rolle oppdatert.",
+			permissionUpdated: "Tilgang oppdatert.",
 			saveFailed: "Kunne ikke lagre endringen.",
 			saveFailedDescription: "Listen viser nå det som er lagret. Prøv igjen.",
 			roles: {

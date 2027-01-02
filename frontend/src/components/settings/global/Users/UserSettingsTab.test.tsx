@@ -19,6 +19,7 @@ import {
 	updateInstancePermissions,
 } from "@/api/instance";
 import { getAllUsers } from "@/api/users";
+import { errorToast, successToast } from "@/components/ui/common/toaster";
 import { en } from "@/i18n/english";
 import type { InstancePermissions } from "@/lib/types/instance";
 import type { InstanceUser } from "@/lib/types/userInfo";
@@ -40,6 +41,11 @@ vi.mock("@/api/instance", async (importOriginal) => ({
 	getInstancePermissions: vi.fn(),
 	setInstanceRole: vi.fn(),
 	updateInstancePermissions: vi.fn(),
+}));
+
+vi.mock("@/components/ui/common/toaster", () => ({
+	errorToast: vi.fn(),
+	successToast: vi.fn(),
 }));
 
 const t = en.settings.users;
@@ -256,6 +262,7 @@ describe("UserSettingsTab", () => {
 			expect(ai.checked).toBe(true);
 			expect(ai.disabled).toBe(false);
 		});
+		expect(successToast).toHaveBeenCalledExactlyOnceWith(t.permissionUpdated);
 	});
 
 	it("puts a switch back when saving fails, and loads the list again", async () => {
@@ -286,6 +293,8 @@ describe("UserSettingsTab", () => {
 			expect(ai.disabled).toBe(false);
 			expect(ai.checked).toBe(false);
 		});
+		expect(errorToast).toHaveBeenCalledOnce();
+		expect(successToast).not.toHaveBeenCalled();
 	});
 
 	it("lets the owner choose roles for everyone but themselves", async () => {
@@ -337,10 +346,12 @@ describe("UserSettingsTab", () => {
 		expect(vi.mocked(setInstanceRole).mock.calls.map(([body]) => body)).toEqual(
 			[{ userId: BO.id, role: "Admin" }],
 		);
+		expect(successToast).not.toHaveBeenCalled();
 		save();
 
 		await waitFor(() => expect(trigger.disabled).toBe(false));
 		expect(trigger.textContent).toBe(t.roles.Admin);
+		expect(successToast).toHaveBeenCalledExactlyOnceWith(t.roleUpdated);
 	});
 
 	it("goes back to the saved role when saving fails", async () => {
@@ -354,6 +365,8 @@ describe("UserSettingsTab", () => {
 		const trigger = await roleSelectOf("Bo");
 		await waitFor(() => expect(trigger.disabled).toBe(false));
 		expect(trigger.textContent).toBe(t.roles.Member);
+		expect(errorToast).toHaveBeenCalledOnce();
+		expect(successToast).not.toHaveBeenCalled();
 	});
 
 	it("saves nothing when the same role is picked, or for a key on the closed select", async () => {

@@ -1,7 +1,7 @@
 import { Skeleton, Switch, Table } from "@chakra-ui/react";
 import { useMutation } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
-import { errorToast } from "@/components/ui/common/toaster";
+import { errorToast, successToast } from "@/components/ui/common/toaster";
 import { translations } from "@/i18n/translations";
 import type { InstancePermissions } from "@/lib/types/instance";
 import { updateInstancePermissionsMutation } from "@/queries";
@@ -23,6 +23,10 @@ export function InstancePermissionCells({
 	const t = translations[locale].settings.users;
 	const { mutate, isPending, variables } = useMutation({
 		...updateInstancePermissionsMutation,
+		onSuccess: async (...args) => {
+			await updateInstancePermissionsMutation.onSuccess?.(...args);
+			successToast(t.permissionUpdated);
+		},
 		onError: () => errorToast(t.saveFailed, t.saveFailedDescription, locale),
 	});
 

@@ -800,7 +800,9 @@ public class ItemEndpoints : WorkspaceScopedController
                     var item = items[patch.Id];
                     var fields = new UpdateItemRequest
                     {
-                        WorkspaceId = request.WorkspaceId, Name = patch.Name, Description = patch.Description,
+                        WorkspaceId = request.WorkspaceId,
+                        Name = patch.Name,
+                        Description = patch.Description,
                     };
                     // The moves get one log entry together, below.
                     var fieldError = await EditItemAsync(

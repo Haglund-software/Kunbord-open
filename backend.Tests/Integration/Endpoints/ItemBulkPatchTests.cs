@@ -34,7 +34,10 @@ public class ItemBulkPatchTests(PostgresIntegrationFixture fixture)
             // After one that moved earlier in the list.
             new BulkItemPatch
             {
-                Id = items["A"], Description = "New text", TargetBoardId = boards[0], AfterItemId = items["C"],
+                Id = items["A"],
+                Description = "New text",
+                TargetBoardId = boards[0],
+                AfterItemId = items["C"],
             },
             new BulkItemPatch { Id = items["B"], TargetBoardId = boards[1], AfterItemId = other["D"] },
             new BulkItemPatch { Id = other["D"], Name = "D2", Description = "" });

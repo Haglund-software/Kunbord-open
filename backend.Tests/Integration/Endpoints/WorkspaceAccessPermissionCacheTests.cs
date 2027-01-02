@@ -33,10 +33,10 @@ public class WorkspaceAccessPermissionCacheTests(PostgresIntegrationFixture fixt
         }, cancellationToken: TestContext.Current.CancellationToken);
 
         await ownerClient.PatchAsJsonAsync($"/api/workspace/{workspace.Id}", new PatchWorkspaceRequest
-            {
-                Name = workspaceName,
-                Publicity = WorkspacePublicity.Shared,
-            }, cancellationToken: TestContext.Current.CancellationToken);
+        {
+            Name = workspaceName,
+            Publicity = WorkspacePublicity.Shared,
+        }, cancellationToken: TestContext.Current.CancellationToken);
 
         var inviteResponse = await ownerClient.PostAsJsonAsync($"/api/workspaceinvite?workspaceId={workspace.Id}", new { }, cancellationToken: TestContext.Current.CancellationToken);
         inviteResponse.EnsureSuccessStatusCode();

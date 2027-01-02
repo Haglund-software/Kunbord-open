@@ -192,14 +192,14 @@ public class SmtpEmailSenderTests
         TcpListener listener,
         string? username = null,
         SmtpSecurity security = SmtpSecurity.None) => new(Options.Create(new SmtpOptions
-    {
-        Host = IPAddress.Loopback.ToString(),
-        Port = ((IPEndPoint)listener.LocalEndpoint).Port,
-        From = "Kunbord <kunbord@example.com>",
-        Security = security,
-        Username = username,
-        Password = "password",
-    }));
+        {
+            Host = IPAddress.Loopback.ToString(),
+            Port = ((IPEndPoint)listener.LocalEndpoint).Port,
+            From = "Kunbord <kunbord@example.com>",
+            Security = security,
+            Username = username,
+            Password = "password",
+        }));
 
     /// <summary>Takes one connection and returns the message sent over it, if any, once the client hangs up.</summary>
     /// <param name="loginAnswer">Null for a server without a login.</param>

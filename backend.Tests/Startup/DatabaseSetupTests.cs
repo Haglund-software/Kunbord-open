@@ -15,7 +15,7 @@ public class DatabaseSetupTests
         Password = password,
         SslMode = SslMode.Require,
         ChannelBinding = ChannelBinding.Require,
-        
+
 
     };
 

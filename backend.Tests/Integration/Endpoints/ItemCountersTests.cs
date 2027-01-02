@@ -41,7 +41,9 @@ public class ItemCountersTests(PostgresIntegrationFixture fixture)
 
         await board.PutAsync("/api/item/prio/bulk", new BulkChangePrio
         {
-            WorkspaceId = board.WorkspaceId, ItemIds = [changed, unchanged], NewPriority = ItemPriority.High,
+            WorkspaceId = board.WorkspaceId,
+            ItemIds = [changed, unchanged],
+            NewPriority = ItemPriority.High,
         });
         await AssertCountsAsync(changed, edits: 1, moves: 0, boardChanges: 0);
         await AssertCountsAsync(unchanged, edits: 1, moves: 0, boardChanges: 0);
@@ -119,7 +121,9 @@ public class ItemCountersTests(PostgresIntegrationFixture fixture)
 
         await board.PostAsync("/api/archive/restore", new RestoreArchivedItemsRequest
         {
-            WorkspaceId = board.WorkspaceId, BoardId = board.First, ItemIds = [item],
+            WorkspaceId = board.WorkspaceId,
+            BoardId = board.First,
+            ItemIds = [item],
         });
 
         await AssertCountsAsync(item, edits: 1, moves: 1, boardChanges: 1);
@@ -162,7 +166,11 @@ public class ItemCountersTests(PostgresIntegrationFixture fixture)
             var id = Guid.NewGuid();
             await PostAsync("/api/item", new CreateItemRequest
             {
-                Id = id, Name = name, Description = "", WorkspaceId = WorkspaceId, BoardId = First,
+                Id = id,
+                Name = name,
+                Description = "",
+                WorkspaceId = WorkspaceId,
+                BoardId = First,
             });
             return id;
         }
@@ -183,13 +191,17 @@ public class ItemCountersTests(PostgresIntegrationFixture fixture)
         public Task MoveAsync(Guid itemId, Guid boardId, Guid? after = null) =>
             PutAsync($"/api/item/{itemId}/move", new MoveUserItemRequest
             {
-                WorkspaceId = WorkspaceId, TargetBoardId = boardId, AfterItemId = after,
+                WorkspaceId = WorkspaceId,
+                TargetBoardId = boardId,
+                AfterItemId = after,
             });
 
         public Task SetCategoryAsync(Guid itemId, Guid categoryId) =>
             PutAsync("/api/item/category/bulk", new BulkChangeCategoryRequest
             {
-                WorkspaceId = WorkspaceId, ItemIds = [itemId], CategoryId = categoryId,
+                WorkspaceId = WorkspaceId,
+                ItemIds = [itemId],
+                CategoryId = categoryId,
             });
 
         public async Task PostAsync<T>(string url, T request) =>

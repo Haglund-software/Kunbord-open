@@ -128,10 +128,10 @@ public class WorkspaceInviteFlowTests(PostgresIntegrationFixture fixture)
         using var joinerClient = fixture.CreateClientForUser(joinerUserId);
 
         var joinResponse = await joinerClient.PostAsJsonAsync("/api/workspaceinvite/join", new JoinWorkspaceInviteRequest
-            {
-                Id = invite.Id,
-                Hash = InviteToken.GenerateToken(),
-            }, cancellationToken: TestContext.Current.CancellationToken);
+        {
+            Id = invite.Id,
+            Hash = InviteToken.GenerateToken(),
+        }, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.NotFound, joinResponse.StatusCode);
     }
 
@@ -145,17 +145,17 @@ public class WorkspaceInviteFlowTests(PostgresIntegrationFixture fixture)
         using var joinerClient = fixture.CreateClientForUser(joinerUserId);
 
         var firstJoin = await joinerClient.PostAsJsonAsync("/api/workspaceinvite/join", new JoinWorkspaceInviteRequest
-            {
-                Id = invite.Id,
-                Hash = invite.Hash,
-            }, cancellationToken: TestContext.Current.CancellationToken);
+        {
+            Id = invite.Id,
+            Hash = invite.Hash,
+        }, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Created, firstJoin.StatusCode);
 
         var secondJoin = await joinerClient.PostAsJsonAsync("/api/workspaceinvite/join", new JoinWorkspaceInviteRequest
-            {
-                Id = invite.Id,
-                Hash = invite.Hash,
-            }, cancellationToken: TestContext.Current.CancellationToken);
+        {
+            Id = invite.Id,
+            Hash = invite.Hash,
+        }, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.OK, secondJoin.StatusCode);
         var access = await secondJoin.Content.ReadFromJsonAsync<WorkspaceAccessDto>(cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(workspace.Id, access!.WorkspaceId);
@@ -251,10 +251,10 @@ public class WorkspaceInviteFlowTests(PostgresIntegrationFixture fixture)
         using var joinerClient = fixture.CreateClientForUser(joinerUserId);
 
         var patchResponse = await ownerClient.PatchAsJsonAsync($"/api/workspace/{workspace.Id}", new PatchWorkspaceRequest
-            {
-                Name = workspace.Name,
-                Publicity = WorkspacePublicity.Private,
-            }, cancellationToken: TestContext.Current.CancellationToken);
+        {
+            Name = workspace.Name,
+            Publicity = WorkspacePublicity.Private,
+        }, cancellationToken: TestContext.Current.CancellationToken);
         patchResponse.EnsureSuccessStatusCode();
 
         var listResponse = await ownerClient.GetAsync($"/api/workspaceinvite?workspaceId={workspace.Id}", TestContext.Current.CancellationToken);
@@ -265,10 +265,10 @@ public class WorkspaceInviteFlowTests(PostgresIntegrationFixture fixture)
         Assert.DoesNotContain(invites, i => i.Id == invite.Id);
 
         var joinResponse = await joinerClient.PostAsJsonAsync("/api/workspaceinvite/join", new JoinWorkspaceInviteRequest
-            {
-                Id = invite.Id,
-                Hash = invite.Hash,
-            }, cancellationToken: TestContext.Current.CancellationToken);
+        {
+            Id = invite.Id,
+            Hash = invite.Hash,
+        }, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.NotFound, joinResponse.StatusCode);
     }
 
@@ -402,7 +402,7 @@ public class WorkspaceInviteFlowTests(PostgresIntegrationFixture fixture)
         var joiners = Enumerable.Range(0, 5).Select(_ => NewJoinerId()).ToList();
 
         foreach (var joiner in joiners)
-            Assert.Equal(HttpStatusCode.Created, (await fixture.InviteAndJoinAsync(ownerClient, workspace.Id, joiner)).StatusCode);
+            Assert.Equal(HttpStatusCode.Created, (await fixture.InviteAndJoinAsync(ownerClient, workspace.Id, joiner, ct: TestContext.Current.CancellationToken)).StatusCode);
 
         var access = await ownerClient.GetFromJsonAsync<List<WorkspaceAccessDto>>($"/api/workspaceaccess?workspaceId={workspace.Id}", cancellationToken: TestContext.Current.CancellationToken);
         Assert.NotNull(access);

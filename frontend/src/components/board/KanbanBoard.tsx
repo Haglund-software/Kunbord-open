@@ -4,7 +4,6 @@ import type { ReactNode } from "react";
 import { useBoardIds, useBoardItemsStatus } from "@/lib/hooks/boardsStore";
 import { useBoardSettings } from "./BoardSettings";
 import { BoardSplitterRow } from "./BoardSplitterRow";
-import { BOARD_DRAG_SENSORS } from "./boardDragSensors";
 import { AUTO_MAX_BOARDS_PER_ROW, arrangeBoards } from "./boardLayout";
 import { KanbanCardPreview } from "./card/KanbanCardPreview";
 import { KanbanColumn } from "./column/KanbanColumn";

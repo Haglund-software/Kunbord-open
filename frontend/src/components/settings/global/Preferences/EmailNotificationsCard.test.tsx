@@ -28,6 +28,11 @@ import type {
 import { EMAIL_INTERVALS } from "@/lib/types/workspaceAccess";
 import { queryKeys } from "@/queries/keys";
 import { makeWorkspace } from "@/test/fixtures/workspace";
+import {
+	openSelect,
+	pressKeysWhileClosed,
+	stubSelectApis,
+} from "@/test/select";
 import { authConfigAtom } from "@/utils/jotai/AuthConfig";
 import { EmailNotificationsCard } from "./EmailNotificationsCard";
 
@@ -97,29 +102,12 @@ const selectOf = (workspaceName: string) =>
 	});
 
 async function choose(workspaceName: string, label: string) {
-	const trigger = await selectOf(workspaceName);
-	fireEvent.click(trigger);
-	await waitFor(() =>
-		expect(trigger.getAttribute("aria-expanded")).toBe("true"),
-	);
-	const list = document.getElementById(
-		trigger.getAttribute("aria-controls") ?? "",
-	);
-	if (!list) throw new Error(`${workspaceName} has no list`);
-	fireEvent.click(within(list).getByRole("option", { name: label }));
+	const list = await openSelect(await selectOf(workspaceName));
+	fireEvent.click(list.getByRole("option", { name: label }));
 }
 
 beforeEach(() => {
-	// jsdom has neither. The select uses both while it is open.
-	Element.prototype.scrollTo ??= () => {};
-	vi.stubGlobal(
-		"ResizeObserver",
-		class {
-			observe() {}
-			unobserve() {}
-			disconnect() {}
-		},
-	);
+	stubSelectApis();
 	queryClient = new QueryClient({
 		defaultOptions: { queries: { retry: false } },
 	});
@@ -223,11 +211,7 @@ describe("EmailNotificationsCard", () => {
 		renderCard();
 		const trigger = await selectOf("Alpha");
 
-		trigger.focus();
-		for (const key of ["ArrowRight", "End", "h"]) {
-			fireEvent.keyDown(trigger, { key });
-		}
-		await new Promise((resolve) => setTimeout(resolve, 50));
+		await pressKeysWhileClosed(trigger, "h");
 
 		expect(trigger.textContent).toBe(t.intervals.off);
 		expect(updateEmailNotifications).not.toHaveBeenCalled();

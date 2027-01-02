@@ -24,6 +24,11 @@ import { en } from "@/i18n/english";
 import type { InstancePermissions } from "@/lib/types/instance";
 import type { InstanceUser } from "@/lib/types/userInfo";
 import { queryKeys } from "@/queries/keys";
+import {
+	openSelect,
+	pressKeysWhileClosed,
+	stubSelectApis,
+} from "@/test/select";
 import { UserSettingsTab } from "./UserSettingsTab";
 
 vi.mock("@/api/users", async (importOriginal) => ({
@@ -91,18 +96,7 @@ const roleSelectOf = (name: string) =>
 		name: t.roleSelectAriaLabel(name),
 	});
 
-async function openRoles(name: string) {
-	const trigger = await roleSelectOf(name);
-	fireEvent.click(trigger);
-	await waitFor(() =>
-		expect(trigger.getAttribute("aria-expanded")).toBe("true"),
-	);
-	const list = document.getElementById(
-		trigger.getAttribute("aria-controls") ?? "",
-	);
-	if (!list) throw new Error(`${name} has no list of roles`);
-	return within(list);
-}
+const openRoles = async (name: string) => openSelect(await roleSelectOf(name));
 
 const switchOf = (label: string) =>
 	screen.findByRole<HTMLInputElement>("checkbox", { name: label });
@@ -136,16 +130,7 @@ const rowOf = async (name: string) => {
 };
 
 beforeEach(() => {
-	// jsdom has neither. The select uses both while it is open.
-	Element.prototype.scrollTo ??= () => {};
-	vi.stubGlobal(
-		"ResizeObserver",
-		class {
-			observe() {}
-			unobserve() {}
-			disconnect() {}
-		},
-	);
+	stubSelectApis();
 	server = WITH_ADMIN;
 	queryClient = new QueryClient({
 		defaultOptions: { queries: { retry: false } },
@@ -401,11 +386,7 @@ describe("UserSettingsTab", () => {
 			expect(trigger.getAttribute("aria-expanded")).toBe("false"),
 		);
 
-		trigger.focus();
-		for (const key of ["ArrowRight", "End", "a"]) {
-			fireEvent.keyDown(trigger, { key });
-		}
-		await new Promise((resolve) => setTimeout(resolve, 50));
+		await pressKeysWhileClosed(trigger, "a");
 
 		expect(trigger.textContent).toBe(t.roles.Member);
 		expect(setInstanceRole).not.toHaveBeenCalled();

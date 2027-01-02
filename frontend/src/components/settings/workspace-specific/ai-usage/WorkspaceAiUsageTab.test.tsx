@@ -8,7 +8,6 @@ import {
 	render,
 	screen,
 	waitFor,
-	within,
 } from "@testing-library/react";
 import { createStore, Provider as JotaiProvider } from "jotai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -24,6 +23,7 @@ import type { WorkspaceAccess } from "@/lib/types/workspaceAccess";
 import { SelectedWorkspaceIdAtom } from "@/lib/workspace/selectedWorkspace";
 import { queryKeys } from "@/queries/keys";
 import { makeWorkspace } from "@/test/fixtures/workspace";
+import { openSelect, stubSelectApis } from "@/test/select";
 import { WorkspaceAiUsageTab } from "./WorkspaceAiUsageTab";
 
 vi.mock("@/api/ai", async (importOriginal) => ({
@@ -115,18 +115,7 @@ const selectOf = (name: string) =>
 		name: t.limitSelectAriaLabel(name),
 	});
 
-async function openLimits(name: string) {
-	const trigger = await selectOf(name);
-	fireEvent.click(trigger);
-	await waitFor(() =>
-		expect(trigger.getAttribute("aria-expanded")).toBe("true"),
-	);
-	const list = document.getElementById(
-		trigger.getAttribute("aria-controls") ?? "",
-	);
-	if (!list) throw new Error(`${name} has no list of limits`);
-	return within(list);
-}
+const openLimits = async (name: string) => openSelect(await selectOf(name));
 
 async function pick(name: string, option: string) {
 	const list = await openLimits(name);
@@ -134,16 +123,7 @@ async function pick(name: string, option: string) {
 }
 
 beforeEach(() => {
-	// jsdom has neither. The select uses both while it is open.
-	Element.prototype.scrollTo ??= () => {};
-	vi.stubGlobal(
-		"ResizeObserver",
-		class {
-			observe() {}
-			unobserve() {}
-			disconnect() {}
-		},
-	);
+	stubSelectApis();
 	vi.resetAllMocks();
 	queryClient = new QueryClient({
 		// The usage query sets its own number of retries.

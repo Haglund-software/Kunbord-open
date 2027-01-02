@@ -239,7 +239,6 @@ export interface ICommon {
 	loadingApp: string;
 	signingIn: string;
 	loadingBoards: string;
-	/** Badge on the selected swatch in a color picker. */
 	colorNames: Record<ColorName, string>;
 	toasts: ICommonToasts;
 	appUpdate: ICommonAppUpdate;

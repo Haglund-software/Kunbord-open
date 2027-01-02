@@ -136,7 +136,6 @@ export const no: ITranslations = {
 		loadingApp: "Laster appen…",
 		signingIn: "Logger deg inn…",
 		loadingBoards: "Laster tavler…",
-		activeColorBadge: "Aktiv",
 		colorNames: {
 			Blue: "Blå",
 			Brown: "Brun",
@@ -566,9 +565,8 @@ export const no: ITranslations = {
 			loading: "Laster tilgang…",
 			collaborators: "Samarbeidspartnere",
 			empty: "Ingen samarbeidspartnere ennå.",
-			permission: "Tilgang",
 			removeAriaLabel: "Fjern samarbeidspartner",
-			savePermissionAriaLabel: "Lagre tilgang",
+			permissionSelectAriaLabel: (name: string) => `Tilgang for ${name}`,
 			you: "Deg",
 			cancel: "Avbryt",
 			leave: {
@@ -653,7 +651,8 @@ export const no: ITranslations = {
 			createWorkspacesAriaLabel: (name: string) =>
 				`Opprette arbeidsområder for ${name}`,
 			roleSelectAriaLabel: (name: string) => `Rolle for ${name}`,
-			saveRoleAriaLabel: (name: string) => `Lagre rollen for ${name}`,
+			roleUpdated: "Rolle oppdatert.",
+			permissionUpdated: "Tilgang oppdatert.",
 			saveFailed: "Kunne ikke lagre endringen.",
 			saveFailedDescription: "Listen viser nå det som er lagret. Prøv igjen.",
 			roles: {
@@ -702,10 +701,12 @@ export const no: ITranslations = {
 			low: "Du har brukt det meste av denne månedens tokens.",
 			exhausted: (date: string) =>
 				`Denne månedens tokens er brukt opp. KI-forslag i arbeidsområdene dine er satt på pause til ${date}.`,
-			byWorkspaceTitle: "Bruk per arbeidsområde",
-			byWorkspaceNote:
-				"Bare denne måneden. Tokens brukt i arbeidsområder du har slettet teller fortsatt, slått sammen til én rad.",
 			deletedWorkspaces: "Slettede arbeidsområder",
+			deletedWorkspacesNote:
+				"Tokens de brukte før du slettet dem, teller fortsatt denne måneden.",
+			otherWorkspaces: "Andre arbeidsområder",
+			otherWorkspacesNote:
+				"De mangler i denne listen. Last siden på nytt for å se dem.",
 			workspaceTitle: "KI-bruk",
 			workspaceDescription:
 				"KI-forslag i dette arbeidsområdet bruker eierens månedlige KI-tokens, som deles av alle arbeidsområdene til eieren.",
@@ -729,10 +730,10 @@ export const no: ITranslations = {
 			limitUsage: (used: string, limit: string) =>
 				`${used} av den månedlige grensen på ${limit} tokens brukt`,
 			limitSelectAriaLabel: (name: string) => `KI-grense for ${name}`,
-			saveLimitAriaLabel: (name: string) => `Lagre KI-grensen for ${name}`,
 			limitUnlimited: "Ubegrenset",
 			limitOption: (tokens: string) => `${tokens} tokens i måneden`,
 			limitShort: (tokens: string) => `${tokens} tokens`,
+			limitUpdated: "KI-grense oppdatert.",
 			limitSaveFailed: "Kunne ikke lagre KI-grensen.",
 			pausedMember: (date: string) =>
 				`Du har brukt KI-tokensene dine i dette arbeidsområdet. De nullstilles ${date}.`,
@@ -747,15 +748,22 @@ export const no: ITranslations = {
 			sharedUsage: (owner: string, tokens: string) =>
 				`${tokens} av tokenene til ${owner}`,
 			unknownOwner: "en arbeidsområdeeier",
-			workspacesTitle: "KI-forslag i arbeidsområdene dine",
+			workspacesTitle: "KI i arbeidsområdene dine",
 			workspacesExplainer:
-				"Velg hvilke av arbeidsområdene dine som viser KI-forslag til elementnavn, beskrivelser og kategorier og KI-utkast til elementer, og hva utkastene kan se. Det folk skriver i disse feltene, sendes til en KI-modell.",
+				"Velg hvilke av arbeidsområdene dine som viser KI-forslag til elementnavn, beskrivelser og kategorier og KI-utkast til elementer, og hva utkastene kan se. Det folk skriver i disse feltene, sendes til en KI-modell. Antall tokens gjelder denne måneden.",
 			workspacesEmpty:
 				"Du eier ingen arbeidsområder ennå. I et delt arbeidsområde er det eieren som bestemmer om KI-forslag er på.",
+			workspacesListLoadFailed: "Kunne ikke laste arbeidsområdene dine.",
 			workspacesLoadFailed:
 				"Kunne ikke laste innstillingen for dette arbeidsområdet.",
 			toggleAriaLabel: (workspace: string) => `KI-forslag i ${workspace}`,
-			contextTitle: "Hva KI ser når den lager elementutkast",
+			collaborators: (count: number) =>
+				count === 0
+					? "Ingen samarbeidspartnere ennå"
+					: `${count} ${count === 1 ? "samarbeidspartner" : "samarbeidspartnere"}`,
+			contextSummary: (seen: string) => `KI-utkast ser ${seen}`,
+			contextSummaryNone:
+				"KI-utkast ser bare navnene på arbeidsområdet og tavlen de er for",
 			contextBoards: "Tavlenavn",
 			contextBoardsDescription:
 				"Utkast ser navnene på arbeidsområdets andre tavler, slik at elementene passer tavlen de er for.",
@@ -854,7 +862,6 @@ export const no: ITranslations = {
 				namePlaceholder: "f.eks. Bug, Feature, Forbedring…",
 				tagColor: "Merkefarge",
 				noColor: "Ingen",
-				activeColor: "Aktiv",
 				editAriaLabel: "Rediger kategori",
 				deleteAriaLabel: "Slett kategori",
 				cantDeleteAriaLabel: "Kan ikke slette — kategorien har elementer",

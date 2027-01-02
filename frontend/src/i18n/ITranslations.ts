@@ -239,8 +239,6 @@ export interface ICommon {
 	loadingApp: string;
 	signingIn: string;
 	loadingBoards: string;
-	/** Badge on the selected swatch in a color picker. */
-	activeColorBadge: string;
 	colorNames: Record<ColorName, string>;
 	toasts: ICommonToasts;
 	appUpdate: ICommonAppUpdate;
@@ -603,9 +601,8 @@ export interface ISettingsWorkspaceAccess {
 	loading: string;
 	collaborators: string;
 	empty: string;
-	permission: string;
 	removeAriaLabel: string;
-	savePermissionAriaLabel: string;
+	permissionSelectAriaLabel: (name: string) => string;
 	you: string;
 	cancel: string;
 	leave: {
@@ -684,7 +681,8 @@ export interface ISettingsUsers {
 	aiAriaLabel: (name: string) => string;
 	createWorkspacesAriaLabel: (name: string) => string;
 	roleSelectAriaLabel: (name: string) => string;
-	saveRoleAriaLabel: (name: string) => string;
+	roleUpdated: string;
+	permissionUpdated: string;
 	saveFailed: string;
 	saveFailedDescription: string;
 	/** By the role names the API uses. */
@@ -725,11 +723,12 @@ export interface ISettingsAiUsage {
 	resetsOn: (date: string) => string;
 	low: string;
 	exhausted: (date: string) => string;
-	/** How much each of the signed-in owner's workspaces used this month. */
-	byWorkspaceTitle: string;
-	byWorkspaceNote: string;
 	/** The combined usage of the owner's deleted workspaces. */
 	deletedWorkspaces: string;
+	deletedWorkspacesNote: string;
+	/** The combined usage of owned workspaces that an outdated list lacks, until it has been refetched. */
+	otherWorkspaces: string;
+	otherWorkspacesNote: string;
 	/** The workspace's AI usage tab. */
 	workspaceTitle: string;
 	workspaceDescription: string;
@@ -757,12 +756,12 @@ export interface ISettingsAiUsage {
 	limitUsage: (used: string, limit: string) => string;
 	/** The select that sets a member's monthly limit in the workspace. */
 	limitSelectAriaLabel: (name: string) => string;
-	saveLimitAriaLabel: (name: string) => string;
 	limitUnlimited: string;
 	/** A preset in the list, e.g. "5,000 tokens a month". */
 	limitOption: (tokens: string) => string;
 	/** A preset on the closed select, e.g. "5K tokens". */
 	limitShort: (tokens: string) => string;
+	limitUpdated: string;
 	limitSaveFailed: string;
 	/** Why AI is paused for the signed-in user here: their limit, or the owner's tokens. */
 	pausedMember: (date: string) => string;
@@ -776,14 +775,20 @@ export interface ISettingsAiUsage {
 	sharedExplainer: string;
 	sharedUsage: (owner: string, tokens: string) => string;
 	unknownOwner: string;
-	/** Turning suggestions on or off for each workspace the user owns. */
+	/** Each workspace the user owns: its tokens this month, and turning suggestions on or off. */
 	workspacesTitle: string;
 	workspacesExplainer: string;
 	workspacesEmpty: string;
+	workspacesListLoadFailed: string;
+	/** One workspace's setting. */
 	workspacesLoadFailed: string;
 	toggleAriaLabel: (workspace: string) => string;
+	/** How many people other than the owner are in a shared workspace. */
+	collaborators: (count: number) => string;
 	/** What AI item drafts may see in a workspace; shown while its suggestions are on. */
-	contextTitle: string;
+	contextSummary: (seen: string) => string;
+	/** In place of the summary when every one of the choices below is off. */
+	contextSummaryNone: string;
 	contextBoards: string;
 	contextBoardsDescription: string;
 	contextCategories: string;
@@ -901,7 +906,6 @@ export interface ISettingsCategories {
 		namePlaceholder: string;
 		tagColor: string;
 		noColor: string;
-		activeColor: string;
 		editAriaLabel: string;
 		deleteAriaLabel: string;
 		cantDeleteAriaLabel: string;

@@ -19,6 +19,7 @@ import { Priorities } from "@/lib/types/item";
 import type { WorkspaceAccess } from "@/lib/types/workspaceAccess";
 import { SelectedWorkspaceIdAtom } from "@/lib/workspace/selectedWorkspace";
 import { queryKeys } from "@/queries";
+import { stubSelectApis } from "@/test/select";
 import {
 	archiveSelectedOpenAtom,
 	multiselectModeAtom,
@@ -67,16 +68,7 @@ let stop: () => void;
 
 beforeEach(() => {
 	vi.clearAllMocks();
-	// jsdom has neither. The select uses both while it is open.
-	Element.prototype.scrollTo ??= () => {};
-	vi.stubGlobal(
-		"ResizeObserver",
-		class {
-			observe() {}
-			unobserve() {}
-			disconnect() {}
-		},
-	);
+	stubSelectApis();
 	queryClient = new QueryClient({
 		defaultOptions: { queries: { staleTime: Infinity, retry: false } },
 	});

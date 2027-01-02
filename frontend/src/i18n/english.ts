@@ -136,7 +136,6 @@ export const en: ITranslations = {
 		loadingApp: "Loading app…",
 		signingIn: "Signing you in…",
 		loadingBoards: "Loading boards…",
-		activeColorBadge: "Active",
 		colorNames: {
 			Blue: "Blue",
 			Brown: "Brown",
@@ -570,9 +569,8 @@ export const en: ITranslations = {
 			loading: "Loading access…",
 			collaborators: "Collaborators",
 			empty: "No collaborators yet.",
-			permission: "Permission",
 			removeAriaLabel: "Remove collaborator",
-			savePermissionAriaLabel: "Save permission",
+			permissionSelectAriaLabel: (name: string) => `Permission for ${name}`,
 			you: "You",
 			cancel: "Cancel",
 			leave: {
@@ -656,7 +654,8 @@ export const en: ITranslations = {
 			createWorkspacesAriaLabel: (name: string) =>
 				`Create workspaces for ${name}`,
 			roleSelectAriaLabel: (name: string) => `Role for ${name}`,
-			saveRoleAriaLabel: (name: string) => `Save the role for ${name}`,
+			roleUpdated: "Role updated.",
+			permissionUpdated: "Permission updated.",
 			saveFailed: "Could not save the change.",
 			saveFailedDescription:
 				"The list now shows what is saved. Please try again.",
@@ -706,10 +705,12 @@ export const en: ITranslations = {
 			low: "You've used most of this month's tokens.",
 			exhausted: (date: string) =>
 				`This month's tokens are used up. AI suggestions in your workspaces are paused until ${date}.`,
-			byWorkspaceTitle: "Usage by workspace",
-			byWorkspaceNote:
-				"This month only. Tokens used in workspaces you've deleted still count, combined into one row.",
 			deletedWorkspaces: "Deleted workspaces",
+			deletedWorkspacesNote:
+				"Tokens they used before you deleted them still count this month.",
+			otherWorkspaces: "Other workspaces",
+			otherWorkspacesNote:
+				"They are missing from this list. Reload the page to see them.",
 			workspaceTitle: "AI usage",
 			workspaceDescription:
 				"AI suggestions in this workspace use the owner's monthly AI tokens, which are shared by all their workspaces.",
@@ -733,10 +734,10 @@ export const en: ITranslations = {
 			limitUsage: (used: string, limit: string) =>
 				`${used} of the ${limit}-token monthly limit used`,
 			limitSelectAriaLabel: (name: string) => `AI limit for ${name}`,
-			saveLimitAriaLabel: (name: string) => `Save the AI limit for ${name}`,
 			limitUnlimited: "Unlimited",
 			limitOption: (tokens: string) => `${tokens} tokens a month`,
 			limitShort: (tokens: string) => `${tokens} tokens`,
+			limitUpdated: "AI limit updated.",
 			limitSaveFailed: "Could not save the AI limit.",
 			pausedMember: (date: string) =>
 				`You've used your AI tokens in this workspace. They reset on ${date}.`,
@@ -751,14 +752,21 @@ export const en: ITranslations = {
 			sharedUsage: (owner: string, tokens: string) =>
 				`${tokens} of ${owner}'s tokens`,
 			unknownOwner: "a workspace owner",
-			workspacesTitle: "AI suggestions in your workspaces",
+			workspacesTitle: "AI in your workspaces",
 			workspacesExplainer:
-				"Choose which of your workspaces show AI suggestions for item names, descriptions and categories and AI item drafts, and what drafts may see. What people type into those fields is sent to an AI model.",
+				"Choose which of your workspaces show AI suggestions for item names, descriptions and categories and AI item drafts, and what drafts may see. What people type into those fields is sent to an AI model. The tokens are this month's.",
 			workspacesEmpty:
 				"You don't own any workspaces yet. In a shared workspace, the owner decides whether AI suggestions are on.",
+			workspacesListLoadFailed: "Could not load your workspaces.",
 			workspacesLoadFailed: "Could not load this workspace's setting.",
 			toggleAriaLabel: (workspace: string) => `AI suggestions in ${workspace}`,
-			contextTitle: "What AI sees when drafting items",
+			collaborators: (count: number) =>
+				count === 0
+					? "No collaborators yet"
+					: `${count} ${count === 1 ? "collaborator" : "collaborators"}`,
+			contextSummary: (seen: string) => `AI drafts see ${seen}`,
+			contextSummaryNone:
+				"AI drafts only see the names of the workspace and the board they are for",
 			contextBoards: "Board names",
 			contextBoardsDescription:
 				"Drafts see the names of the workspace's other boards, so items fit the board they are for.",
@@ -856,7 +864,6 @@ export const en: ITranslations = {
 				namePlaceholder: "e.g. Bug, Feature, Enhancement…",
 				tagColor: "Tag colour",
 				noColor: "None",
-				activeColor: "Active",
 				editAriaLabel: "Edit category",
 				deleteAriaLabel: "Delete category",
 				cantDeleteAriaLabel: "Cannot delete — category has items",

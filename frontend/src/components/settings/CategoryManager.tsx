@@ -162,7 +162,6 @@ function NewCategoryDialog({
 								onSelectColor={setSelectedColor}
 								tagColorLabel={t.tagColor}
 								noColorLabel={t.noColor}
-								activeColorLabel={t.activeColor}
 							/>
 						</Dialog.Body>
 						<Dialog.Footer gap="3" alignItems="center">
@@ -313,7 +312,6 @@ function EditCategoryDialog({
 								onSelectColor={setSelectedColor}
 								tagColorLabel={t.tagColor}
 								noColorLabel={t.noColor}
-								activeColorLabel={t.activeColor}
 							/>
 						</Dialog.Body>
 						<Dialog.Footer gap="3" alignItems="center">

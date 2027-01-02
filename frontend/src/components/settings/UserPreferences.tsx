@@ -2,6 +2,7 @@ import { Card, HStack, Icon, Switch, Text, VStack } from "@chakra-ui/react";
 import { Info } from "lucide-react";
 import type { ReactNode } from "react";
 import { Tooltip } from "@/components/ui/common/tooltip";
+import { SaveOnChangeSwitch } from "@/components/ui/settings/SaveOnChangeSwitch";
 
 export function InfoTooltip({ content }: { content: string }) {
 	return (
@@ -94,14 +95,14 @@ export function InlineToggle({
 	label,
 	description,
 	checked,
-	disabled,
-	onCheckedChange,
+	isSaving,
+	onChange,
 }: {
 	label: string;
 	description: string;
 	checked: boolean;
-	disabled: boolean;
-	onCheckedChange: (e: { checked: boolean }) => void;
+	isSaving: boolean;
+	onChange: (checked: boolean) => void;
 }) {
 	return (
 		<HStack justify="space-between" py="4" minH="52px">
@@ -111,17 +112,12 @@ export function InlineToggle({
 				</Text>
 				<InfoTooltip content={description} />
 			</HStack>
-			<Switch.Root
-				size="md"
-				disabled={disabled}
+			<SaveOnChangeSwitch
+				label={label}
 				checked={checked}
-				onCheckedChange={onCheckedChange}
-			>
-				<Switch.HiddenInput />
-				<Switch.Control>
-					<Switch.Thumb />
-				</Switch.Control>
-			</Switch.Root>
+				isSaving={isSaving}
+				onChange={onChange}
+			/>
 		</HStack>
 	);
 }

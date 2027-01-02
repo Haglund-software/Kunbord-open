@@ -1,12 +1,5 @@
-import {
-	createListCollection,
-	HStack,
-	IconButton,
-	Portal,
-	Select,
-} from "@chakra-ui/react";
 import { useAtomValue } from "jotai";
-import { Check } from "lucide-react";
+import { SaveOnPickSelect } from "@/components/ui/settings/SaveOnPickSelect";
 import { intlLocale } from "@/i18n/intlLocale";
 import { translations } from "@/i18n/translations";
 import { AI_LIMIT_PRESETS, formatTokenCount } from "@/lib/aiUsage";
@@ -23,100 +16,43 @@ function fromOptionValue(value: string): number | null {
 	return value === UNLIMITED ? null : Number(value);
 }
 
-/**
- * A member's monthly AI token limit in the workspace, as the permission select works: pick a value, then confirm
- * with the check, which is enabled only once the value changed.
- */
+/** A member's monthly AI token limit in the workspace. Picking another limit saves it. */
 export function AiLimitSelector({
 	name,
 	value,
-	savedLimit,
 	isSaving,
-	onValueChange,
-	onSave,
+	onPick,
 }: {
-	/** The member's name, for the select's and the button's accessible names. */
+	/** The member's name, for the select's accessible name. */
 	name: string;
 	value: number | null;
-	savedLimit: number | null;
 	isSaving: boolean;
-	onValueChange: (limit: number | null) => void;
-	onSave: () => void;
+	onPick: (limit: number | null) => void;
 }) {
 	const locale = useAtomValue(LocaleAtom);
 	const t = translations[locale].settings.aiUsage;
 	const compact = new Intl.NumberFormat(intlLocale(locale), {
 		notation: "compact",
 	});
-	const collection = createListCollection({
-		items: [
-			...AI_LIMIT_PRESETS.map((preset) => ({
-				value: String(preset),
-				label: t.limitOption(formatTokenCount(preset, locale)),
-				short: t.limitShort(compact.format(preset)),
-			})),
-			{ value: UNLIMITED, label: t.limitUnlimited, short: t.limitUnlimited },
-		],
-	});
-	const hasChanges = value !== savedLimit;
+	const full = (limit: number | null) =>
+		limit == null
+			? t.limitUnlimited
+			: t.limitOption(formatTokenCount(limit, locale));
+	const short = (limit: number | null) =>
+		limit == null ? t.limitUnlimited : t.limitShort(compact.format(limit));
 
 	return (
-		<HStack gap="2" flexShrink={0}>
-			<Select.Root
-				variant="ghost"
-				collection={collection}
-				size="sm"
-				// Wide enough for the longest value ("Unlimited", "100K tokens") beside the arrow.
-				minW="36"
-				w="fit-content"
-				disabled={isSaving}
-				value={[toOptionValue(value)]}
-				onValueChange={(details) => {
-					const next = details.value[0];
-					if (next) onValueChange(fromOptionValue(next));
-				}}
-				positioning={{ sameWidth: false }}
-			>
-				<Select.HiddenSelect />
-				<Select.Control>
-					<Select.Trigger aria-label={t.limitSelectAriaLabel(name)}>
-						<Select.ValueText>
-							{
-								collection.items.find(
-									(item) => item.value === toOptionValue(value),
-								)?.short
-							}
-						</Select.ValueText>
-					</Select.Trigger>
-					<Select.IndicatorGroup>
-						<Select.Indicator />
-					</Select.IndicatorGroup>
-				</Select.Control>
-				<Portal>
-					<Select.Positioner>
-						<Select.Content minW="48">
-							{collection.items.map((item) => (
-								<Select.Item item={item} key={item.value}>
-									{item.label}
-									<Select.ItemIndicator />
-								</Select.Item>
-							))}
-						</Select.Content>
-					</Select.Positioner>
-				</Portal>
-			</Select.Root>
-
-			<IconButton
-				variant="outline"
-				colorPalette="green"
-				size="xs"
-				aria-label={t.saveLimitAriaLabel(name)}
-				disabled={!hasChanges || isSaving}
-				loading={isSaving}
-				onClick={onSave}
-			>
-				<Check />
-			</IconButton>
-		</HStack>
+		<SaveOnPickSelect
+			label={t.limitSelectAriaLabel(name)}
+			value={toOptionValue(value)}
+			options={[...AI_LIMIT_PRESETS, null].map((limit) => ({
+				value: toOptionValue(limit),
+				label: full(limit),
+			}))}
+			renderValue={(option) => short(fromOptionValue(option))}
+			renderOption={(option) => full(fromOptionValue(option))}
+			isSaving={isSaving}
+			onPick={(option) => onPick(fromOptionValue(option))}
+		/>
 	);
 }

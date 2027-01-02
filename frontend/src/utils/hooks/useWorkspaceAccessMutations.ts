@@ -1,4 +1,6 @@
+import type { QueryClient } from "@tanstack/react-query";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useAtomValue } from "jotai";
 import {
 	deleteWorkspaceAccess,
 	leaveWorkspace,
@@ -7,13 +9,77 @@ import {
 import { errorToast, successToast } from "@/components/ui/common/toaster";
 import type { ISettingsWorkspaceAccess } from "@/i18n/ITranslations";
 import type { Locale } from "@/i18n/translations";
-import type { WorkspacePermission } from "@/lib/types/workspaceAccess";
+import { translations } from "@/i18n/translations";
+import type {
+	WorkspaceAccess,
+	WorkspacePermission,
+} from "@/lib/types/workspaceAccess";
 import { getWorkspaceAccessErrorToast } from "@/lib/workspaceAccessError";
 import {
 	invalidateUserWorkspaces,
 	queryKeys,
 	requireWorkspaceId,
 } from "@/queries";
+import { LocaleAtom } from "@/utils/jotai/Locale";
+
+function invalidateAccessList(
+	queryClient: QueryClient,
+	workspaceId: string | undefined,
+) {
+	void queryClient.invalidateQueries({
+		queryKey: queryKeys.workspaceAccess(workspaceId),
+	});
+	// Invites name their creator only while they are a member, and removing
+	// someone revokes their open links.
+	void queryClient.invalidateQueries({
+		queryKey: queryKeys.workspaceInvites(workspaceId),
+	});
+	invalidateUserWorkspaces(queryClient);
+}
+
+async function showAccessError(
+	error: unknown,
+	toasts: ISettingsWorkspaceAccess["toasts"],
+	locale: Locale,
+) {
+	const toast = await getWorkspaceAccessErrorToast(error, toasts);
+	errorToast(toast.title, toast.description, locale);
+}
+
+/**
+ * Changes what one collaborator may do. Call it once per collaborator shown, so each has its own pending state. The
+ * server tells everyone who has the workspace open over SignalR (`UserUpdatedWorkspaceAccess`).
+ */
+export function useCollaboratorPermissionMutation({
+	workspaceId,
+	userId,
+}: Pick<WorkspaceAccess, "workspaceId" | "userId">) {
+	const queryClient = useQueryClient();
+	const locale = useAtomValue(LocaleAtom);
+	const { toasts } = translations[locale].settings.workspaceAccess;
+	const queryKey = queryKeys.workspaceAccess(workspaceId);
+
+	return useMutation({
+		mutationKey: ["updateWorkspaceAccess", workspaceId],
+		mutationFn: (permission: WorkspacePermission) =>
+			updateWorkspaceAccess(workspaceId, userId, permission),
+		onSuccess: async (saved) => {
+			// A list requested before the save would put the old permission back.
+			await queryClient.cancelQueries({ queryKey });
+			queryClient.setQueryData<Array<WorkspaceAccess>>(queryKey, (rows) =>
+				rows?.map((row) =>
+					row.userId === userId
+						? { ...row, permission: saved.permission }
+						: row,
+				),
+			);
+			successToast(toasts.updated);
+		},
+		onError: (error) => showAccessError(error, toasts, locale),
+		// After a refusal too: someone else may just have changed it.
+		onSettled: () => invalidateAccessList(queryClient, workspaceId),
+	});
+}
 
 export function useWorkspaceAccessMutations({
 	workspaceId,
@@ -26,22 +92,8 @@ export function useWorkspaceAccessMutations({
 }) {
 	const queryClient = useQueryClient();
 
-	const invalidateAccessList = () => {
-		void queryClient.invalidateQueries({
-			queryKey: queryKeys.workspaceAccess(workspaceId),
-		});
-		// Invites name their creator only while they are a member, and removing
-		// someone revokes their open links.
-		void queryClient.invalidateQueries({
-			queryKey: queryKeys.workspaceInvites(workspaceId),
-		});
-		invalidateUserWorkspaces(queryClient);
-	};
-
-	const handleMutationError = async (error: unknown) => {
-		const toast = await getWorkspaceAccessErrorToast(error, toasts);
-		errorToast(toast.title, toast.description, locale);
-	};
+	const handleMutationError = (error: unknown) =>
+		showAccessError(error, toasts, locale);
 
 	const removeMutation = useMutation({
 		mutationKey: ["deleteWorkspaceAccess", workspaceId],
@@ -50,7 +102,7 @@ export function useWorkspaceAccessMutations({
 			await deleteWorkspaceAccess(id, userId);
 		},
 		onSuccess: () => {
-			invalidateAccessList();
+			invalidateAccessList(queryClient, workspaceId);
 			successToast(toasts.removed);
 		},
 		onError: handleMutationError,
@@ -73,24 +125,5 @@ export function useWorkspaceAccessMutations({
 		onError: handleMutationError,
 	});
 
-	const updateMutation = useMutation({
-		mutationKey: ["updateWorkspaceAccess", workspaceId],
-		mutationFn: async ({
-			userId,
-			permission,
-		}: {
-			userId: string;
-			permission: WorkspacePermission;
-		}) => {
-			const id = requireWorkspaceId(workspaceId);
-			return updateWorkspaceAccess(id, userId, permission);
-		},
-		onSuccess: () => {
-			invalidateAccessList();
-			successToast(toasts.updated);
-		},
-		onError: handleMutationError,
-	});
-
-	return { removeMutation, leaveMutation, updateMutation };
+	return { removeMutation, leaveMutation };
 }

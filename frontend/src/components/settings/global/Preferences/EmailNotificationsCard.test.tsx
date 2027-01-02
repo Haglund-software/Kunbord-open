@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthConfig, Session } from "@/api/auth";
 import {
 	getEmailNotifications,
+	getUserWorkspaces,
 	updateEmailNotifications,
 } from "@/api/workspaces";
 import { requestSettingsTab } from "@/components/settings/settingsNavConfig";
@@ -26,12 +27,19 @@ import type {
 } from "@/lib/types/workspaceAccess";
 import { EMAIL_INTERVALS } from "@/lib/types/workspaceAccess";
 import { queryKeys } from "@/queries/keys";
+import { makeWorkspace } from "@/test/fixtures/workspace";
+import {
+	openSelect,
+	pressKeysWhileClosed,
+	stubSelectApis,
+} from "@/test/select";
 import { authConfigAtom } from "@/utils/jotai/AuthConfig";
 import { EmailNotificationsCard } from "./EmailNotificationsCard";
 
 vi.mock("@/api/workspaces", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/api/workspaces")>()),
 	getEmailNotifications: vi.fn(),
+	getUserWorkspaces: vi.fn(),
 	updateEmailNotifications: vi.fn(),
 }));
 
@@ -89,32 +97,17 @@ function renderCard({ emailEnabled = true, emailConfirmed = true } = {}) {
 }
 
 const selectOf = (workspaceName: string) =>
-	screen.findByRole("combobox", { name: t.selectAriaLabel(workspaceName) });
+	screen.findByRole<HTMLButtonElement>("combobox", {
+		name: t.selectAriaLabel(workspaceName),
+	});
 
 async function choose(workspaceName: string, label: string) {
-	const trigger = await selectOf(workspaceName);
-	fireEvent.click(trigger);
-	await waitFor(() =>
-		expect(trigger.getAttribute("aria-expanded")).toBe("true"),
-	);
-	const list = document.getElementById(
-		trigger.getAttribute("aria-controls") ?? "",
-	);
-	if (!list) throw new Error(`${workspaceName} has no list`);
-	fireEvent.click(within(list).getByRole("option", { name: label }));
+	const list = await openSelect(await selectOf(workspaceName));
+	fireEvent.click(list.getByRole("option", { name: label }));
 }
 
 beforeEach(() => {
-	// jsdom has neither. The select uses both while it is open.
-	Element.prototype.scrollTo ??= () => {};
-	vi.stubGlobal(
-		"ResizeObserver",
-		class {
-			observe() {}
-			unobserve() {}
-			disconnect() {}
-		},
-	);
+	stubSelectApis();
 	queryClient = new QueryClient({
 		defaultOptions: { queries: { retry: false } },
 	});
@@ -122,6 +115,17 @@ beforeEach(() => {
 	vi.mocked(getEmailNotifications)
 		.mockReset()
 		.mockImplementation(async () => server);
+	vi.mocked(getUserWorkspaces)
+		.mockReset()
+		.mockResolvedValue([
+			makeWorkspace({ id: "ws-a", name: "Alpha", publicity: "shared" }),
+			makeWorkspace({
+				id: "ws-b",
+				name: "Beta",
+				publicity: "shared",
+				access: "edit",
+			}),
+		]);
 	vi.mocked(updateEmailNotifications)
 		.mockReset()
 		.mockImplementation(async (id, interval) => saveOnServer(id, interval));
@@ -143,6 +147,24 @@ describe("EmailNotificationsCard", () => {
 
 		expect((await selectOf("Alpha")).textContent).toBe(t.intervals.off);
 		expect((await selectOf("Beta")).textContent).toBe(t.intervals.weekly);
+	});
+
+	it("shows the user's role in each workspace", async () => {
+		renderCard();
+
+		const roles = en.settings.workspaceAccess.permissions;
+		expect(await screen.findByText(roles.owner)).toBeTruthy();
+		expect(screen.getByText(roles.edit)).toBeTruthy();
+	});
+
+	it("saves an interval while the workspaces' icons and roles are still loading", async () => {
+		vi.mocked(getUserWorkspaces).mockReturnValue(new Promise(() => {}));
+		renderCard();
+
+		await choose("Alpha", t.intervals.daily);
+		await waitFor(() =>
+			expect(updateEmailNotifications).toHaveBeenCalledWith("ws-a", "daily"),
+		);
 	});
 
 	it("offers every interval", async () => {
@@ -170,6 +192,29 @@ describe("EmailNotificationsCard", () => {
 			["ws-a", "daily"],
 		]);
 		expect((await selectOf("Beta")).textContent).toBe(t.intervals.weekly);
+	});
+
+	it("keeps the keyboard focus while it saves", async () => {
+		vi.mocked(updateEmailNotifications).mockReturnValue(new Promise(() => {}));
+		renderCard();
+
+		await choose("Alpha", t.intervals.daily);
+
+		const trigger = await selectOf("Alpha");
+		await waitFor(() => expect(trigger.getAttribute("aria-busy")).toBe("true"));
+		await waitFor(() => expect(document.activeElement).toBe(trigger));
+		// Browsers take the focus from a disabled button. jsdom doesn't.
+		expect(trigger.disabled).toBe(false);
+	});
+
+	it("saves nothing for a key on the closed select", async () => {
+		renderCard();
+		const trigger = await selectOf("Alpha");
+
+		await pressKeysWhileClosed(trigger, "h");
+
+		expect(trigger.textContent).toBe(t.intervals.off);
+		expect(updateEmailNotifications).not.toHaveBeenCalled();
 	});
 
 	it("puts back only the workspace whose save failed", async () => {
@@ -276,5 +321,6 @@ describe("EmailNotificationsCard", () => {
 
 		expect(screen.queryByText(t.title)).toBeNull();
 		expect(getEmailNotifications).not.toHaveBeenCalled();
+		expect(getUserWorkspaces).not.toHaveBeenCalled();
 	});
 });

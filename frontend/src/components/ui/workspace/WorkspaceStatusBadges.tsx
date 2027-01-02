@@ -13,7 +13,7 @@ import { useWorkspaceUserAccess } from "@/utils/hooks/useWorkspaceUserAccess";
 import { LocaleAtom } from "@/utils/jotai/Locale";
 
 /** Other badge props (e.g. a `Group`'s position markers) reach the `Badge`. */
-function WorkspacePlanPublicityBadge({
+export function WorkspacePublicityBadge({
 	workspace,
 	showLabel,
 	...rest
@@ -54,9 +54,7 @@ function WorkspacePlanPublicityBadge({
 export function WorkspaceStatusBadges({ workspace }: { workspace: Workspace }) {
 	const { permission, isShared } = useWorkspaceUserAccess(workspace);
 
-	const publicity = (
-		<WorkspacePlanPublicityBadge workspace={workspace} showLabel />
-	);
+	const publicity = <WorkspacePublicityBadge workspace={workspace} showLabel />;
 	if (!isShared || !permission) return publicity;
 
 	return (
@@ -83,7 +81,7 @@ export function WorkspaceAccessBadge({
 
 	if (!isShared || !permission) {
 		return (
-			<WorkspacePlanPublicityBadge
+			<WorkspacePublicityBadge
 				workspace={workspace}
 				showLabel={showLabel}
 				{...rest}

@@ -145,9 +145,9 @@ export function PreferencesSettingsTab() {
 								label={t.controls.animations}
 								description={t.controls.animationsDescription}
 								checked={data.animationsEnabled}
-								disabled={mutation.isPending}
-								onCheckedChange={(e) =>
-									mutation.mutate({ animationsEnabled: e.checked })
+								isSaving={mutation.isPending}
+								onChange={(animationsEnabled) =>
+									mutation.mutate({ animationsEnabled })
 								}
 							/>
 						</PreferenceCard>

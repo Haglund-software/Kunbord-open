@@ -730,6 +730,7 @@ export const no: ITranslations = {
 			limitUnlimited: "Ubegrenset",
 			limitOption: (tokens: string) => `${tokens} tokens i måneden`,
 			limitShort: (tokens: string) => `${tokens} tokens`,
+			limitUpdated: "KI-grense oppdatert.",
 			limitSaveFailed: "Kunne ikke lagre KI-grensen.",
 			pausedMember: (date: string) =>
 				`Du har brukt KI-tokensene dine i dette arbeidsområdet. De nullstilles ${date}.`,

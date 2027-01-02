@@ -734,6 +734,7 @@ export const en: ITranslations = {
 			limitUnlimited: "Unlimited",
 			limitOption: (tokens: string) => `${tokens} tokens a month`,
 			limitShort: (tokens: string) => `${tokens} tokens`,
+			limitUpdated: "AI limit updated.",
 			limitSaveFailed: "Could not save the AI limit.",
 			pausedMember: (date: string) =>
 				`You've used your AI tokens in this workspace. They reset on ${date}.`,

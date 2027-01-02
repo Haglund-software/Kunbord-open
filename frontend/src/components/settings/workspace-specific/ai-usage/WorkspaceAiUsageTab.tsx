@@ -21,7 +21,7 @@ import { SettingsWorkspacePage } from "@/components/settings/SettingsWorkspacePa
 import { PreferenceCard } from "@/components/settings/UserPreferences";
 import { AiLimitSelector } from "@/components/settings/workspace-specific/ai-usage/AiLimitSelector";
 import { CollaboratorAvatar } from "@/components/ui/common/CollaboratorAvatar";
-import { toaster } from "@/components/ui/common/toaster";
+import { successToast, toaster } from "@/components/ui/common/toaster";
 import type { ISettingsAiUsage } from "@/i18n/ITranslations";
 import { translations } from "@/i18n/translations";
 import {
@@ -243,6 +243,7 @@ function MemberLimitControl({
 	const workspaceId = useAtomValue(SelectedWorkspaceIdAtom) ?? undefined;
 	const mutation = useMutation({
 		...setAiLimitMutation(workspaceId),
+		onSuccess: () => successToast(t.limitUpdated),
 		onError: () =>
 			toaster.create({
 				title: t.limitSaveFailed,

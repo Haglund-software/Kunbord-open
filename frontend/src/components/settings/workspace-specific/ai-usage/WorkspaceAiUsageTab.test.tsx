@@ -16,7 +16,7 @@ import { getWorkspaceAiUsage, setAiLimit } from "@/api/ai";
 import type { Session } from "@/api/auth";
 import { getUserInfo } from "@/api/users";
 import { getUserWorkspaces, getWorkspaceAccessList } from "@/api/workspaces";
-import { toaster } from "@/components/ui/common/toaster";
+import { successToast, toaster } from "@/components/ui/common/toaster";
 import { en } from "@/i18n/english";
 import { intlLocale } from "@/i18n/intlLocale";
 import type { AiMemberUsage } from "@/lib/types/aiUsage";
@@ -217,10 +217,12 @@ describe("a member's AI limit", () => {
 			"user-Bo",
 			10_000,
 		);
+		expect(successToast).not.toHaveBeenCalled();
 		save();
 
 		await waitFor(() => expect(trigger.disabled).toBe(false));
 		expect(trigger.textContent).toBe(short(10_000));
+		expect(successToast).toHaveBeenCalledExactlyOnceWith(t.limitUpdated);
 		expect((await selectOf("Cy")).textContent).toBe(short(50_000));
 	});
 
@@ -255,6 +257,7 @@ describe("a member's AI limit", () => {
 		const trigger = await selectOf("Cy");
 		await waitFor(() => expect(trigger.disabled).toBe(false));
 		expect(trigger.textContent).toBe(short(50_000));
+		expect(successToast).not.toHaveBeenCalled();
 	});
 
 	it("is not saved when it is the same", async () => {

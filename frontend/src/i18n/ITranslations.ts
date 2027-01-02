@@ -759,6 +759,7 @@ export interface ISettingsAiUsage {
 	limitOption: (tokens: string) => string;
 	/** A preset on the closed select, e.g. "5K tokens". */
 	limitShort: (tokens: string) => string;
+	limitUpdated: string;
 	limitSaveFailed: string;
 	/** Why AI is paused for the signed-in user here: their limit, or the owner's tokens. */
 	pausedMember: (date: string) => string;

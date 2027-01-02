@@ -6,20 +6,24 @@ import {
 	Portal,
 	Select,
 	Stack,
+	StackSeparator,
 	Text,
 } from "@chakra-ui/react";
 import { useQuery } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
 import { requestSettingsTab } from "@/components/settings/settingsNavConfig";
 import { PreferenceCard } from "@/components/settings/UserPreferences";
+import { WorkspaceIdentity } from "@/components/ui/workspace/WorkspaceIdentity";
+import { WorkspaceAccessBadge } from "@/components/ui/workspace/WorkspaceStatusBadges";
 import { translations } from "@/i18n/translations";
 import { useAuth } from "@/lib/auth/session";
+import type { Workspace } from "@/lib/types/workspace";
 import type {
 	EmailInterval,
 	WorkspaceEmailNotifications,
 } from "@/lib/types/workspaceAccess";
 import { EMAIL_INTERVALS } from "@/lib/types/workspaceAccess";
-import { emailNotificationsQuery } from "@/queries";
+import { emailNotificationsQuery, userWorkspacesQuery } from "@/queries";
 import { useEmailNotificationsMutation } from "@/utils/hooks/useEmailNotificationsMutation";
 import { emailEnabledAtom } from "@/utils/jotai/AuthConfig";
 import { LocaleAtom } from "@/utils/jotai/Locale";
@@ -60,8 +64,11 @@ function EmailAddressLine() {
 /** One workspace and its select, which saves on change. */
 function EmailIntervalRow({
 	workspace,
+	details,
 }: {
 	workspace: WorkspaceEmailNotifications;
+	/** Its icon and the user's role. Undefined while the workspaces load; the select works without them. */
+	details: Workspace | undefined;
 }) {
 	const locale = useAtomValue(LocaleAtom);
 	const t = translations[locale].settings.userPreferences.emailNotifications;
@@ -77,19 +84,29 @@ function EmailIntervalRow({
 	});
 
 	return (
-		<HStack justify="space-between" gap="4">
-			<Text fontSize="sm" fontWeight="medium" minW="0" overflowWrap="anywhere">
-				{workspace.workspaceName}
-			</Text>
+		<HStack justify="space-between" gap={{ base: "3", sm: "4" }} py="3">
+			<WorkspaceIdentity
+				workspace={{
+					name: workspace.workspaceName,
+					icon: details?.icon,
+					colorId: details?.colorId,
+				}}
+				// Every workspace here is shared, so the role is what differs.
+				badge={
+					details ? (
+						<WorkspaceAccessBadge workspace={details} showLabel />
+					) : null
+				}
+			/>
 			<Select.Root
 				collection={collection}
 				size="sm"
-				w="40"
+				w={{ base: "32", sm: "40" }}
 				flexShrink={0}
 				disabled={mutation.isPending}
 				value={[workspace.interval]}
-				onValueChange={(details) => {
-					const next = details.items[0]?.value;
+				onValueChange={({ items }) => {
+					const next = items[0]?.value;
 					if (next && next !== workspace.interval) mutation.mutate(next);
 				}}
 			>
@@ -132,6 +149,7 @@ export function EmailNotificationsCard() {
 	const { data: workspaces, isError } = useQuery(
 		emailNotificationsQuery(emailEnabled),
 	);
+	const userWorkspaces = useQuery(userWorkspacesQuery(emailEnabled));
 
 	if (!emailEnabled) return null;
 
@@ -152,11 +170,14 @@ export function EmailNotificationsCard() {
 				) : (
 					<>
 						<EmailAddressLine />
-						<Stack gap="3">
+						<Stack gap="0" separator={<StackSeparator />}>
 							{workspaces.map((workspace) => (
 								<EmailIntervalRow
 									key={workspace.workspaceId}
 									workspace={workspace}
+									details={userWorkspaces.data?.find(
+										({ id }) => id === workspace.workspaceId,
+									)}
 								/>
 							))}
 						</Stack>

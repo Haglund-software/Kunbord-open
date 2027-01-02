@@ -782,6 +782,8 @@ export interface ISettingsAiUsage {
 	workspacesEmpty: string;
 	workspacesLoadFailed: string;
 	toggleAriaLabel: (workspace: string) => string;
+	/** How many people other than the owner are in a shared workspace. */
+	collaborators: (count: number) => string;
 	/** What AI item drafts may see in a workspace; shown while its suggestions are on. */
 	contextTitle: string;
 	contextBoards: string;

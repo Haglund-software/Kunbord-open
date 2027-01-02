@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthConfig, Session } from "@/api/auth";
 import {
 	getEmailNotifications,
+	getUserWorkspaces,
 	updateEmailNotifications,
 } from "@/api/workspaces";
 import { requestSettingsTab } from "@/components/settings/settingsNavConfig";
@@ -26,12 +27,14 @@ import type {
 } from "@/lib/types/workspaceAccess";
 import { EMAIL_INTERVALS } from "@/lib/types/workspaceAccess";
 import { queryKeys } from "@/queries/keys";
+import { makeWorkspace } from "@/test/fixtures/workspace";
 import { authConfigAtom } from "@/utils/jotai/AuthConfig";
 import { EmailNotificationsCard } from "./EmailNotificationsCard";
 
 vi.mock("@/api/workspaces", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/api/workspaces")>()),
 	getEmailNotifications: vi.fn(),
+	getUserWorkspaces: vi.fn(),
 	updateEmailNotifications: vi.fn(),
 }));
 
@@ -122,6 +125,17 @@ beforeEach(() => {
 	vi.mocked(getEmailNotifications)
 		.mockReset()
 		.mockImplementation(async () => server);
+	vi.mocked(getUserWorkspaces)
+		.mockReset()
+		.mockResolvedValue([
+			makeWorkspace({ id: "ws-a", name: "Alpha", publicity: "shared" }),
+			makeWorkspace({
+				id: "ws-b",
+				name: "Beta",
+				publicity: "shared",
+				access: "edit",
+			}),
+		]);
 	vi.mocked(updateEmailNotifications)
 		.mockReset()
 		.mockImplementation(async (id, interval) => saveOnServer(id, interval));
@@ -143,6 +157,24 @@ describe("EmailNotificationsCard", () => {
 
 		expect((await selectOf("Alpha")).textContent).toBe(t.intervals.off);
 		expect((await selectOf("Beta")).textContent).toBe(t.intervals.weekly);
+	});
+
+	it("shows the user's role in each workspace", async () => {
+		renderCard();
+
+		const roles = en.settings.workspaceAccess.permissions;
+		expect(await screen.findByText(roles.owner)).toBeTruthy();
+		expect(screen.getByText(roles.edit)).toBeTruthy();
+	});
+
+	it("saves an interval while the workspaces' icons and roles are still loading", async () => {
+		vi.mocked(getUserWorkspaces).mockReturnValue(new Promise(() => {}));
+		renderCard();
+
+		await choose("Alpha", t.intervals.daily);
+		await waitFor(() =>
+			expect(updateEmailNotifications).toHaveBeenCalledWith("ws-a", "daily"),
+		);
 	});
 
 	it("offers every interval", async () => {
@@ -276,5 +308,6 @@ describe("EmailNotificationsCard", () => {
 
 		expect(screen.queryByText(t.title)).toBeNull();
 		expect(getEmailNotifications).not.toHaveBeenCalled();
+		expect(getUserWorkspaces).not.toHaveBeenCalled();
 	});
 });

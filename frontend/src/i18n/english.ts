@@ -758,6 +758,10 @@ export const en: ITranslations = {
 				"You don't own any workspaces yet. In a shared workspace, the owner decides whether AI suggestions are on.",
 			workspacesLoadFailed: "Could not load this workspace's setting.",
 			toggleAriaLabel: (workspace: string) => `AI suggestions in ${workspace}`,
+			collaborators: (count: number) =>
+				count === 0
+					? "No collaborators yet"
+					: `${count} ${count === 1 ? "collaborator" : "collaborators"}`,
 			contextTitle: "What AI sees when drafting items",
 			contextBoards: "Board names",
 			contextBoardsDescription:

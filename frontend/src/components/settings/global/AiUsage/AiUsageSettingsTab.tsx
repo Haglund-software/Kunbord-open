@@ -22,6 +22,8 @@ import {
 	PreferenceCard,
 } from "@/components/settings/UserPreferences";
 import { errorToast } from "@/components/ui/common/toaster";
+import { WorkspaceIdentity } from "@/components/ui/workspace/WorkspaceIdentity";
+import { WorkspacePublicityBadge } from "@/components/ui/workspace/WorkspaceStatusBadges";
 import { translations } from "@/i18n/translations";
 import {
 	aiUsageLevel,
@@ -38,6 +40,7 @@ import type {
 import type { Workspace } from "@/lib/types/workspace";
 import { resolveUserDisplayName } from "@/lib/userDisplay";
 import { isWorkspaceAccountOwner } from "@/lib/workspaceAccess";
+import { isSharedWorkspace } from "@/lib/workspacePublicity";
 import {
 	aiUsageQuery,
 	setInstanceAiMutation,
@@ -331,6 +334,23 @@ function WorkspaceSuggestionsCard() {
 	);
 }
 
+/** Who can use AI in an owned workspace, on the owner's tokens: only them, or its collaborators too. */
+function WorkspaceAudience({ workspace }: { workspace: Workspace }) {
+	const locale = useAtomValue(LocaleAtom);
+	const t = translations[locale].settings.aiUsage;
+
+	return (
+		<>
+			<WorkspacePublicityBadge workspace={workspace} showLabel />
+			{isSharedWorkspace(workspace.publicity) ? (
+				<Text fontSize="xs" color="fg.muted">
+					{t.collaborators(workspace.numberOfMembers)}
+				</Text>
+			) : null}
+		</>
+	);
+}
+
 /** One owned workspace: AI suggestions on or off, and while on, what item drafts may see. */
 function WorkspaceAiSettings({
 	workspace,
@@ -349,17 +369,17 @@ function WorkspaceAiSettings({
 
 	return (
 		<Stack gap="1" py="3">
-			<HStack justify="space-between" gap="3" minH="28px">
-				<Stack gap="0" minW={0}>
-					<Text fontSize="sm" fontWeight="medium" truncate>
-						{workspace.name}
-					</Text>
+			<HStack justify="space-between" gap="3">
+				<WorkspaceIdentity
+					workspace={workspace}
+					badge={<WorkspaceAudience workspace={workspace} />}
+				>
 					{isError ? (
 						<Text fontSize="xs" color="fg.muted">
 							{t.workspacesLoadFailed}
 						</Text>
 					) : null}
-				</Stack>
+				</WorkspaceIdentity>
 				<Switch.Root
 					size="md"
 					checked={preferences?.isAiTextSuggestionsEnabled ?? false}

@@ -755,6 +755,10 @@ export const no: ITranslations = {
 			workspacesLoadFailed:
 				"Kunne ikke laste innstillingen for dette arbeidsområdet.",
 			toggleAriaLabel: (workspace: string) => `KI-forslag i ${workspace}`,
+			collaborators: (count: number) =>
+				count === 0
+					? "Ingen samarbeidspartnere ennå"
+					: `${count} ${count === 1 ? "samarbeidspartner" : "samarbeidspartnere"}`,
 			contextTitle: "Hva KI ser når den lager elementutkast",
 			contextBoards: "Tavlenavn",
 			contextBoardsDescription:
